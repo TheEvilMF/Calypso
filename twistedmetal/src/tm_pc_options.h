@@ -19,7 +19,7 @@ void tm_mouse_install(void);        /* tm_mouse.cpp: keyboard and mouse */
 void tm_mouse_players(void);
 void tm_prompts_tick(void);
 void tm_prompts_movie(ppu_context* ctx, uint32_t movie);
-int tm_prompts_pad(void); unsigned tm_prompts_told(void); std::u16string tm_prompts_text(uint32_t key); std::string tm_prompts_key(char action, bool whole);      /* for the game's CONTROLS page */
+int tm_prompts_pad(void); unsigned tm_prompts_told(void); std::u16string tm_prompts_text(uint32_t key); std::string tm_prompts_key(char action, bool whole); bool tm_prompts_own(void); std::string tm_prompts_pad_key(char action, int layout);      /* for the game's CONTROLS page */
 void tm_lobby_hook(void);           /* tm_lobby.cpp: the page MULTI-PLAYER */
 void tm_game_pages_hook(void);      /* tm_game_pages.cpp: the game's CONTROLS and DISPLAY pages */
 void tm_pause_display(ppu_context* ctx, uint32_t self, int kind);      /* the pause menu's tab Display after it was built, without the screen borders: 0 a match, 1 online, 2 the story */

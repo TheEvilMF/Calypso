@@ -933,8 +933,9 @@ const PAD_LABEL = { xbox: { BACK: 'View', START: 'Menu', UP: 'D-pad \u2191', DOW
                     switch: { A: 'B', B: 'A', X: 'Y', Y: 'X', LB: 'L', RB: 'R', LT: 'ZL', RT: 'ZR', BACK: '\u2212', START: '+',
                           UP: 'D-pad \u2191', DOWN: 'D-pad \u2193', LEFT: 'D-pad \u2190', RIGHT: 'D-pad \u2192' } };
 /* what the Buttons box offers: the game's PS3 buttons, called by what they do in its Classic controls, which it starts with (its own words,
-   tm_mouse.cpp k_act); pick one, press the controller button that should do it */
-const PS3_TARGETS = [['SQUARE', 'Gas', 'twice: turbo'], ['CIRCLE', 'Brake', 'menus: back'], ['CROSS', 'Tight turn', 'menus: OK'], ['R2', 'Fire main weapon'], ['L2', 'Fire sidearm'], ['L1', 'Cycle main weapon left'],
+   tm_mouse.cpp k_act); pick one, press the controller button that should do it. They count while driving: in its menus every controller
+   has the usual buttons (cellPad.c, pad_own_now) */
+const PS3_TARGETS = [['SQUARE', 'Gas', 'twice: turbo'], ['CIRCLE', 'Brake'], ['CROSS', 'Tight turn'], ['R2', 'Fire main weapon'], ['L2', 'Fire sidearm'], ['L1', 'Cycle main weapon left'],
                      ['R1', 'Cycle main weapon right'], ['TRIANGLE', 'Std. / alt. special'], ['R3', 'Change target'], ['L3', 'Turbo in the air'], ['SELECT', 'Camera'], ['START', 'Pause']];
 /* what the keyboard and mouse box offers: driving in the game's own words (it finds the button for the control layout picked in the
    game), flying (Talon, Sweet Bot), and the menus (square: DEFAULT, in the story OBJECTIVE; L2, R2: the pages with a car) */
@@ -1179,7 +1180,7 @@ function renderControls() {
   }
   const pad = inputCfg().pad, inMap = S.zone === 'map';
   S.mapIdx = clamp(S.mapIdx | 0, 0, PS3_TARGETS.length - 1);
-  $('#ctlMap').innerHTML = `<h4>Buttons</h4><div class="dev">Pick one, then press the new button. Named after the game\u2019s Classic controls.</div>` +
+  $('#ctlMap').innerHTML = `<h4>Buttons</h4><div class="dev">Pick one, then press the new button. Named after the game\u2019s Classic controls. These count while you drive; the menus keep the usual buttons.</div>` +
     PS3_TARGETS.map(([t, label, also], i) => {
       const waiting = S.remap && S.remap.target === t;
       const by = PAD_NAMES.filter(b => pad[b] === t).map(padLabel);

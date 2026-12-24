@@ -37,7 +37,7 @@ tm_ppu_fn ppu_lookup_function(uint32_t a);
 int cellPad_prompt_kind(void); int cellPad_port_kind(uint32_t port); int cellPad_keyboard_player(int on);
 int cellPad_key_for(uint16_t button, int driving); int cellPad_key_doing(const char* to, int flies); unsigned cellPad_keys_sum(void);
 const char* cellPad_key_name(int key);
-const char* cellPad_pad_name_for(uint16_t button);
+const char* cellPad_pad_name_for(uint16_t button, int driving); int cellPad_pad_own(void);
 int tm_inflate(uint8_t* out, uint32_t out_cap, const uint8_t* src, uint32_t src_len);
 struct rsx_sheet { unsigned long long hash; uint32_t w, h; };
 extern const rsx_sheet* rsx_sheets;
@@ -47,6 +47,7 @@ void rsx_live_draw_sheets_changed(void);
 int np_vlan_on(void);
 extern void (*ppu_fs_path_hook)(const char* guest, char* host, size_t cap);
 }
+uint32_t tm_mouse_act(int a, int layout);      /* tm_mouse.cpp: PS3 buttons, and the sticks from bit 16 on */
 void tm_newcars_movie(std::vector<uint8_t>& movie);      /* tm_newcars_movie.cpp: names and pictures of the new cars */
 void tm_designs_movie(std::vector<uint8_t>& movie);      /* tm_designs_film.cpp: the paint shop, one line higher */
 void tm_balance_movie(std::vector<uint8_t>& movie);      /* tm_balance.cpp: the lines that say which numbers a room plays with */
@@ -57,7 +58,7 @@ extern bool tm_lobby_clip;
 namespace {
 enum { XBOX = 1, DS4 = 2, DS5 = 3, NSW = 4, KEYS = 0 };
 enum : uint16_t { B_L2 = 1 << 8, B_R2 = 1 << 9, B_L1 = 1 << 10, B_R1 = 1 << 11, B_TRI = 1 << 12, B_O = 1 << 13, B_X = 1 << 14, B_SQR = 1 << 15,
-                  B_SEL = 1 << 0, B_L3 = 1 << 1, B_R3 = 1 << 2, B_STA = 1 << 3 };
+                  B_UP = 1 << 4, B_RIGHT = 1 << 5, B_DOWN = 1 << 6, B_LEFT = 1 << 7, B_SEL = 1 << 0, B_L3 = 1 << 1, B_R3 = 1 << 2, B_STA = 1 << 3 };
 
 constexpr uint32_t PLAYERS_HERE = 0x01220A94u;      /* how many play at this PC */
 constexpr uint32_t LAYOUT = 0x00FCAC40u, LAYOUT_SAVED = 0x011F71D9u;      /* player 1's control layout (0 classic, 1 dual stick, 2 race), a word; the one he has chosen, a byte */
@@ -76,10 +77,21 @@ int kind()
 /* The key that gives button b while driving or in a menu: its number in k_caps, -1 = no key, or one without a picture. */
 int cap_index(const char* name) { for (size_t i = 0; *name && i < sizeof k_caps / sizeof k_caps[0]; i++) if (!strcmp(k_caps[i].key, name)) return (int)i; return -1; }
 int key_cap(uint16_t b, int driving) { return cap_index(cellPad_key_name(cellPad_key_for(b, driving))); }
-/* The Xbox controller's button that gives b (input.cfg may have moved it). */
-const char* xbox_name(uint16_t b) { const char* n = cellPad_pad_name_for(b); return !strcmp(n, "BACK") ? "VIEW" : !strcmp(n, "START") ? "MENU" : n; }
-const char* nsw_name(uint16_t b) { switch (b) { case B_X: return "B"; case B_O: return "A"; case B_SQR: return "Y"; case B_TRI: return "X"; case B_L1: return "L"; case B_R1: return "R"; case B_L2: return "ZL";
+/* The controller's button that gives b: while he drives as the player's own layout has it (input.cfg pad.*), in the menus always the usual one. */
+const char* xbox_name(uint16_t b, bool drives) { const char* n = cellPad_pad_name_for(b, drives); return !strcmp(n, "BACK") ? "VIEW" : !strcmp(n, "START") ? "MENU" : n; }
+const char* called(const char* n, const char* const (&t)[12][2]) { for (const auto& x : t) if (x[0] && !strcmp(x[0], n)) return x[1]; return n; }
+const char* nsw_name(uint16_t b, bool drives) {
+    static const char* const t[12][2] = { { "A", "B" }, { "B", "A" }, { "X", "Y" }, { "Y", "X" }, { "LB", "L" }, { "RB", "R" }, { "LT", "ZL" }, { "RT", "ZR" }, { "BACK", "-" }, { "START", "+" } };
+    if (drives && cellPad_pad_own()) return called(cellPad_pad_name_for(b, 1), t);
+    switch (b) { case B_X: return "B"; case B_O: return "A"; case B_SQR: return "Y"; case B_TRI: return "X"; case B_L1: return "L"; case B_R1: return "R"; case B_L2: return "ZL";
     case B_R2: return "ZR"; case B_L3: return "LS"; case B_R3: return "RS"; case B_SEL: return "-"; case B_STA: return "+"; } return ""; }
+const char* ps_name(uint16_t b)      /* while driving; the menus show the game's own symbols */
+{
+    static const char* const t[12][2] = { { "A", "X" }, { "B", "CIRCLE" }, { "X", "SQUARE" }, { "Y", "TRIANGLE" }, { "LB", "L1" }, { "RB", "R1" }, { "LT", "L2" }, { "RT", "R2" }, { "BACK", "SELECT" }, { "LS", "L3" }, { "RS", "R3" } };
+    return called(cellPad_pad_name_for(b, 1), t);
+}
+const char* pad_says(int k, uint16_t b, bool drives) { return k == XBOX ? xbox_name(b, drives) : k == NSW ? nsw_name(b, drives) : ps_name(b); }
+bool own(int k) { return k != KEYS && cellPad_pad_own(); }      /* a controller with the player's own layout */
 
 /* ---- ui.gfx ---------------------------------------------------------------------------------------------------------- */
 
@@ -167,8 +179,16 @@ std::u16string key_text16(int vk, bool whole)      /* in the text's own language
 /* a button's name in a sentence */
 std::u16string spoken(int k, uint16_t b, bool whole, bool menu)
 {
-    if (k == XBOX || k == NSW) { std::u16string o; for (const char* c = k == XBOX ? xbox_name(b) : nsw_name(b); *c; c++) o += (char16_t)(uint8_t)*c; return o; }
+    if (k != KEYS) { std::u16string o; for (const char* c = pad_says(k, b, !menu); *c; c++) o += (char16_t)(uint8_t)*c; return o; }
     return key_text16(cellPad_key_for(b, !menu && b != B_X), whole);        /* most sentences are about driving, but "Press X" is for menus */
+}
+/* The symbols in a text while he drives in his own layout: the one of the button that does it now, for one that has none (the sticks' clicks) its name. */
+std::u16string sign(int k, char16_t c)
+{
+    static const struct { uint16_t b; const char* n; } t[] = { { B_X, "A" }, { B_O, "B" }, { B_TRI, "Y" }, { B_SQR, "X" }, { B_UP, "UP" }, { B_DOWN, "DOWN" }, { B_LEFT, "LEFT" }, { B_RIGHT, "RIGHT" }, { B_L1, "LB" }, { B_L2, "LT" }, { B_R1, "RB" }, { B_R2, "RT" } };      /* 000E... */
+    const uint16_t b = t[c - 0x0E].b; const char* const n = cellPad_pad_name_for(b, 1);
+    for (size_t i = 0; i < 12; i++) if (!strcmp(t[i].n, n)) return std::u16string(1, (char16_t)(0x0E + i));
+    return *n ? spoken(k, b, true, false) : std::u16string(1, c);
 }
 /* text (one character a unit; what is above 0xFF is left alone by the rules) with the button names of kind k */
 std::u16string words(const std::u16string& s, int k, bool menu, bool whole = true)
@@ -180,9 +200,10 @@ std::u16string words(const std::u16string& s, int k, bool menu, bool whole = tru
     static const R named[] = { { "Triangle", B_TRI }, { "TRIANGLE", B_TRI }, { "Tri\xe1ngulo", B_TRI }, { "TRI\xc1NGULO", B_TRI }, { "SELECT", B_SEL }, { "START", B_STA } };      /* French and Spanish: after "touche", "bot\xf3n" */
     auto after_button = [&](size_t i) { for (const char* w : { "touche ", "touches ", "TOUCHE ", "bot\xf3n ", "BOT\xd3N " }) { const size_t n = strlen(w); size_t j = 0; while (j < n && i >= n && s[i - n + j] == (char16_t)(uint8_t)w[j]) j++; if (i >= n && j == n) return true; } return false; };
     auto word = [](char16_t c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
-    std::u16string o;
+    std::u16string o; const bool signs = !menu && own(k);
     for (size_t i = 0; i < s.size();) {
         bool hit = false;
+        if (signs && s[i] >= 0x0E && s[i] <= 0x19) { o += sign(k, s[i++]); continue; }
         if (!i || !word(s[i - 1])) for (const R& r : rule) {
             const size_t n = strlen(r.from); size_t j = 0; while (j < n && i + j < s.size() && s[i + j] == (char16_t)(uint8_t)r.from[j]) j++;
             if (j < n || (word((char16_t)(uint8_t)r.from[n - 1]) && i + n < s.size() && word(s[i + n]) && !(n > 6 && s[i + n] == 's'))) continue;
@@ -378,6 +399,20 @@ const Line k_line[] = {
     { 0x4EC0, "You have unlocked the Rear Freeze!", { "Rear Freeze unlocked! Press {1}", "Rear Freeze: {1}" } },
     { 0x4EDE, "You have unlocked the Absorption Shield!", { "Absorption Shield unlocked! Press {2}", "Absorption Shield: {2}" } },
     { 0x4EE8, "You have unlocked the Super Mine!", { "Super Mine unlocked! Press {4}", "Super Mine: {4}" } } };
+/* A sentence about driving, for a controller; all others are the menus'. (2DFE, 2DFF: on the page RESPAWN.) */
+bool about_driving(uint32_t key)
+{
+    if (key == 0x2DFE || key == 0x2DFF) return false; if (key == 0x3F30 || key == 0x3F31 || key == 0x3F9B) return true;
+    for (const Line& l : k_line) if (l.key == key) return true;
+    return false;
+}
+/* The names of his own buttons can be longer than the game's: shorter, so that it fits. */
+std::u16string shorter(std::u16string s, size_t room)
+{
+    if (s.size() > room) for (const char16_t* w : { u" BUTTONS", u" BUTTON", u" buttons", u" button" }) for (size_t i; (i = s.find(w)) != s.npos;) s.erase(i, std::char_traits<char16_t>::length(w));
+    if (s.size() > room) for (const char16_t* w : { u"TAP ", u"HOLD ", u"PRESS " }) if (!s.compare(0, std::char_traits<char16_t>::length(w), w)) { s.erase(0, std::char_traits<char16_t>::length(w)); break; }
+    return s;
+}
 std::u16string key_doing(char c, bool whole)
 {
     static const struct { char c; const char* to; int flies; } a[] = { { 'G', "GAS", 0 }, { 'V', "REVERSE", 0 }, { 'B', "BRAKE", 0 }, { 'T', "TURN", 0 }, { 'U', "TURBO", 0 }, { 'J', "JUMP", 0 }, { 'F', "FIRE", 0 }, { 'H', "DASH", 0 },
@@ -427,7 +462,8 @@ void set_words(int k)      /* s_mx held */
             for (size_t e = q; e + 2 <= N; e += 2) { const char16_t ch = (char16_t)(b[e] << 8 | b[e + 1]); if (!ch) break; s += ch; }
             if (s.empty() || q + 2 * s.size() + 2 > N) continue;
             std::u16string w = line_of(k_every, u32(f), s); if (w.empty() && np_vlan_on()) w = line_of(k_online, u32(f), s); if (w.empty() && k == KEYS) w = s_tongue < 0 ? line_of(k_line, u32(f), s) : tongue_line(u32(f), s.size()); if (w.empty() && (k == XBOX || k == NSW)) w = line_of(k_letters, u32(f), s); if (w.empty() && still(k)) w = line_of(k_still, u32(f), s);
-            if (w.empty()) w = k == DS4 ? s : words(s, k, in_menu(u32(f))); const bool fits = w.size() <= s.size(); const std::u16string& u = fits ? w : s;
+            const bool drives = k != KEYS && about_driving(u32(f));
+            if (w.empty()) w = k == DS4 && !(drives && own(k)) ? s : words(s, k, k == KEYS ? in_menu(u32(f)) : !drives); if (drives && own(k)) w = shorter(w, s.size()); const bool fits = w.size() <= s.size(); const std::u16string& u = fits ? w : s;
             n += u != s;
             for (const uint32_t at : s_loc.at) {
                 if (w == s && k != DS4 && !memcmp(vm_base + at + q, &b[q], 2 * s.size())) continue;
@@ -493,14 +529,15 @@ void on_texts(const char* host)
 /* ---- the movie ------------------------------------------------------------------------------------------------------- */
 
 /* the controller of the CONTROLS page: the game's, one with the symbols' letters, none; the arrow over it (turn it over), or none */
-double pad_picture(int k) { return k == KEYS ? 5 : k == DS4 ? 1 : 3; }
-double flip_picture(int k) { return k == KEYS || still(k) ? 3 : 1; }
+double pad_picture(int k) { return k == KEYS || own(k) ? 5 : k == DS4 ? 1 : 3; }
+double flip_picture(int k) { return k == KEYS || own(k) || still(k) ? 3 : 1; }
 double picture(int k, uint16_t b)      /* the frame a symbol's sprite stands on: two for each picture (0 the game's, 1 Xbox's, 2 Switch's, 3... k_caps) */
 {
+    if (own(k) && (b == B_L1 || b == B_R1)) { const int i = cap_index(pad_says(k, b, true)); if (i >= 0) return 2 * (3 + i) + 1; }      /* these two stand in the training of the modes */
     int p = 0; const bool face = b == B_X || b == B_O || b == B_TRI || b == B_SQR;
     if (k == XBOX) { static const struct { uint16_t b; const char* n; } std_[] = { { B_X, "A" }, { B_O, "B" }, { B_TRI, "Y" }, { B_SQR, "X" } };
-        p = 1; const char* n = xbox_name(b); if (face && n[0] && !n[1]) for (const auto& q : std_) if (q.b == b && strcmp(q.n, n)) p = 3 + cap_index(n); }
-    else if (k == NSW) p = face ? 3 + cap_index(nsw_name(b)) : 2;
+        p = 1; const char* n = xbox_name(b, false); if (face && n[0] && !n[1]) for (const auto& q : std_) if (q.b == b && strcmp(q.n, n)) p = 3 + cap_index(n); }
+    else if (k == NSW) p = face ? 3 + cap_index(nsw_name(b, false)) : 2;
     else if (k == KEYS) { const int i = key_cap(b, b == B_L1 || b == B_R1); p = i < 0 ? 0 : 3 + i; }      /* L1 and R1 stand in the training of the modes: the keys while driving */
     return 2 * p + 1;
 }
@@ -544,8 +581,7 @@ std::vector<Seg> strokes(const char* text, float h)
 }
 std::string mark_name(int k, uint16_t b)
 {
-    if (k == XBOX) { const char* n = xbox_name(b); return strlen(n) < 3 ? n : ""; }
-    if (k == NSW) return nsw_name(b);
+    if (k != KEYS) { const char* n = pad_says(k, b, true); return strlen(n) < 3 ? n : ""; }
     const int i = key_cap(b, 1); return i < 0 ? "" : k_caps[i].text;
 }
 /* How far x,y is from the nearest of the lines. */
@@ -562,7 +598,7 @@ int paint_font(int k, unsigned char* px, uint32_t w, uint32_t h)
     static const struct { uint16_t b; int cell; } at[] = { { B_X, 0 }, { B_O, 1 }, { B_TRI, 2 }, { B_SQR, 3 }, { B_L1, 8 }, { B_L2, 9 }, { B_R1, 10 }, { B_R2, 11 }, { B_SEL, 20 }, { B_STA, 21 } };
     const float z = (float)w / 2048.0f; int n = 0; if (h != w / 32) return 0;
     for (const auto& a : at) {
-        std::string t; if (k == KEYS) { const int i = key_cap(a.b, 0); if (i >= 0) t = k_caps[i].text; } else t = k == XBOX ? xbox_name(a.b) : nsw_name(a.b);
+        std::string t; if (k == KEYS) { const int i = key_cap(a.b, 0); if (i >= 0) t = k_caps[i].text; } else t = pad_says(k, a.b, false);      /* the pause menu's; in the sentences about driving the symbol itself is exchanged (sign) */
         std::vector<Seg> g = strokes(t.c_str(), 1); if (t.empty() || g.empty()) continue;
         const bool round = k != KEYS && t.size() < 2; const float* const c = xbox_colour(k == XBOX && round ? t[0] : 0);
         float wide = 0; for (const Seg& s : g) wide = fmaxf(wide, fmaxf(fabsf(s.x0), fabsf(s.x1)));
@@ -590,7 +626,7 @@ int paint_pad(int k, bool lights, unsigned char* px, uint32_t w, uint32_t h)
     const float z = (float)w / 1024.0f; auto at = [&](float x, float y) { return px + ((size_t)(y * z) * w + (size_t)(x * z)) * 4; };
     static const struct { uint16_t b; float x, y; } disc[] = { { B_X, 783, 431 }, { B_SQR, 705, 509 }, { B_O, 861, 509 }, { B_TRI, 783, 587 } }; static const float number[4][2] = { { 261, 797 }, { 761, 798 }, { 248, 736 }, { 775, 736 } };
     for (const auto& d : disc) {
-        const char* t = k == XBOX ? xbox_name(d.b) : nsw_name(d.b); const std::vector<Seg> g = strokes(t, 37); const float* c = k == XBOX ? xbox_colour(t[0]) : xbox_colour(0); unsigned char flat[3]; memcpy(flat, at(d.x - 29, d.y), 3);
+        const char* t = pad_says(k, d.b, true); const std::vector<Seg> g = strokes(t, strlen(t) > 2 ? 15.0f : strlen(t) > 1 ? 23.0f : 37.0f); const float* c = k == XBOX ? xbox_colour(t[0]) : xbox_colour(0); unsigned char flat[3]; memcpy(flat, at(d.x - 29, d.y), 3);
         for (int y = (int)((d.y - 33) * z); y < (int)((d.y + 33) * z); y++) for (int x = (int)((d.x - 33) * z); x < (int)((d.x + 33) * z); x++) {
             const float dx = ((float)x + 0.5f) / z - d.x, dy = d.y - ((float)y + 0.5f) / z, in = fminf(1, fmaxf(0, (31.5f - sqrtf(dx * dx + dy * dy)) * z + 0.5f)); if (in <= 0) continue;
             const float line = fminf(1, fmaxf(0, (3.1f - away(g, dx, dy)) * z + 0.5f)); unsigned char* q = px + ((size_t)y * w + x) * 4;
@@ -634,9 +670,9 @@ int paint(unsigned long long hash, unsigned state, unsigned char* px, uint32_t w
 }
 int s_keys = -1;       /* what the keyboard's prompts were made for */
 int keys_now(int k) { unsigned h = k == KEYS ? cellPad_keys_sum() : 0; for (int b = 0; b < 16; b++) { const uint16_t m = (uint16_t)(1u << b); if (k == KEYS) h = (h * 31 + (unsigned)cellPad_key_for(m, 0)) * 31 + (unsigned)cellPad_key_for(m, 1);
-    else for (const char* n = cellPad_pad_name_for(m); *n; n++) h = h * 31 + (unsigned char)*n; } return (int)h; }
+    else for (const char* n = cellPad_pad_name_for(m, 1); *n; n++) h = h * 31 + (unsigned char)*n; } return (int)h; }
 /* What the sheets are to show now: the kind of controller and its keys; 0 = PlayStation, the game's own symbols. */
-unsigned state() { const int k = kind(); return k == DS4 ? 0 : (unsigned)(k + 1) | (k == KEYS || k == XBOX ? (unsigned)keys_now(k) << 3 : 0); }
+unsigned state() { const int k = kind(); return k == DS4 ? 0 : (unsigned)(k + 1) | (k == KEYS || k == XBOX || own(k) ? (unsigned)keys_now(k) << 3 : 0); }
 }   // namespace
 
 void tm_prompts_tick(void)      /* with every pad read: the words and the HUD's pictures for another controller or other keys */
@@ -652,7 +688,7 @@ void tm_prompts_tick(void)      /* with every pad read: the words and the HUD's 
         s_loc.at.clear(); for (const uint32_t a : s_found) if (!memcmp(vm_base + a, s_loc.was.data(), s_loc.was.size())) s_loc.at.push_back(a);
         if (!s_loc.at.empty()) { s_loc.whole = true; online_words(); set_words(kind()); } }
     const int k = kind(); if (k == last && ++n % 32u) return;
-    const int keys = 2 * (k == KEYS || k == XBOX ? keys_now(k) : 0) + still(k); if (k == last && keys == s_keys) return;
+    const int keys = 2 * (k == KEYS || k == XBOX || own(k) ? keys_now(k) : 0) + still(k); if (k == last && keys == s_keys) return;
     last = k; s_keys = keys;
     { std::lock_guard<std::mutex> lk(s_mx); if (s_loc.whole) set_words(k); }
     rsx_live_draw_sheets_changed();
@@ -672,6 +708,23 @@ std::u16string tm_prompts_text(uint32_t key)
         for (uint32_t i = 0, c = u32(t); i < c && i < 65536; i++) { const size_t f = t + 4 + 8 * (size_t)i; if (u32(f) != key) continue;
             for (size_t e = f + 4 + u32(f + 4); e + 2 <= N && (b[e] || b[e + 1]); e += 2) s += (char16_t)(b[e] << 8 | b[e + 1]); return s; } }
     return s;
+}
+bool tm_prompts_own(void) { return own(kind()); }
+/* The same for a controller with the player's own layout of the buttons, in one of the game's three layouts: what he presses, in words. {R} is the right stick. */
+std::string tm_prompts_pad_key(char c, int layout)
+{
+    static const char* const stick[3][4] = { { "JOYSTICK GAUCHE", "JOYSTICK DROIT", " HAUT", " BAS" }, { "JOYSTICK IZQ.", "JOYSTICK DER.", " ARRIBA", " ABAJO" }, { "LEFT STICK", "RIGHT STICK", " UP", " DOWN" } };
+    const int k = kind(); const char* const* const st = stick[s_tongue < 0 ? 2 : s_tongue]; std::string o;
+    static const struct { char c; int act; uint16_t b; } t[] = { { 'G', 0, 0 }, { 'V', 1, 0 }, { 'B', 2, 0 }, { 'T', 3, 0 }, { 'U', 0, 0 }, { 'J', 5, 0 }, { 'F', 6, 0 }, { 'S', 7, 0 }, { 'P', 8, 0 }, { 'N', 9, 0 }, { 'A', 10, 0 }, { 'C', 11, 0 }, { 'X', -1, B_L3 | B_R3 },
+        { '1', -1, B_UP }, { '2', -1, B_RIGHT }, { '3', -1, B_DOWN }, { '4', -1, B_LEFT }, { 'c', -1, B_SEL }, { 'p', -1, B_STA }, { 't', -1, B_L3 } };
+    if (c == '<') return st[0]; if (c == 'R') return st[1]; if (c == 's') return std::string(st[0]) + st[3];
+    if (c == 'H') { if (still(k)) return std::string(st[0]) + st[2] + " x2"; for (const char16_t q : tm_prompts_text(0x4075u)) { if (q == u'\n') break; o += (char)(uint8_t)q; } return o; }
+    for (const auto& x : t) if (x.c == c) {
+        const uint32_t v = x.act < 0 ? x.b : tm_mouse_act(x.act, layout);
+        for (int i = 0; i < 16; i++) if (v >> i & 1) { if (!o.empty()) o += " + "; const char* const n = pad_says(k, (uint16_t)(1u << i), true); o += *n ? n : "-"; }
+        if (v >> 20 & 3) { if (!o.empty()) o += " + "; o += st[1]; o += st[v >> 20 & 1 ? 2 : 3]; } }      /* the gas tilts the left stick too: nobody needs to know */
+    if (c == 'U') return layout == 1 ? o + " + " + pad_says(k, B_R3, true) : o + " x2";
+    return o;
 }
 std::string tm_prompts_key(char action, bool whole) { std::string o; for (const char16_t c : key_doing(action, whole)) o += (char)(uint8_t)c; return o; }      /* a letter with an accent is one byte, Latin-1 */
 

@@ -6,6 +6,7 @@
  * every frame. With the keyboard the keys stand there with what they do, in the game's own words, where the picture of the
  * controller is (its parts are gone then and three texts in their place: tm_prompts_art.h, _global.pcPad = 5). The three layouts
  * are the controller's: their row says KEYBOARD (tm_prompts.cpp) and is passed over like the game's own rows without a use.
+ * A controller with the player's own layout (input.cfg pad.*) has the same list: the picture would show buttons that do other things.
  *
  * DISPLAY (clip "displayMenu"): 0x00499D60 opens it. The game takes its row Camera Position out there; Screen Borders goes the
  * same way as long as the picture fills the window whatever they say (LD_FULL_FRAME, boot_main.cpp); Radar Options stands in
@@ -35,9 +36,9 @@ constexpr uint32_t MOVIE = 0x58, OPENS = 0xA1 /* CONTROLS: 1 while it opens */, 
 
 std::u16string wide(const std::string& s) { std::u16string o; for (char c : s) o += (char16_t)(uint8_t)c; return o; }
 /* "{A} + {P}" with the names of the keys, "-" for what has none (key_doing in tm_prompts.cpp has the letters) */
-std::u16string keys(const char* say, bool whole = true, bool* all = nullptr)
+std::u16string keys(const char* say, bool whole = true, bool* all = nullptr, int pad_layout = -1)
 {
-    std::string o; for (const char* p = say; *p; p++) { if (*p != '{') { o += *p; continue; } const std::string k = tm_prompts_key(p[1], whole); if (k.empty() && all) *all = false; o += k.empty() ? "-" : k; p += 2; }
+    std::string o; for (const char* p = say; *p; p++) { if (*p != '{') { o += *p; continue; } const std::string k = pad_layout < 0 ? tm_prompts_key(p[1], whole) : tm_prompts_pad_key(p[1], pad_layout); if (k.empty() && all) *all = false; o += k.empty() ? "-" : k; p += 2; }
     return wide(o);
 }
 /* the mouse while driving (mouse_stick in input.cfg, cellPad.c): 1 the right stick, 2 the left one, 0 nothing */
@@ -65,8 +66,9 @@ std::u16string part_of(std::u16string s, Part part)
     return s;
 }
 /* The game's text beside the controller, nine lines of it with an "=": what stands behind that is said with keys. */
-std::u16string cars(int mouse)
+std::u16string cars(int mouse, int pad_layout)
 {
+    static const char* const k_pad[9] = { "{A} + {P}", "{A} + {N}", "{s}", "{A}, {J} + {<}", "{J}", "{<}", "{R}", "{C}", "{t}" };
     static const char* const k_say[9] = { "{A} + {P}", "{A} + {N}", "{X}", "{A}, {J} + {G}", "{J}", "{w} {s} {<} {>}", "{u} / {d}", "{C}", "{t}" };      /* headlights, doors, wheelie, take off, slam; in the air: move, up and down, target, turbo */
     const std::u16string was = tm_prompts_text(0x4076u); std::u16string o; int n = 0;
     for (size_t i = 0; i < was.size();) {
@@ -74,7 +76,7 @@ std::u16string cars(int mouse)
         if (q != l.npos && n < 9) {
             std::u16string then; if (n == 4) { size_t r = l.find(u"R1", q); if (r != l.npos) { then = l.substr(r + 2); if (!then.compare(0, 8, u" buttons")) then.erase(0, 8); } }      /* " in Flight" */
             if (n == 6 && mouse && l.find(u'/') != l.rfind(u'/')) then = u" / MOUSE";      /* up, down, heading */
-            const std::u16string head = l.substr(0, q + 1) + u" "; l = head + keys(k_say[n]) + then; if (l.size() > 48) l = head + keys(k_say[n], false) + then;      /* the column of keys begins there */
+            const std::u16string head = l.substr(0, q + 1) + u" "; l = head + keys(pad_layout < 0 ? k_say[n] : k_pad[n], true, nullptr, pad_layout) + then; if (pad_layout < 0 && l.size() > 48) l = head + keys(k_say[n], false) + then;      /* the column of keys begins there */
             n++; }
         o += l; if (i <= was.size()) o += u'\n'; }
     return o;
@@ -87,23 +89,24 @@ void fill(ppu_context* ctx)
 {
     const uint32_t page = (uint32_t)ctx->gpr[3]; s_fill(ctx); drain(ctx);
     const uint32_t movie = vm_read32(page + MOVIE), rows = vm_read32(page + ROWS), items = rows ? vm_read32(rows + ITEMS) : 0, row = items ? vm_read32(items) : 0; if (!movie || !row) return;
-    static int was = -1; static unsigned told, stamp; const int pad = tm_prompts_pad(); const unsigned now = tm_prompts_told(); const bool fresh = vm_read8(page + OPENS) || pad != was || now != told; was = pad; told = now;
+    static int was = -1; static unsigned told, stamp; const int pad = tm_prompts_pad(); const uint32_t chosen = vm_read8(vm_read32(page + LAYOUTS) + CHOSEN); const int l = chosen > 2u ? 0 : (int)chosen; const bool own = pad && tm_prompts_own(); const unsigned now = tm_prompts_told(); const bool fresh = vm_read8(page + OPENS) || pad + (own ? 4 + 4 * l : 0) != was || now != told; was = pad + (own ? 4 + 4 * l : 0); told = now;
     if (!pad) {
         vm_write16(row + 2u, (uint16_t)(vm_read16(row + 2u) | NO_USE)); if (!vm_read8(rows + CHOSEN)) { Frame f(ctx); f.call(NEXT_ROW, rows); }
     } else if (fresh) vm_write16(row + 2u, (uint16_t)(vm_read16(row + 2u) & ~NO_USE));
-    if (!pad || fresh) {      /* the names and lines around the controller; a layout's own are made anew when another one is shown */
-        static const char* const own[3][2] = { { "classic", "cmt_guide" }, { "dualStick", "ds_guide" }, { "race", "race_guide" } }; const uint32_t l = vm_read8(vm_read32(page + LAYOUTS) + CHOSEN);
-        for (const char* n : { "CTM_FLIPFORWARD", "CTM_SIXAXIS", own[l > 2u ? 0 : l][0], own[l > 2u ? 0 : l][1] }) { char p[96]; snprintf(p, sizeof p, "controller_menu.control_select_mc.%s._visible", n); tm_movie_set_number(ctx, movie, p, pad != 0); } }
+    if (!pad || own || fresh) {      /* the names and lines around the controller; a layout's own are made anew when another one is shown */
+        static const char* const its[3][2] = { { "classic", "cmt_guide" }, { "dualStick", "ds_guide" }, { "race", "race_guide" } };
+        for (const char* n : { "CTM_FLIPFORWARD", "CTM_SIXAXIS", its[l][0], its[l][1] }) { char p[96]; snprintf(p, sizeof p, "controller_menu.control_select_mc.%s._visible", n); tm_movie_set_number(ctx, movie, p, pad && !own); } }
     if (!fresh) return;
     tm_movie_set_number(ctx, movie, "controller_menu.control_select_mc.CTM_FLIPFORWARD._y", pad == 2 ? -45.6 : -113.65);      /* without the arrow between them the two texts about the turbo dash belong together */
-    if (pad) return;
-    std::u16string k, d; const int mouse = mouse_moves();
+    if (pad && !own) return;
+    std::u16string k, d; const int mouse = own ? 0 : mouse_moves();
     for (const auto& r : k_row) {
-        bool all = true; std::u16string key = keys(r.keys, true, &all); if (!all || (!strcmp(r.keys, "MOUSE") && mouse != 1)) continue;
+        const bool look = !strcmp(r.keys, "MOUSE"); if (own && look && l == 1) continue;      /* there the right stick is the gas */
+        bool all = true; std::u16string key = own ? keys(look ? "{R}" : r.text == 0x4089u ? "{<}" : r.keys, true, &all, l) : keys(r.keys, true, &all); if (!all || (look && !own && mouse != 1)) continue;
         if (r.text == 0x4089u && mouse == 2) key += u" / MOUSE";
         const std::u16string what = r.text ? part_of(tm_prompts_text(r.text), r.part) : wide(r.say); if (what.empty()) continue;
         if (!k.empty()) { k += u'\n'; d += u'\n'; } k += key; d += what; }
-    const std::u16string c = cars(mouse); static std::u16string said[3];
+    const std::u16string c = cars(mouse, own ? l : -1); static std::u16string said[3];
     if (said[0] != k || said[1] != d || said[2] != c) { said[0] = k; said[1] = d; said[2] = c; stamp++; fprintf(stderr, "[prompts] CONTROLS: %d keys, %d letters beside them, change %u\n", k.empty() ? 0 : 1 + (int)std::count(k.begin(), k.end(), u'\n'), (int)c.size(), stamp); fflush(stderr); }      /* the film's fields fill themselves once for each number (says in a tool of ours) */
     tm_movie_set_text(ctx, movie, "_global.pcKeys", k); tm_movie_set_text(ctx, movie, "_global.pcDoes", d); tm_movie_set_text(ctx, movie, "_global.pcCars", c); tm_movie_set_number(ctx, movie, "_global.pcStamp", stamp);
 }

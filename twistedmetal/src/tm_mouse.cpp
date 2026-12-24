@@ -46,6 +46,9 @@ constexpr uint32_t k_act[13][3] = {      /* the gas also tilts the left stick fo
     { SQ | LS_UP, RS_UP | LS_UP | R3, R2 | LS_UP }, { L1 | R1, L1 | R1, L1 | R1 }, { R2, R2, X }, { L2, L2, SQ },        /* turbo, jump, main weapon, sidearm */
     { L1, L1, TRI }, { R1, R1, O }, { TRI, TRI, R3 }, { R3, L3, L3 },                            /* weapon before, after, alternate special, target */
     { LS_DOWN | L3 | R3, LS_DOWN | L3 | R3, LS_DOWN | L3 | R3 } };                                    /* set off the bomb, wheelie */
+}
+uint32_t tm_mouse_act(int a, int layout) { return a < 0 || a > 12 || layout < 0 || layout > 2 ? 0 : k_act[a][layout]; }      /* for the page CONTROLS (tm_prompts.cpp) */
+namespace {
 int layout() { const uint32_t v = vm_read32(LAYOUT); return s_heli || v > 2 ? 0 : (int)v; }      /* the helicopter has the classic weapons in all three */
 unsigned long long action(int a, unsigned held)
 {
@@ -63,25 +66,30 @@ unsigned long long action(int a, unsigned held)
         const unsigned t = held / 60; if (t == 0 || t == 2) return (unsigned long long)(uint16_t)b << 32; }
     return b;
 }
-/* Player 1 has a page with buttons before him while the match goes on: the menu of an online match with what opens from it, or RESPAWN.
- * The match's pages stand in a stack for each player, the top one counts. */
-bool page_open()
+/* A player has a page with buttons before him while the match goes on: the menu of an online match with what opens from it, or RESPAWN.
+ * The match's pages stand in a stack for each player, the top one counts. The page, 0 = none. */
+uint32_t page_of(uint32_t player)
 {
     const auto there = [](uint32_t p) { return p >= 0x10000u && p < 0xC0000000u; };
     uint32_t ui = vm_read32(0x00F52C18); if (!ui) ui = vm_read32(0x00F52D94);      /* the pages of an online match, of one at home */
-    const uint32_t depth = there(ui) ? vm_read32(ui + 0x2A14) : 0, page = depth - 1 < 10 ? vm_read32(ui + 0x14 + 4 * depth) : 0;
+    const uint32_t depth = there(ui) ? vm_read32(ui + 0x2A14 + 4 * player) : 0, page = depth - 1 < 10 ? vm_read32(ui + 0x14 + 40 * player + 4 * depth) : 0;
     switch (there(page) ? vm_read32(page) : 0) {      /* its class: in-game menu, the same in mode 7, event menu, complaint, RESPAWN */
-    case 0x00D06810: case 0x00D08E38: case 0x00D05898: case 0x00D06990: case 0x00D06910: return true;
-    case 0x00D06590: case 0x00D06610: case 0x00D06690: case 0x00D08D38: case 0x00D08DB8: return true;      /* EXIT GAME?, RESTART GAME?: online the match goes on behind them */
-    case 0x00D084D0: case 0x00D06508: case 0x00D08558: return vm_read8(page + 0x99) || vm_read8(page + 0x9A);      /* a box, while it takes an answer */
-    case 0x00D085E0: return vm_read8(page + 0xA1) || vm_read8(page + 0xA2); }
-    return false;
+    case 0x00D06810: case 0x00D08E38: case 0x00D05898: case 0x00D06990: case 0x00D06910: return page;
+    case 0x00D06590: case 0x00D06610: case 0x00D06690: case 0x00D08D38: case 0x00D08DB8: return page;      /* EXIT GAME?, RESTART GAME?: online the match goes on behind them */
+    case 0x00D084D0: case 0x00D06508: case 0x00D08558: return vm_read8(page + 0x99) || vm_read8(page + 0x9A) ? page : 0;      /* a box, while it takes an answer */
+    case 0x00D085E0: return vm_read8(page + 0xA1) || vm_read8(page + 0xA2) ? page : 0; }
+    return 0;
 }
-int driving(void)
+bool page_open() { return page_of(0) != 0; }      /* player 1's */
+bool runs()      /* the match goes on */
 {
     static long last; static ULONGLONG at; const ULONGLONG now = GetTickCount64(); const long n = g_tm_players_upd;
     if (n != last) { last = n; at = now; }
-    const int d = at && now - at < 250 && !tm_pc_options_is_open() && !page_open();
+    return at && now - at < 250;
+}
+int driving(void)
+{
+    const int d = runs() && !tm_pc_options_is_open() && !page_open();
     static int said = -1; if (said != d) { said = d; static int c; if (c++ < 40) { fprintf(stderr, "[keys] %s\n", d ? "driving" : "menus"); fflush(stderr); } }
     const uint32_t v = vm_read32(LAYOUT);
     const int direct = tm_aim_on() ? PAD_DRIVE_DIRECT : 0;
@@ -102,6 +110,13 @@ int skips(void)
 
 /* For the controllers (cellPad.h): a match is there, a paused one too; whose right stick turns a view; somebody's controller is gone. */
 int a_match(void) { return rsx_live_draw_in_match(); }
+/* The player's own layout of the controller (input.cfg pad.*) counts for this one: he drives or flies, and no page takes his buttons (a page's +54: a bit for each controller), no scene waits for CROSS. */
+int port_drives(u32 port)
+{
+    if (!runs() || tm_pc_options_is_open() || skips()) return 0; if (!port) return !page_open();
+    for (uint32_t k = 0; k < 4; k++) if (const uint32_t page = page_of(k); page && (vm_read8(page + 0x54u) >> port & 1)) return 0;
+    return 1;
+}
 int a_view(u32 port) { return (s_views >> port) & 1; }
 int a_lost(u32 port)
 {
@@ -290,5 +305,5 @@ void tm_mouse_install(void)
 {
     const char* e = getenv("TM_KEYS"); if (e && e[0] == '0') return;      /* 0 = the plain keyboard map of before, Esc ends the program */
     cellPad_driving_hook = driving; cellPad_skip_hook = skips; cellPad_action_hook = action; rsx_d3d12_msg_hook = on_msg;
-    cellPad_match_hook = a_match; cellPad_view_hook = a_view; cellPad_lost_hook = a_lost;
+    cellPad_port_drives_hook = port_drives; cellPad_match_hook = a_match; cellPad_view_hook = a_view; cellPad_lost_hook = a_lost;
 }

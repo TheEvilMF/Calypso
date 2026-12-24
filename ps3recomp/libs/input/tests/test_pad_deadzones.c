@@ -57,7 +57,7 @@ int main(void)
         memset(&s_pcfg, 0, sizeof s_pcfg); pad_cfg_load(); s_pcfg.dz_left = s_pcfg.dz_right = dzs[d]; s_pcfg.curve = curves[c]; s_pcfg.invert_ry = inv;
         int was[4] = { -1, -1, -1, -1 };
         for (int raw = -32768; raw < 32768; raw += raw > 32000 || raw < -32000 || (raw > -300 && raw < 300) ? 1 : 7) {
-            XINPUT_GAMEPAD g; memset(&g, 0, sizeof g); g.sThumbLX = g.sThumbLY = g.sThumbRX = g.sThumbRY = (SHORT)raw; pad_from_gamepad(0, &g);
+            XINPUT_GAMEPAD g; memset(&g, 0, sizeof g); g.sThumbLX = g.sThumbLY = g.sThumbRX = g.sThumbRY = (SHORT)raw; pad_from_gamepad(0, &g, 1);
             const PadHostState* h = &s_host_state[0]; const int v[4] = { h->analog_lx, 255 - h->analog_ly, h->analog_rx, inv ? h->analog_ry : 255 - h->analog_ry };      /* all of them growing with raw; the turned ones' middle is 127 here */
             for (int a = 0; a < 4; a++) { const int turned = a == 1 || (a == 3 && !inv), mid = turned ? 127 : 128;
                 if (raw <= -32767) CHECK(v[a] == 0, "axis %d, all the way down or left: %d (deadzone %.2f, curve %.1f)", a, v[a], dzs[d], curves[c]);
@@ -66,7 +66,7 @@ int main(void)
                 if (was[a] >= 0) CHECK(v[a] >= was[a] && (v[a] - was[a] <= 1 || curves[c] < 1 /* steep where it begins */ || (dzs[d] < 0 && (was[a] == mid || v[a] == mid)) /* FINE leaves the middle past the title's own deadzone */), "axis %d jumps from %d to %d at %d (deadzone %.2f, curve %.1f)", a, was[a], v[a], raw, dzs[d], curves[c]);
                 was[a] = v[a]; } }
         for (int b = 0; b < 256; b++) { pad_nsw_cal cal; pad_hid_nsw_default_cal(&cal); u8 rep[64] = { 0x01, (u8)b, (u8)b, (u8)b, (u8)b, 8 }; pad_hid_state s; if (!pad_hid_parse(PAD_KIND_DS4, &cal, rep, 64, &s)) { CHECK(0, "no report"); break; }
-            XINPUT_GAMEPAD g; memset(&g, 0, sizeof g); g.sThumbLX = s.lx; g.sThumbLY = s.ly; g.sThumbRX = s.rx; g.sThumbRY = s.ry; pad_from_gamepad(0, &g); const PadHostState* h = &s_host_state[0]; const int ry = inv ? 256 - h->analog_ry : h->analog_ry;
+            XINPUT_GAMEPAD g; memset(&g, 0, sizeof g); g.sThumbLX = s.lx; g.sThumbLY = s.ly; g.sThumbRX = s.rx; g.sThumbRY = s.ry; pad_from_gamepad(0, &g, 1); const PadHostState* h = &s_host_state[0]; const int ry = inv ? 256 - h->analog_ry : h->analog_ry;
             if (b == 0 || b == 128 || b == 255) CHECK(h->analog_lx == b && h->analog_ly == b && h->analog_rx == b && (inv && b != 128 ? h->analog_ry == 255 - b : ry == b), "a DualShock 4's %d: %d %d %d %d", b, h->analog_lx, h->analog_ly, h->analog_rx, h->analog_ry);
             if (!dzs[d] && curves[c] == 1 && !inv) CHECK(abs(h->analog_lx - b) < 2 && abs(h->analog_ly - b) < 2 && abs(h->analog_rx - b) < 2 && abs(ry - b) < 2, "a DualShock 4's %d comes out as %d %d %d %d", b, h->analog_lx, h->analog_ly, h->analog_rx, ry); }
       }

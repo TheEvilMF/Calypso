@@ -17,7 +17,7 @@
 
 extern "C" {
 void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
-int cellPad_prompt_kind(void); int cellPad_port_kind(uint32_t port); int cellPad_keyboard_player(int on); int cellPad_key_for(uint16_t button, int driving); const char* cellPad_key_name(int key); const char* cellPad_pad_name_for(uint16_t button);
+int cellPad_prompt_kind(void); int cellPad_port_kind(uint32_t port); int cellPad_keyboard_player(int on); int cellPad_key_for(uint16_t button, int driving); const char* cellPad_key_name(int key); const char* cellPad_pad_name_for(uint16_t button, int driving);
 }
 
 namespace {
@@ -100,7 +100,7 @@ std::u16string name_of(Frame& f, uint32_t veh, const Paint& p)
 std::u16string key(bool next, uint32_t pad)
 {
     const uint16_t b = next ? 1u << 9 : 1u << 8; int kind = cellPad_prompt_kind(); if (cellPad_keyboard_player(-1) && kind == cellPad_port_kind(1)) kind = cellPad_port_kind(pad);      /* keyboard and controllers are players of their own: each has his (tm_names in tm_page_draw.cpp) */
-    const char* n = kind == 1 ? cellPad_pad_name_for(b) : kind == 4 ? (next ? "ZR" : "ZL") : kind ? (next ? "R2" : "L2") : cellPad_key_name(cellPad_key_for(b, 0));
+    const char* n = kind == 1 ? cellPad_pad_name_for(b, 0) : kind == 4 ? (next ? "ZR" : "ZL") : kind ? (next ? "R2" : "L2") : cellPad_key_name(cellPad_key_for(b, 0));
     return *n ? u"[" + wide(n) + u"]" : std::u16string();
 }
 

@@ -351,7 +351,8 @@ everything else (notes) as it is:
 * `pad.<A B X Y LB RB LT RT BACK START LS RS UP DOWN LEFT RIGHT>=<PS3 button or NONE>`: the Buttons box. Pick a PS3
   button (click it, or "Change a button" / right with the keyboard or controller) and press the controller button
   that should give it; the button that gave it before takes the pressed one's old PS3 button (a swap), so nothing
-  is lost.
+  is lost. These lines count while driving and flying; in the game's menus, questions and films every controller has its usual
+  buttons (`cellPad.c`, `pad_own_now`), so an older `input.cfg` stays as it is and gets its menus back.
 * `drive.<key>=`, `fly.<key>=`, `menu.<key>=`, `key.<key>=`: the keyboard and mouse. The page shows the map in use: the game's
   defaults (`keyDefaults`, the same list as in `cellPad.c`) until a key is changed, then the whole map is written. The page
   takes Windows' key, not the sign it writes. The default letters are places on the keyboard, as in the game: a French

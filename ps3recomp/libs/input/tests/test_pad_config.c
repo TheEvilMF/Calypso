@@ -41,7 +41,7 @@ int main(void)
     assert(cellPad_key_for(CELL_PAD_CTRL_CROSS, 0) == VK_RETURN && cellPad_key_for(CELL_PAD_CTRL_START, 1) == 'P');
     for (int i = 0; i < s_pcfg.nkeys; i++) { assert(s_pcfg.keys[i].key && *cellPad_key_name(s_pcfg.keys[i].key)); assert(pad_cfg_key(cellPad_key_name(s_pcfg.keys[i].key)) == s_pcfg.keys[i].key);
         for (int j = 0; j < i; j++) assert(s_pcfg.keys[i].key != s_pcfg.keys[j].key || (s_pcfg.keys[i].ctx && s_pcfg.keys[j].ctx && s_pcfg.keys[i].ctx != s_pcfg.keys[j].ctx)); }   /* one key, one meaning */
-    assert(!strcmp(cellPad_pad_name_for(CELL_PAD_CTRL_CROSS), "A") && !strcmp(cellPad_pad_name_for(CELL_PAD_CTRL_R2), "RT"));
+    assert(!strcmp(cellPad_pad_name_for(CELL_PAD_CTRL_CROSS, 1), "A") && !strcmp(cellPad_pad_name_for(CELL_PAD_CTRL_R2, 0), "RT"));
     /* the wheel: a press for each notch; the mouse: faster is further, and it comes to rest */
     cellPad_mouse_wheel(60); assert(!pad_wheel_down(0)); cellPad_mouse_wheel(60); assert(pad_wheel_down(0)); Sleep(60); assert(!pad_wheel_down(0)); Sleep(30); assert(!pad_wheel_down(0));
     { u8 x = 128, y = 128; pad_mouse_stick(&x, &y); unsigned long long t = pad_now_us(), n; double most = 0;      /* counts for the time that really went by: Sleep(10) is 40 ms on a busy PC */

@@ -344,7 +344,9 @@ static int pad_key_down(int key)
  *   sensitivity_right=100                 right stick scale, percent
  *   invert_right_y=0                      1 = the right stick's up/down swapped, where it turns a view (cellPad_view_hook)
  *   vibration=100                         rumble strength, percent (0 = off)
- *   pad.<button>=<PS3 button>             controller remap: A B X Y LB RB LT RT BACK START LS RS UP DOWN LEFT RIGHT
+ *   pad.<button>=<PS3 button>             controller remap: A B X Y LB RB LT RT BACK START LS RS UP DOWN LEFT RIGHT. It counts while driving
+ *                                         and flying; in menus (a title that tells them apart: cellPad_driving_hook) every controller has
+ *                                         its usual buttons, so that no layout takes BACK or the d-pad away
  *   key.<key>=<PS3 button or stick>       keyboard: a letter, a digit, F1..F12, UP DOWN LEFT RIGHT SPACE ENTER TAB
  *                                         ESC SHIFT CTRL ALT BACKSPACE; to CROSS CIRCLE SQUARE TRIANGLE L1 R1 L2 R2
  *                                         L3 R3 START SELECT UP DOWN LEFT RIGHT, or LS_UP LS_DOWN LS_LEFT LS_RIGHT
@@ -372,6 +374,7 @@ static struct {
     int mouse_stick, mouse_speed, mouse_inv_y, prompts;     /* 0 off, 1 right, 2 left; percent; 0/1; 0 auto, else 1 + PAD_KIND_* */
 } s_pcfg;
 int (*cellPad_driving_hook)(void);
+int (*cellPad_port_drives_hook)(u32 port);
 int (*cellPad_skip_hook)(void);
 unsigned long long (*cellPad_action_hook)(int action, unsigned held_ms);
 int (*cellPad_match_hook)(void);
@@ -481,17 +484,22 @@ static float pad_cfg_deadzone(const char* v)      /* v in capitals, NULL = the d
     if (!_stricmp(v, "FINE")) return PAD_DZ_FINE;
     const float d = (float)atof(v) / 100.0f; return d < 0.0f || d > 0.9f ? 0.0f : d;
 }
+/* XInput's wButtons bits, in order: UP DOWN LEFT RIGHT START BACK LS RS LB RB (10, 11 unused) A B X Y; in 10 and 11 our own bits for the triggers (PADX_LT, PADX_RT) */
+static const u16 s_usual[16] = { CELL_PAD_CTRL_UP, CELL_PAD_CTRL_DOWN, CELL_PAD_CTRL_LEFT, CELL_PAD_CTRL_RIGHT,
+    CELL_PAD_CTRL_START, CELL_PAD_CTRL_SELECT, CELL_PAD_CTRL_L3, CELL_PAD_CTRL_R3, CELL_PAD_CTRL_L1, CELL_PAD_CTRL_R1,
+    CELL_PAD_CTRL_L2, CELL_PAD_CTRL_R2, CELL_PAD_CTRL_CROSS, CELL_PAD_CTRL_CIRCLE, CELL_PAD_CTRL_SQUARE, CELL_PAD_CTRL_TRIANGLE };
+enum { PADX_LT = 0x400, PADX_RT = 0x800 };
+/* What bit b of a controller presses: the player's own (driving), or the usual one of the menus. */
+static u16 pad_gives(int b, int own) { return !own ? s_usual[b] : b == 10 ? s_pcfg.lt : b == 11 ? s_pcfg.rt : s_pcfg.xmap[b]; }
+/* The bits that mean something else in the player's own layout: none without a pad line. */
+static u16 pad_moved(void) { u16 m = 0; for (int b = 0; b < 16; b++) if (pad_gives(b, 1) != s_usual[b]) m |= (u16)(1u << b); return m; }
 static void pad_cfg_load(void)
 {
     if (s_pcfg.loaded) return;
     s_pcfg.loaded = 1;
     s_pcfg.dz_left = s_pcfg.dz_right = pad_cfg_deadzone(NULL); s_pcfg.trig = 30; s_pcfg.vib = 100;
     s_pcfg.curve = 1.0f; s_pcfg.sens_right = 1.0f;
-    /* XInput's wButtons bits, in order: UP DOWN LEFT RIGHT START BACK LS RS LB RB (10, 11 unused) A B X Y */
-    static const u16 def[16] = { CELL_PAD_CTRL_UP, CELL_PAD_CTRL_DOWN, CELL_PAD_CTRL_LEFT, CELL_PAD_CTRL_RIGHT,
-        CELL_PAD_CTRL_START, CELL_PAD_CTRL_SELECT, CELL_PAD_CTRL_L3, CELL_PAD_CTRL_R3, CELL_PAD_CTRL_L1, CELL_PAD_CTRL_R1,
-        0, 0, CELL_PAD_CTRL_CROSS, CELL_PAD_CTRL_CIRCLE, CELL_PAD_CTRL_SQUARE, CELL_PAD_CTRL_TRIANGLE };
-    memcpy(s_pcfg.xmap, def, sizeof def); s_pcfg.lt = CELL_PAD_CTRL_L2; s_pcfg.rt = CELL_PAD_CTRL_R2;
+    memcpy(s_pcfg.xmap, s_usual, sizeof s_usual); s_pcfg.xmap[10] = s_pcfg.xmap[11] = 0; s_pcfg.lt = CELL_PAD_CTRL_L2; s_pcfg.rt = CELL_PAD_CTRL_R2;
     s_pcfg.mouse_stick = 1; s_pcfg.mouse_speed = 100;
     const char* path = getenv("PAD_CONFIG"); if (!path || !*path) path = "input.cfg";
     FILE* f = fopen(path, "r"); if (!f) { pad_cfg_default_keys(); return; }
@@ -644,6 +652,14 @@ static int pad_ctx_mask(int* how)
     const int h = cellPad_driving_hook ? cellPad_driving_hook() : 0; if (how) *how = h;
     return !cellPad_driving_hook ? PADK_DRIVE | PADK_MENU : (h & PAD_DRIVE_FLIES) ? PADK_DRIVE | PADK_FLY : h ? PADK_DRIVE : PADK_MENU;
 }
+#if PAD_BACKEND_XINPUT
+/* 1 = the player's own controller layout counts on this port now, 0 = he is in a menu: the usual one. PAD_OWN_IN_MENUS=1: his own everywhere, as it was before. */
+static int pad_own_now(u32 port)
+{
+    static int all = -1; if (all < 0) { const char* e = getenv("PAD_OWN_IN_MENUS"); all = e && *e == '1'; }
+    return all || !cellPad_driving_hook ? 1 : cellPad_port_drives_hook ? cellPad_port_drives_hook(port) != 0 : cellPad_driving_hook() != 0;
+}
+#endif
 /* The PS3 buttons of a line (an action's as they are now), 0 = a stick or nothing. */
 static u16 pad_bind_buttons(const pad_key_bind* b)
 {
@@ -685,13 +701,16 @@ const char* cellPad_key_name(int key)
 #endif
     (void)key; return "";
 }
-const char* cellPad_pad_name_for(u16 button)
+const char* cellPad_pad_name_for(u16 button, int driving)
 {
-    static const char* const n[16] = { "UP", "DOWN", "LEFT", "RIGHT", "START", "BACK", "LS", "RS", "LB", "RB", "", "", "A", "B", "X", "Y" }; const char* r = "";
+    static const char* const n[16] = { "UP", "DOWN", "LEFT", "RIGHT", "START", "BACK", "LS", "RS", "LB", "RB", "LT", "RT", "A", "B", "X", "Y" }; const char* r = "";
+    const int own = driving || !cellPad_driving_hook;
     pad_lock(); pad_cfg_load();
-    if (s_pcfg.lt == button) r = "LT"; else if (s_pcfg.rt == button) r = "RT"; else for (int i = 0; i < 16; i++) if (s_pcfg.xmap[i] == button) { r = n[i]; break; }
+    if (pad_gives(10, own) == button) r = "LT"; else if (pad_gives(11, own) == button) r = "RT"; else for (int i = 0; i < 16; i++) if (pad_gives(i, own) == button) { r = n[i]; break; }
     pad_unlock(); return r;
 }
+/* 1 = the player has given his controller a layout of his own: while he drives its buttons are others than in the menus. */
+int cellPad_pad_own(void) { pad_lock(); pad_cfg_load(); const int own = cellPad_driving_hook && pad_moved(); pad_unlock(); return own; }
 int cellPad_prompt_kind(void)
 {
     pad_lock(); pad_cfg_load(); const int p = s_pcfg.prompts; pad_unlock(); if (p) return p - 1;
@@ -967,6 +986,8 @@ static void pad_motors(int c, u16 lo, u16 hi)
 }
 static volatile int s_front;      /* our window was in front at the last sweep */
 static u16 s_was[PAD_CONTROLLERS], s_stale[PAD_CONTROLLERS];      /* what was held at the last sweep; what of it counts for nothing until it is let go */
+static u16 s_by_own[PAD_CONTROLLERS];      /* of what is held: pressed while the player's own layout counted. A button that means something else in the menus says nothing across the change, as the
+                                            * keys do; back in the layout it was pressed in, it is that button again: who holds the gas and pauses drives on afterwards */
 
 /* PAD_FAKE_PAD=<path> (testing): an Xbox controller that is not there, in XInput's first slot. The file: its buttons as XInput's bits in hex, then both triggers and the four stick axes if
  * wanted ("1000 0 255 0 32767": A, the right trigger, the left stick forward); "gone" = pulled out. Read every 15 ms; with it the controllers count behind other windows too. */
@@ -983,17 +1004,16 @@ static int pad_fake_pad(XINPUT_GAMEPAD* gp)
     *gp = last; return there;
 }
 
-/* One controller in XInput's layout (an Xbox pad, or pad_hid.c's) as port i's PS3 pad. */
-static void pad_from_gamepad(int i, const XINPUT_GAMEPAD* gp)
+/* One controller in XInput's layout (an Xbox pad, or pad_hid.c's) as port i's PS3 pad. own: the player's own layout counts (pad_own_now). */
+static void pad_from_gamepad(int i, const XINPUT_GAMEPAD* gp, int own)
 {
     s_host_state[i].connected = 1;
 
     /* Map XInput buttons to PS3 CELL_PAD_CTRL_* (input.cfg may remap them) */
     pad_cfg_load();
     u16 btns = 0;
-    for (int b = 0; b < 16; b++) if (gp->wButtons & (1u << b)) btns |= s_pcfg.xmap[b];
-    if (gp->bLeftTrigger > s_pcfg.trig)  btns |= s_pcfg.lt;
-    if (gp->bRightTrigger > s_pcfg.trig) btns |= s_pcfg.rt;
+    const u16 held = (u16)((gp->wButtons & ~(PADX_LT | PADX_RT)) | (gp->bLeftTrigger > s_pcfg.trig ? PADX_LT : 0) | (gp->bRightTrigger > s_pcfg.trig ? PADX_RT : 0));
+    for (int b = 0; b < 16; b++) if (held & (1u << b)) btns |= pad_gives(b, own);
 
     s_host_state[i].buttons = btns;
 
@@ -1039,21 +1059,25 @@ static void pad_poll_xinput(void)
         kind[c] = (u8)kd; motion[c] = h.motion; flicked[c] = front && there[c] && h.flicks != flicks[k]; flicks[k] = h.flicks;
     }
     pad_cfg_load();
+    u16 held[PAD_CONTROLLERS]; memcpy(held, s_was, sizeof held);      /* since the last sweep or longer */
     for (int c = 0; c < PAD_CONTROLLERS; c++) {
         there[c] = kind[c] != 0; if (!there[c]) { was[c] = stale[c] = 0; continue; }
-        enum { LT = 0x400, RT = 0x800 };                        /* bits XInput does not use */
+        enum { LT = PADX_LT, RT = PADX_RT };                    /* bits XInput does not use */
         const u16 down = (u16)(gp[c].wButtons | (gp[c].bLeftTrigger > s_pcfg.trig ? LT : 0) | (gp[c].bRightTrigger > s_pcfg.trig ? RT : 0));
         stale[c] = front ? stale[c] & down : down;              /* held since another window was in front: nothing until it is let go */
         gp[c].wButtons &= (WORD)~stale[c]; if (stale[c] & LT) gp[c].bLeftTrigger = 0; if (stale[c] & RT) gp[c].bRightTrigger = 0;
         if (down & ~was[c] & ~stale[c]) { takes = c; played[c] = 1; }
-        was[c] = down; }
+        s_by_own[c] &= was[c]; was[c] = down; }                 /* s_by_own: what is new gets its layout below, where its port is known */
     int before[PAD_MAX_HOST_PORTS]; memcpy(before, s_port_dev, sizeof before);
     pad_ports_give(there, PAD_CONTROLLERS, s_port_dev + s_kb_player, PAD_MAX_HOST_PORTS - s_kb_player, cellPad_match_hook && !cellPad_match_hook() ? takes : -1);
     for (int p = 0; p < PAD_MAX_HOST_PORTS; p++) {
         const int c = s_port_dev[p] - 1;
         s_port_kind[p] = c < 0 ? PAD_KIND_NONE : kind[c]; s_port_motion[p] = c >= 0 && motion[c];
         if (c < 0 || !front) { pad_host_release(&s_host_state[p]); s_host_state[p].connected = c >= 0; continue; }
-        pad_from_gamepad(p, &gp[c]);
+        const int own = pad_own_now((u32)p); const u16 fresh = (u16)(was[c] & ~held[c]); if (own) s_by_own[c] |= fresh; else s_by_own[c] &= (u16)~fresh;
+        const u16 mute = (u16)(was[c] & pad_moved() & (own ? ~s_by_own[c] : s_by_own[c]));
+        gp[c].wButtons &= (WORD)~mute; if (mute & PADX_LT) gp[c].bLeftTrigger = 0; if (mute & PADX_RT) gp[c].bRightTrigger = 0;
+        pad_from_gamepad(p, &gp[c], own);
         if (flicked[c]) pad_dash_start((u32)p);
     }
     for (int p = 0; p < PAD_MAX_HOST_PORTS; p++) {

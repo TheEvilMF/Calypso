@@ -225,6 +225,9 @@ enum { PAD_ACT_GAS, PAD_ACT_REVERSE, PAD_ACT_BRAKE, PAD_ACT_TURN, PAD_ACT_TURBO,
        PAD_ACT_DASH /* no button: a flick of the controller (pad_more.h). The title's hook is never asked about it. */ };
 #define PAD_ACT_ASK 0xFFFFFFFFu
 extern int (*cellPad_driving_hook)(void);
+/* input.cfg's pad.* lines count while the player drives; in menus every controller has its usual buttons. Of this port: 1 = he drives, 0 = a page is before him, a film or a scene plays. Without
+ * this hook cellPad_driving_hook says it for all of them; without that one the lines always count. */
+extern int (*cellPad_port_drives_hook)(u32 port);
 /* Something plays that CROSS skips: a key pressed freshly while the hook says its bit is CROSS then, and nothing else until it is let go. Keyboard only. */
 enum { PAD_SKIP_ENTER = 1, PAD_SKIP_ESC = 2 };
 extern int (*cellPad_skip_hook)(void);
@@ -250,7 +253,8 @@ int  cellPad_key_bound(int key);                         /* 1 = the player's key
 int  cellPad_key_doing(const char* to, int flies);       /* the same for a line's right side: GAS, LS_LEFT, L3... */
 const char* cellPad_key_name(int key);
 int  cellPad_key_down(int key);                          /* a key of the keyboard, for switches in tests */
-const char* cellPad_pad_name_for(u16 button);
+const char* cellPad_pad_name_for(u16 button, int driving);      /* the controller's button (its pad.* name) that gives a PS3 button while driving or in a menu */
+int  cellPad_pad_own(void);                              /* 1 = the player's own layout: the buttons while driving are not those of the menus */
 int  cellPad_prompt_kind(void);
 /* A page of the program's own takes the pad: called with each report (buttons: CELL_PAD_CTRL_* bits, left stick); while
  * it returns non-zero the title sees an idle pad. */
