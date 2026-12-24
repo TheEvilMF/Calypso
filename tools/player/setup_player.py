@@ -605,8 +605,14 @@ class Setup:
         L.text = 'Starting the game once, to be sure'; L.show(True); check = s.p('setup', 'check'); gone(check); os.makedirs(check)
         def too_long():
             for x in list(children): log('no picture after five minutes'); x.kill()
-        up = []; clock = threading.Timer(300, too_long); clock.daemon = True; clock.start(); rc, said = run([exe, s.elf], cwd=logs, env={**env, 'TM_CHECK': '1', 'PS3_GAMEDATA_ROOT': check, 'TM_NO_MLAA': '1'}, line=lambda l: l.strip() == 'up' and up.append(1)); clock.cancel(); gone(check); write(os.path.join(logs, 'check.txt'), said.encode('utf-8', 'replace'))
-        if not up: said = [l for l in said.splitlines() if l.startswith('failed ')]; raise Stop(1, 'THE GAME DID NOT START', 'Everything is built, but the first start failed. ' + (said[-1][7:] if said else 'Restart the PC and open Calypso again: it goes on from there.'))
+        up = []
+        for turn in (1, 2):                          # once more by itself: a start can be cut off by something that is over a moment later
+            clock = threading.Timer(300, too_long); clock.daemon = True; clock.start(); rc, said = run([exe, s.elf], cwd=logs, env={**env, 'TM_CHECK': '1', 'PS3_GAMEDATA_ROOT': check, 'TM_NO_MLAA': '1'}, line=lambda l: l.strip() == 'up' and up.append(1)); clock.cancel(); gone(check)
+            write(os.path.join(logs, 'check.txt' if up or turn == 2 else 'check_1.txt'), said.encode('utf-8', 'replace')); log('start %d: %s, ended with 0x%08X' % (turn, 'its first pictures were there' if up else 'no picture', rc & 0xFFFFFFFF))
+            if up: break
+            os.makedirs(check, exist_ok=True)
+        gone(check)
+        if not up: said = [l for l in said.splitlines() if l.startswith('failed ')]; raise Stop(1, 'THE GAME DID NOT START', 'Everything is built, but the first start failed. ' + (said[-1][7:] if said else 'Go on: it is tried again. If it happens once more, restart the PC and install the newest driver of your graphics card. The log is logs\\check.txt.'))
         write(s.p('setup.json'), json.dumps({'version': '01.06', 'title': 'BCUS98106', 'id': s.id, 'datBytes': str(size(s.dat)), 'calypso': s.kit['version'], 'done': time.strftime('%Y-%m-%dT%H:%M:%S')}).encode()); gone(s.work); gone(s.p('setup', 'tmp')); L.end('Ready')
 
     def failed(s, e):

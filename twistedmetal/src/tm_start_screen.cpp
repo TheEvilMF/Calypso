@@ -33,6 +33,7 @@
 #include <vector>
 #include "tm_start_screen.h"
 #include "../../ps3recomp/libs/video/rsx_start_hooks.h"
+#include "../../ps3recomp/runtime/platform/ps3_stdio.h"
 #pragma comment(lib, "d3d11")
 #pragma comment(lib, "dxgi")
 #pragma comment(lib, "d3dcompiler")
@@ -68,6 +69,8 @@ std::mutex& s_mx = *new std::mutex; Said& s_said = *new Said; Still& s_still = *
 std::atomic<bool> s_on, s_lives, s_closing, s_asked, s_pressed; bool s_opened; double s_opened_at; int s_fail_code = 1;
 HWND s_wnd; HANDLE s_wnd_there, s_still_there; DWORD s_wnd_thread;
 
+/* the program ends here and now. What it said last gets out first: stdout and stderr lead through a pipe in memory (ps3_stdio.h), and fflush alone ends there: the setup missed the "up" of a start that was fine */
+[[noreturn]] void gone(UINT code) { ps3_stdio_flush_crash(); fflush(nullptr); TerminateProcess(GetCurrentProcess(), code); for (;;) Sleep(1000); }
 double now_ms()      /* since the program was started */
 {
     static double born, tick; LARGE_INTEGER q;
@@ -438,7 +441,7 @@ void check_open()
     s_check = true; _putenv_s("PS3_MUTE", "1"); _putenv_s("PS3_FULLSCREEN", "0"); _putenv_s("LD_PSO_PREWARM", "1");      /* what the title draws later is not waited for, and not noted as made */
     g_rsx_start.window = [](void*) {};      /* it stays hidden */
     g_rsx_start.pipelines = [](unsigned done, unsigned all, double) { check_step(all ? TM_START_SHADERS : TM_START_GAME); static unsigned was = ~0u; if (all && done != was) { was = done; printf("shaders %u %u\n", done, all); fflush(stdout); } };
-    g_rsx_start.presented = [](unsigned draws) { check_step(TM_START_TITLE); static int n; if (s_check_up && draws && ++n == 3) { check_step(TM_START_STEPS); printf("up\n"); fflush(nullptr); TerminateProcess(GetCurrentProcess(), 0); } };
+    g_rsx_start.presented = [](unsigned draws) { check_step(TM_START_TITLE); static int n; if (s_check_up && draws && ++n == 3) { check_step(TM_START_STEPS); printf("up\n"); gone(0); } };
 }
 
 /* ---- the window's side (its own thread) ---- */
@@ -469,7 +472,7 @@ int on_close(void* w)      /* nothing of the game runs yet that wants a goodbye:
 {
     if (!s_on) return 0; s_closing = true; ShowWindow((HWND)w, SW_HIDE); fprintf(stderr, "[start] %6.0f ms: closed while starting\n", now_ms());
     for (int i = 0; i < 200 && ps3_savedata_busy(); i++) Sleep(10);
-    fflush(nullptr); TerminateProcess(GetCurrentProcess(), s_said.fail ? (UINT)s_fail_code : 0); return 1;
+    gone(s_said.fail ? (UINT)s_fail_code : 0); return 1;
 }
 void on_pipelines(unsigned done, unsigned all, double share)      /* 0, 0: the start goes on, whether all are made or not */
 {
@@ -508,13 +511,13 @@ int  tm_start_key_pressed(void) { return s_pressed.exchange(false); }
 void tm_start_end(void) { if (s_check) { s_check_up = true; return; } { std::lock_guard<std::mutex> l(s_mx); if (s_said.end || s_said.fail) return; s_said.end = true; } if (s_on) fprintf(stderr, "[start] %6.0f ms: the game's picture\n", now_ms()); }
 void tm_start_fail(const char* head, const char* line, int code)
 {
-    s_fail_code = code; fprintf(stderr, "[start] %s: %s\n", head, line); fflush(stderr); if (s_check) { printf("failed %s: %s\n", head, line); fflush(nullptr); TerminateProcess(GetCurrentProcess(), (UINT)code); }
+    s_fail_code = code; fprintf(stderr, "[start] %s: %s\n", head, line); fflush(stderr); if (s_check) { printf("failed %s: %s\n", head, line); gone((UINT)code); }
     if (!s_opened) return;
     { std::lock_guard<std::mutex> l(s_mx); s_said.fail = true; s_said.end = false; s_said.head = wide(head); s_said.line = wide(line); } tm_start_key("PRESS %s TO CLOSE");
     const auto wait = [] { MSG m; MsgWaitForMultipleObjects(0, nullptr, FALSE, 30, QS_ALLINPUT); while (GetCurrentThreadId() == s_wnd_thread && PeekMessageA(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageA(&m); } };
     for (const double t = now_ms(); s_on && !s_lives && now_ms() - t < 4000;) wait();      /* a start can fail before the picture is there */
     if (!s_lives) MessageBoxW(nullptr, (wide(head) + L"\n\n" + wide(line)).c_str(), L"Calypso - Twisted Metal", MB_ICONWARNING); else while (s_lives && IsWindow(s_wnd) && !tm_start_key_pressed()) wait();
-    fflush(nullptr); TerminateProcess(GetCurrentProcess(), (UINT)code);
+    gone((UINT)code);
 }
 #else
 #include <stdio.h>

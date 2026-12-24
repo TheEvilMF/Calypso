@@ -42,7 +42,7 @@ function page() {
   if (d) {
     const need = 17e9, room = d.free >= need || !!s.disc;
     return { kind: 'yes', eb: 'Your disc', h: d.head, lead: 'The American version, BCUS-98106. Calypso adds the game\u2019s last update, 1.06.',
-      body: `<dl class="facts"><dt>Goes to</dt><dd>${pathHtml(d.home || '')}</dd><dt>Needs</dt><dd class="${room ? '' : 'bad'}">16 GB<small>${gb(d.free)} free on this drive${room ? '' : '. Make some room, then look again.'}</small><small>Evil HD, sharper textures made afterwards, takes 11 GB more. You can do without it.</small></dd>
+      body: `<dl class="facts"><dt>Goes to</dt><dd>${pathHtml(d.home || '')}</dd><dt>Needs</dt><dd class="${room ? '' : 'bad'}">17 GB<small>${gb(d.free)} free on this drive${room ? '' : '. Make some room, then look again.'}</small><small>Evil HD, sharper textures made afterwards, takes 11 GB more. You can do without it.</small></dd>
         <dt>Takes</dt><dd>10 to 30 minutes<small>More with a slow internet connection. You can use the PC meanwhile.</small></dd></dl>
         <div class="btns">${btn('start', 'Set up the game', 'plate big')}${btn('other', 'Another disc')}</div>` };
   }

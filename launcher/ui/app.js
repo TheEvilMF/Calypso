@@ -1589,7 +1589,7 @@ window.promptSigns = () => { const kind = promptKind(); return { kb: S.input ===
 
 /* ================================================================ wiring ================================================================ */
 function bind() {
-  addEventListener('resize', fit);
+  addEventListener('resize', fit); new ResizeObserver(fit).observe(document.documentElement);   // the window can get its final size without a 'resize' the page hears
   addEventListener('hashchange', () => show(routeFromHash()));
   addEventListener('keydown', onKey);
   for (const ev of ['dragover', 'drop']) addEventListener(ev, e => e.preventDefault());   // paint shop: a file that is let go beside the car does not replace the page
