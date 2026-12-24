@@ -133,7 +133,7 @@
 - PC SETTINGS inside the game, from the main menu and from the pause menu
 - Move the HUD and change its size
 - A display for fps, 1 % lows, processor, graphics card and memory
-- Your own music, and mods for playing offline: put them in the folder `mods`, the `README.txt` in there tells how
+- Mods for playing offline: put them in the folder `mods`, the `README.txt` in there tells how (songs only in the game's own format, `.xvag`)
 
 > [!NOTE]
 > So far Calypso has been seen on **one PC, with an NVIDIA RTX 4070 SUPER**. AMD and Intel graphics cards have not been tried. If you play on one, please [tell us how it goes](https://github.com/TheEvilMF/Calypso/issues).

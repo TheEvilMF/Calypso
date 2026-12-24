@@ -2113,6 +2113,22 @@ static void gcm_walk_dump(const char* why, u32 lines)
     }
     fflush(stderr);
 }
+/* Where the walker stands and why, for the runner's report when the title has stopped (any thread; a look, no lock). Returns the
+ * guest address of the hole it is parked on (a self-JUMP), or 0. */
+u32 cellGcm_walk_state(FILE* f)
+{
+    const u32 get = s_fifo_getoff, ea = gcm_io2ea(get), w = ea ? vm_read32(ea) : 0u;
+    const int hole = ea && ((w & 0xE0000003u) == 0x20000000u) && (w & 0x1FFFFFFCu) == get;
+    if (f) {
+        fprintf(f, "[stuck] walker: get 0x%08X (word %08X%s) put 0x%08X return %08X/%08X, flips queued %u reached %u, last pass: park %d label %d report %d; label 0x%X = %08X\n",
+                get, w, hole ? ", a hole not filled yet" : "", vm_read32(GCM_CONTROL_GUEST_ADDR + 0), s_fifo_calloff, s_fifo_calloff_outer,
+                s_fifo_flips_queued, s_fifo_flips_reached, s_park_pass, s_sema_blocked_pass, s_report_hold_pass, s_sema_offset, vm_read32(0x20000000u + (s_sema_offset & 0xFFCu)));
+        fprintf(f, "[stuck] words around it:");
+        for (int q = -6; q <= 8; q++) { const u32 e2 = gcm_io2ea(get + (u32)(q * 4)); fprintf(f, "%s%08X", q ? " " : " >", e2 ? vm_read32(e2) : 0u); }
+        fputc(10, f);
+    }
+    return hole ? ea : 0u;
+}
 /* The title asks for the flip status and it is still waiting: the time since it last was done. */
 static void gcm_walk_flip_poll(u32 status)
 {

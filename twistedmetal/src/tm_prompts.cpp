@@ -251,6 +251,11 @@ const Line k_still[] = {
     { 0x4074, "Gira hacia adelante", { "Joystick izquierdo" } },
     { 0x4075, "Sensor de movimiento\nAceler\xf3n turbo", { "Dos veces adelante\nAceler\xf3n turbo" } } };
 const Line k_letters[] = { { 0x4140, "Directional Button", { "D-Pad" } } };      /* Xbox, Switch */
+/* A controller with the player's own layout: the game's three are not asked (tm_prompts_tick, tm_game_pages.cpp). */
+const Line k_own[] = {
+    { 0x314, "CLASSIC TM", { "YOUR OWN" } }, { 0x315, "DUAL STICK", { "YOUR OWN" } }, { 0x316, "RACE CONTROLS", { "YOUR OWN" } },
+    { 0x314, "TM CLASSIQUE", { "LES V\xd4TRES" } }, { 0x315, "DOUBLE JOYSTICK", { "LES V\xd4TRES" } }, { 0x316, "COMM. COURSE", { "LES V\xd4TRES" } },
+    { 0x314, "TM CL\xc1SICO", { "PROPIO" } }, { 0x315, "DOS JOYSTICK", { "PROPIO" } }, { 0x316, "CARRERA", { "PROPIO" } } };
 /* What the game says about sticks and pairs of buttons, said for the keyboard. Most of it in English only: other languages have the buttons' names replaced. */
 const Line k_line[] = {
     { 0x314, "CLASSIC TM", { "KEYBOARD" } }, { 0x315, "DUAL STICK", { "KEYBOARD" } }, { 0x316, "RACE CONTROLS", { "KEYBOARD" } },      /* the layouts are the controller's: tm_prompts_tick, tm_game_pages.cpp */
@@ -461,7 +466,7 @@ void set_words(int k)      /* s_mx held */
             const size_t f = t + 4 + 8 * (size_t)i, q = f + 4 + u32(f + 4); std::u16string s;
             for (size_t e = q; e + 2 <= N; e += 2) { const char16_t ch = (char16_t)(b[e] << 8 | b[e + 1]); if (!ch) break; s += ch; }
             if (s.empty() || q + 2 * s.size() + 2 > N) continue;
-            std::u16string w = line_of(k_every, u32(f), s); if (w.empty() && np_vlan_on()) w = line_of(k_online, u32(f), s); if (w.empty() && k == KEYS) w = s_tongue < 0 ? line_of(k_line, u32(f), s) : tongue_line(u32(f), s.size()); if (w.empty() && (k == XBOX || k == NSW)) w = line_of(k_letters, u32(f), s); if (w.empty() && still(k)) w = line_of(k_still, u32(f), s);
+            std::u16string w = line_of(k_every, u32(f), s); if (w.empty() && np_vlan_on()) w = line_of(k_online, u32(f), s); if (w.empty() && own(k)) w = line_of(k_own, u32(f), s); if (w.empty() && k == KEYS) w = s_tongue < 0 ? line_of(k_line, u32(f), s) : tongue_line(u32(f), s.size()); if (w.empty() && (k == XBOX || k == NSW)) w = line_of(k_letters, u32(f), s); if (w.empty() && still(k)) w = line_of(k_still, u32(f), s);
             const bool drives = k != KEYS && about_driving(u32(f));
             if (w.empty()) w = k == DS4 && !(drives && own(k)) ? s : words(s, k, k == KEYS ? in_menu(u32(f)) : !drives); if (drives && own(k)) w = shorter(w, s.size()); const bool fits = w.size() <= s.size(); const std::u16string& u = fits ? w : s;
             n += u != s;
@@ -679,7 +684,9 @@ void tm_prompts_tick(void)      /* with every pad read: the words and the HUD's 
 {
     static int last = -1; static unsigned n; if (!rsx_sheets) return;
     {   /* The layouts are the controller's. The keyboard has the first one always, in which the right stick, the mouse, only looks around; who takes up a controller has his own again. */
-        static bool keys; const bool now = !cellPad_port_kind(0); const uint32_t is = vm_read32(LAYOUT), want = now ? 0 : keys ? vm_read8(LAYOUT_SAVED) : is; keys = now; if (is != want && want < 3) vm_write32(LAYOUT, want); }
+        static bool keys; const bool now = !cellPad_port_kind(0); const uint32_t is = vm_read32(LAYOUT), want = now ? 0 : keys ? vm_read8(LAYOUT_SAVED) : is; keys = now; if (is != want && want < 3) vm_write32(LAYOUT, want);
+        /* The player's own buttons (input.cfg pad.*) are named after the first layout in the launcher: Gas has to be the gas, whatever is chosen in the game. A word for each player here; the choice itself stays saved. */
+        if (cellPad_pad_own()) for (uint32_t p = 0, n = std::min(std::max(vm_read32(PLAYERS_HERE), 1u), 4u); p < n; p++) { const uint32_t l = vm_read32(LAYOUT + 4 * p); if (l == 1 || l == 2) vm_write32(LAYOUT + 4 * p, 0); } }
     {   /* Keyboard and controller are two players: the HUD of the first one shows keys, the others' and everything that is there once for all the controller's buttons, also other symbols chosen for it (BUTTON SYMBOLS). Which HUD is whose: tm_hud.cpp, Signs. */
         static unsigned c; if (c++ % 16u == 0) {
             const bool two = cellPad_keyboard_player(-1) && vm_read32(PLAYERS_HERE) > 1u && kind() != KEYS; const unsigned v = two ? (unsigned)(KEYS + 1) | (unsigned)keys_now(KEYS) << 3 : 0;

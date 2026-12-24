@@ -65,7 +65,7 @@ void cellGameExitToShelf(void)
                s_exit_param.titleId, s_exit_param.type);
     }
 
-    exit(0);
+    { extern void ps3_host_leave(int code); ps3_host_leave(0); }
 }
 
 s32 cellGameGetBootGameInfo(u32* type, char* dirName, u32* execData)

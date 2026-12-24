@@ -172,7 +172,8 @@ void write_job() { Job j; { std::lock_guard<std::mutex> g(s_mx); j = std::move(s
 void writer() { for (;;) { { std::unique_lock<std::mutex> g(s_mx); s_wake.wait(g, [] { return s_job.there; }); } std::lock_guard<std::mutex> f(s_files); write_job(); } }
 void give() { s_job.there = true; s_job.m = s_now; s_job.at = time(nullptr); s_since = 0; if (!s_writer) { s_writer = true; std::thread(writer).detach(); } s_wake.notify_one(); }      /* with s_mx held */
 void left() { if (s_state != PLAYED || s_now.seconds < LEAST_SECONDS) return; s_now.result = "left"; s_now.place = s_now.of = 0; give(); s_state = LOADED; }      /* the same; a results page may still follow */
-/* The window is closed or the game ended in the middle of a match. Every way out goes through exit(). */
+extern "C" void ps3_at_leave(void (*fn)(void));
+/* The window is closed or the game ended in the middle of a match. Every way out goes through ps3_host_leave(). */
 void at_exit() { { std::lock_guard<std::mutex> g(s_mx); if (s_state == PLAYED) { s_writer = true; left(); } } std::unique_lock<std::mutex> f(s_files, std::defer_lock); for (int i = 0; i < 100 && !f.try_lock(); i++) Sleep(20); if (f.owns_lock()) write_job(); }
 #else
 void give() {}
@@ -198,7 +199,7 @@ void tm_last_match_world(const char* next)
     std::lock_guard<std::mutex> g(s_mx);
     if (!strcmp(next, "menus")) { left(); if (s_state == PLAYED) s_state = LOADED; }
     else if (!strcmp(next, "match")) {
-        static bool once; if (!once) { once = true; atexit(at_exit); }
+        static bool once; if (!once) { once = true; ps3_at_leave(at_exit); }
         s_now = Match(); s_state = LOADED; s_since = 0; s_drove = s_shown = 0; s_scene = false;
         rsx_live_draw_small_picture_forget(); rsx_live_draw_small_picture();      /* of the loading picture: what it needs is made now, not in the match */
     }

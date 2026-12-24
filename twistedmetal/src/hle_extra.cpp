@@ -922,6 +922,10 @@ extern "C" int (*g_spu_ab_phase)(void);   /* ps3recomp spu_channels.c: TM_AB's p
 extern "C" void rsx_live_draw_set_tm_post_addrs(uint32_t blk, uint32_t blk2, uint32_t flare, uint32_t ao_table, uint32_t lum_out);
 extern "C" void rsx_live_draw_set_tm_seconds_addr(uint32_t seconds);
 static int tm_a2o_fast(ppu_context* ctx);   /* further down, by the command stream code */
+/* The game asks which pads are there: once a picture, right before it works out how they vibrate (tm_rate.cpp). */
+extern "C" int32_t cellPadGetInfo2(void* info); extern "C" void tm_rate_pads(void);
+static void tm_pads_there(ppu_context* ctx) { tm_rate_pads(); ctx->gpr[3] = (uint64_t)(int64_t)cellPadGetInfo2((void*)(uintptr_t)(uint32_t)ctx->gpr[3]); }
+
 extern "C" void tm_hle_register_extra(void)
 {
     g_spu_ab_phase = tm_ab_phase;
@@ -959,6 +963,7 @@ extern "C" void tm_hle_register_extra(void)
     tm_vdec_register();
     tm_online_register();
     ps3_hle_register_fast(0x21AC3697u, tm_a2o_fast);   /* cellGcmAddressToOffset */
+    ps3_hle_register_ctx(0xA703A51Du, "cellPadGetInfo2",          tm_pads_there);
     ps3_hle_register_ctx(0xA3E3BE68u, "sys_ppu_thread_once",      sys_ppu_thread_once);
     ps3_hle_register_ctx(0x42B23552u, "sys_prx_register_library", sys_prx_register_library);
     ps3_hle_register_ctx(0x626E8518u, "cellGcmMapEaIoAddressWithFlags",
@@ -3073,6 +3078,7 @@ static inline uint64_t tm_now_ns(void)
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 extern "C" uint32_t cellGcm_flip_request_count(void);
+extern "C" void tm_jq_stuck_dump(void);
 extern "C" void tm_pool_tick(void)
 {
     { extern volatile long g_tm_frame_upd;
@@ -3080,7 +3086,7 @@ extern "C" void tm_pool_tick(void)
       const uint64_t now = tm_now_ns(); const long f = g_tm_frame_upd;
       if (f != last) { last = f; since = now; dumped = 0;
           if (!healthy && f >= 60) { healthy = 1; tm_havok_dump("healthy sample at match frame 60"); } }
-      else if (f > 0 && !dumped && now - since > 4000000000ull) { dumped = 1; tm_havok_dump("match frame stuck for 4 s"); } }
+      else if (f > 0 && !dumped && now - since > 4000000000ull) { dumped = 1; tm_havok_dump("match frame stuck for 4 s"); tm_jq_stuck_dump(); } }
     { static uint64_t next = 0, pj = 0, pjn = 0, pw = 0, ps = 0, psn = 0, pp = 0; static uint32_t pf = 0;
       const uint64_t now = tm_now_ns();
       if (!next) next = now + 5000000000ull;
@@ -3492,6 +3498,7 @@ struct TmJqProd { uint32_t bin, runs, changed; int state; };   /* 0 learning, 1 
 static TmJqProd s_jq_prod[TM_JQ_PROD_MAX];                     /* under s_jq_mx */
 static int s_jq_prod_n;
 static uint32_t s_jq_run_bin[32];                               /* under s_jq_mx: binary each worker runs */
+static TmJqItem s_jq_run_it[32]; static uint64_t s_jq_run_t[32]; /* under s_jq_mx: the whole job and since when, for the report below */
 static std::atomic<uint32_t> s_jq_watch_ea{0}, s_jq_watch_end{0};
 extern "C" int rsx_live_draw_tm_gpufx(void);
 extern "C" float g_ld_tm_vig[2];
@@ -3594,6 +3601,8 @@ static inline void tm_jq_wake_for(bool edge)
 extern "C" void tm_cpu_spu_thread(int kind);
 static void tm_edge_note(const TmJqItem& it, uint64_t ns);
 static uint32_t tm_edge_private(uint32_t job, int ew, uint32_t spu);
+static int tm_edge_ring_for(const TmJqItem& it, uint32_t spu);
+static std::atomic<int> s_edge_open{0};        /* Edge jobs pushed and not finished */
 /* The four jobs of the occlusion chain (Graphics/Occlusion.cpp), which the game thread waits for one after the other: occluders drawn, their
  * pictures joined, lights asked, boxes asked. They come through the Edge queue but write no ring and no label, so an extra worker may take
  * them too, when all six of the others are busy (an extra worker is the slower one, on an efficiency core). In heavy views the boxes alone
@@ -3683,6 +3692,7 @@ TM_JQ_WORKER_FN tm_jq_worker(void* arg)
           /* one wake-up per job: hand on to the next idle workers while work is left */
           if (s_jq_one_wake && !s_jq_q.empty()) tm_jq_wake_all_classes();
           s_jq_run_bin[wid % 32] = it.bin;   /* tm_jq_blit_wait: never between queue and worker */
+          s_jq_run_it[wid % 32] = it; s_jq_run_t[wid % 32] = tm_now_ns();
           ++s_jq_running[it.jq]; }
         /* Learning which binaries write the watched image (tm_jq_blit_wait). */
         bool prod_learn = false; uint32_t prod_before = 0;
@@ -3721,13 +3731,14 @@ TM_JQ_WORKER_FN tm_jq_worker(void* arg)
                 } } }
           bool lrj = false; { std::lock_guard<std::mutex> lk(s_jq_mx); lrj = s_lrlog_jobs.count(it.job) != 0; }
           if (lrj) fprintf(stderr, "[jq-lr] %.3f start job=%08X bin=%08X tag=%u worker=%u\n", tm_lr_ms(), it.job, it.bin, it.tag, (unsigned)wid);
-          if (!sk) ran = spu_workload_dispatch_job(vm_base + it.bin, it.bin_size, ew >= 0 ? tm_edge_private(it.job, ew, wid % 6) : it.job, it.size);
+          const int ring = ew >= 0 ? ew : wid < 6 && it.any_core ? tm_edge_ring_for(it, wid) : -1;      /* a spare output ring when the SPU's own is nearly full */
+          if (!sk) ran = spu_workload_dispatch_job(vm_base + it.bin, it.bin_size, ring >= 0 ? tm_edge_private(it.job, ring, wid % 6) : it.job, it.size);
           if (lrj) fprintf(stderr, "[jq-lr] %.3f end   job=%08X bin=%08X tag=%u worker=%u\n", tm_lr_ms(), it.job, it.bin, it.tag, (unsigned)wid); }
         const uint64_t jd = tm_now_ns() - j0;
         s_st_job_ns.fetch_add(jd, std::memory_order_relaxed);
         s_st_jobs.fetch_add(1, std::memory_order_relaxed);
         tm_jq_bin_note(it.bin, it.bin_size, jd);
-        if (it.bin == TM_SPU_BIN_EDGE) tm_edge_note(it, jd);
+        if (it.bin == TM_SPU_BIN_EDGE) { tm_edge_note(it, jd); s_edge_open.fetch_sub(1, std::memory_order_relaxed); }
         /* TM_JQ_SLOWJOB=<ms>: the descriptor and DMA list of jobs that ran longer (the first 60 of them, each descriptor once) */
         { static int ms = -1; if (ms < 0) { const char* e = getenv("TM_JQ_SLOWJOB"); ms = e ? atoi(e) : 0; }
           if (ms > 0 && it.bin == TM_SPU_BIN_EDGE) {
@@ -3804,6 +3815,7 @@ enum : uint32_t { ES_EA = 0x2F000000u, ES_IO = 0x0FE00000u, ES_SIZE = 0x100000u,
 static int s_es_mode = -1;                         /* 0 off, 1 on, 2 by TM_AB's phase */
 static bool s_es_mapped = false;
 static float s_es_target_us = 350.0f;
+static bool tm_edge_any_core(uint32_t job);
 static std::mutex s_es_mx;                         /* the costs below: the game thread reads, the workers write */
 static std::unordered_map<uint32_t, float> s_es_cost;   /* address of the pieces' records -> microseconds a piece took lately */
 static uint32_t s_es_hole = 0, s_es_data = 0;      /* rings; only the game thread pushes Edge jobs */
@@ -3825,6 +3837,28 @@ static void tm_edge_note(const TmJqItem& it, uint64_t ns)
     float& e = s_es_cost[key]; e = e == 0.0f ? us : e * 0.8f + us * 0.2f;
 }
 static void tm_jq_enqueue_n(TmJqItem* it, uint32_t n);
+/* Room in the output rings. EVERY Edge job starts in a fresh 32 KB segment (its function 0x1CB8), however little it writes, and an SPU's
+ * ring has 42 of them; one is free again only when the RSX has drawn past it, which it cannot before the title moves put. The title
+ * pushes a few dozen jobs a frame and never fills 252. The parts below do: the slower the processor, the more of them (a player's PC with
+ * 12 threads had 166 a frame, two frames under way), then all six stood waiting for a segment, the title waited for a job behind them
+ * and put never moved: a match that stands still for good (six of eight reports of 2026-12-23). So a job is cut only while half of all
+ * segments stay free for the title's own jobs. (TM_EDGE_ROOM=<segments kept>, default 126; 0 = as before.) */
+static uint32_t s_edge_rings = 0;                  /* the title's array of ring states, one per SPU (tm_edge_split) */
+static uint32_t tm_ring_free(uint32_t state)       /* {base, segment, label index, label address}: a job waits while the label is segment + 1 */
+{
+    const uint32_t seg = vm_read32(state + 4) % 42u, label = vm_read32(state + 12); if (label < 0x20000000u || label >= 0x20001000u) return 41u;
+    return (vm_read32(label) % 42u + 83u - seg) % 42u;
+}
+static std::atomic<unsigned long long> s_es_tight{0}, s_es_spare{0};
+static int tm_edge_room(uint32_t job)               /* segments that may still go to parts; the title's own jobs are not counted in */
+{
+    static const int keep = [] { const char* e = getenv("TM_EDGE_ROOM"); return e && *e ? atoi(e) : 126; }();
+    if (keep <= 0) return 1000;
+    if (!tm_edge_any_core(job)) return 0;
+    const uint32_t rings = vm_read32(vm_read32(job + 60) + 0x24C); if (rings < 0x10000u || (rings & 15u)) return 0;
+    s_edge_rings = rings; int all = 0; for (uint32_t i = 0; i < 6; i++) all += (int)tm_ring_free(rings + 16u * i);
+    return all - s_edge_open.load(std::memory_order_relaxed) - keep;
+}
 static bool tm_edge_split(const TmJqItem& it)
 {
     if (s_es_mode < 0) { const char* e = getenv("TM_EDGE_SPLIT"); s_es_mode = !e ? 1 : e[0] == 'a' ? 2 : atoi(e) != 0; const char* t = getenv("TM_EDGE_SPLIT_US"); if (t && atof(t) >= 50.0) s_es_target_us = (float)atof(t); }
@@ -3844,6 +3878,9 @@ static bool tm_edge_split(const TmJqItem& it)
     uint32_t parts = (uint32_t)(cost * (float)n / s_es_target_us + 0.8f);
     if (parts > 16u) parts = 16u; if (parts > n / 2u) parts = n / 2u;
     if (parts < 2u) return false;
+    { const int room = tm_edge_room(it.job); if (room < (int)parts) { const unsigned long long k = s_es_tight.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (!(k & (k - 1))) fprintf(stderr, "[edge-split] %llu jobs cut less or not at all: the output rings are more than half full (%d jobs open)\n", k, s_edge_open.load());
+        if (room < 2) return false; parts = (uint32_t)room; } }
     if (!s_es_mapped) {
         if (cellGcmMapEaIoAddress(ES_EA, ES_IO, ES_SIZE) != 0) { s_es_mode = 0; fprintf(stderr, "[edge-split] no IO mapping: off\n"); return false; }
         g_gcm_host_list_lo = ES_IO; g_gcm_host_list_hi = ES_IO + ES_HOLES; s_es_mapped = true;
@@ -3897,6 +3934,38 @@ static uint32_t tm_edge_private(uint32_t job, int ew, uint32_t spu)
     vm_write32(p + 60, view);
     return p;
 }
+/* The match has stood still for seconds: where the walker is, which jobs run and wait, and which hole each geometry job still has
+ * to fill. One look per standstill, so a player's log names the cause. */
+extern "C" uint32_t cellGcm_walk_state(FILE* f);
+extern "C" void tm_jq_stuck_dump(void)
+{
+    const uint32_t at = cellGcm_walk_state(stderr); const uint64_t now = tm_now_ns();
+    auto say = [&](const char* what, int k, const TmJqItem& q, uint64_t t) {
+        uint32_t w, n = 0, h, hole = 0; if (q.bin == TM_SPU_BIN_EDGE && tm_edge_fields(q.job, w, n, h)) hole = vm_read32(w + 12);
+        fprintf(stderr, "[stuck] %s %d: jq=%08X tag=%u bin=%08X job=%08X%s%s, for %.1f ms", what, k, q.jq, q.tag, q.bin, q.job, q.sync ? " BARRIER" : "", q.any_core ? " any" : "", (double)(now - t) / 1e6);
+        if (hole) fprintf(stderr, ", %u pieces, hole %08X = %08X%s", n, hole, vm_read32(hole), hole == at ? "  <== the walker waits for this one" : "");
+        fputc(10, stderr); };
+    std::lock_guard<std::mutex> lk(s_jq_mx);
+    fprintf(stderr, "[stuck] %zu jobs queued; idle: %d of the six, %d extra, %d Edge-only\n", s_jq_q.size(), s_jq_idle, s_jq_idle_x, s_jq_idle_e);
+    for (int w = 0; w < 32; w++) if (s_jq_run_bin[w]) say("worker", w, s_jq_run_it[w], s_jq_run_t[w]);
+    int k = 0; for (const TmJqItem& q : s_jq_q) { if (k < 40) say("queued", k, q, q.t_push); k++; }
+    for (auto& kv : s_jq_running) if (kv.second > 0) fprintf(stderr, "[stuck] running on jq=%08X: %d\n", kv.first, kv.second);
+    fprintf(stderr, "[stuck] ring labels:"); for (uint32_t i = 0; i < 14; i++) fprintf(stderr, " %08X", vm_read32(0x20000800u + 16u * i));
+    if (s_edge_rings) { fprintf(stderr, "; free segments:"); for (uint32_t i = 0; i < 6; i++) fprintf(stderr, " %u", tm_ring_free(s_edge_rings + 16u * i)); }
+    fprintf(stderr, "; %d Edge jobs open\n", s_edge_open.load()); fflush(stderr);
+}
+/* The private rings that no extra worker has are the six SPU workers' spares: a worker whose own ring has fewer than three free segments
+ * runs the job on its spare, as long as that has more room. One full ring alone could stop the title (it waits for that job). */
+static int s_ew_spare = 0, s_ew_first_spare = 0;
+static int tm_edge_ring_for(const TmJqItem& it, uint32_t spu)
+{
+    if (it.bin != TM_SPU_BIN_EDGE || (int)spu >= s_ew_spare) return -1;
+    const uint32_t rings = vm_read32(vm_read32(it.job + 60) + 0x24C); if (rings < 0x10000u || (rings & 15u)) return -1;
+    const uint32_t own = tm_ring_free(rings + 16u * spu); if (own >= 3u) return -1;
+    const int slot = s_ew_first_spare + (int)spu; if (tm_ring_free(EW_EA + EW_STEP * (uint32_t)slot + EW_PRIV + 0x800u) <= own) return -1;
+    const unsigned long long k = s_es_spare.fetch_add(1, std::memory_order_relaxed) + 1; if (!(k & (k - 1))) fprintf(stderr, "[edge-split] %llu jobs on a spare output ring (worker %u)\n", k, spu);
+    return slot;
+}
 /* Under no lock, before the workers start. */
 static int tm_edge_extra_setup(void)
 {
@@ -3904,15 +3973,17 @@ static int tm_edge_extra_setup(void)
     int n = e ? atoi(e) : hc >= 20 ? 4 : hc >= 16 ? 2 : 0;
     if (n < 0) n = 0; if (n > (int)EW_MAX) n = (int)EW_MAX;
     s_ew_active.store(n, std::memory_order_relaxed);
-    const int made = getenv("LD_EVIL_HD_SWITCH") ? (int)EW_MAX : n;       /* the test tool changes the number in a running game */
+    const bool tool = getenv("LD_EVIL_HD_SWITCH") != nullptr;             /* the test tool changes the number in a running game */
+    const char* sp = getenv("TM_EDGE_SPARE"); const int made = tool || !(sp && sp[0] == '0') ? (int)EW_MAX : n;      /* the rings beyond n: spares (tm_edge_ring_for) */
     if (!made) return 0;
     if (cellGcmMapEaIoAddress(EW_EA, EW_IO, (EW_STEP * (uint32_t)made + 0xFFFFFu) & ~0xFFFFFu) != 0) { s_ew_active.store(0); fprintf(stderr, "[edge-extra] no IO mapping: off\n"); return 0; }
     for (int i = 0; i < made; i++) {
         const uint32_t base = EW_EA + EW_STEP * (uint32_t)i, st = base + EW_PRIV + 0x800u, label = 0x20000000u + 16u * (EW_LABEL + (uint32_t)i);
         vm_write32(st, base); vm_write32(st + 4, 0); vm_write32(st + 8, EW_LABEL + (uint32_t)i); vm_write32(st + 12, label); vm_write32(label, 0);
     }
-    fprintf(stderr, "[edge-extra] %d more workers for the Edge jobs (%u threads)\n", n, hc);
-    return made;
+    if (!tool) { s_ew_first_spare = n; s_ew_spare = made - n > 6 ? 6 : made - n; }
+    fprintf(stderr, "[edge-extra] %d more workers for the Edge jobs (%u threads), %d spare rings\n", n, hc, s_ew_spare);
+    return tool ? made : n;
 }
 /* Under no lock: jobs into the queue, in this order. */
 static void tm_jq_enqueue_n(TmJqItem* it, uint32_t n)
@@ -3922,6 +3993,7 @@ static void tm_jq_enqueue_n(TmJqItem* it, uint32_t n)
       if (s_jq_sync_next.erase(it[0].jq)) it[0].sync = true;
       s_jq_outstanding.fetch_add((int)n, std::memory_order_relaxed);
       s_jq_pending[((uint64_t)it[0].jq << 32) | it[0].tag] += (int)n;
+      if (it[0].bin == TM_SPU_BIN_EDGE) s_edge_open.fetch_add((int)n, std::memory_order_relaxed);
       const uint64_t t = tm_now_ns(); const bool edge = it[0].bin == TM_SPU_BIN_EDGE, any = edge && tm_edge_any_core(it[0].job);
       for (uint32_t i = 0; i < n; i++) { it[i].t_push = t; it[i].any_core = any; s_jq_q.push_back(it[i]); }
       if (n == 1 || !s_jq_one_wake) tm_jq_wake_for((TM_JQ_EDGE && it[0].jq == TM_JQ_EDGE) || edge);

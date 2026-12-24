@@ -790,8 +790,7 @@ static void* host_quit_thread(void* unused)
     }
     printf("[quit] the game did not exit on its own; ending it (save in flight: %s, waited %d ms) -> exit 0\n",
            ps3_savedata_busy() ? "yes, gave up" : "no", waited);
-    fflush(NULL);
-    exit(0);
+    { extern void ps3_host_leave(int code); ps3_host_leave(0); }
 #ifdef _WIN32
     return 0;
 #else
@@ -815,6 +814,5 @@ void ps3_host_quit(const char* why)
     pthread_t th;
     if (pthread_create(&th, NULL, host_quit_thread, NULL) == 0) { pthread_detach(th); return; }
 #endif
-    fflush(NULL);
-    exit(0);
+    { extern void ps3_host_leave(int code); ps3_host_leave(0); }
 }

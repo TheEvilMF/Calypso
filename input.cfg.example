@@ -17,6 +17,7 @@
 # vibration=100
 
 # Controller remap. It counts while you drive or fly; the menus always keep the usual buttons (A is OK, B is back).
+# The names are those of the game's Classic controls: with a line of yours the game uses these, whatever is picked under OPTIONS, CONTROLS.
 # pad.<A B X Y LB RB LT RT BACK START LS RS UP DOWN LEFT RIGHT> = <PS3 button or NONE>
 # PS3 buttons: CROSS CIRCLE SQUARE TRIANGLE L1 R1 L2 R2 L3 R3 START SELECT UP DOWN LEFT RIGHT
 # pad.A=CROSS

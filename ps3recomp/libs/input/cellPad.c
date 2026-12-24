@@ -1004,6 +1004,14 @@ static int pad_fake_pad(XINPUT_GAMEPAD* gp)
     *gp = last; return there;
 }
 
+/* How hard the PS3 button `to` (L2, R2) is pressed: as hard as the trigger that has it. A title may read the pressure alone, so a
+ * trigger that is another button now must not press its old one as well; a button without pressure that has it presses fully (cellPadGetData). */
+static u8 pad_trigger_gives(const XINPUT_GAMEPAD* gp, u16 to, int own)
+{
+    u8 v = 0; if (pad_gives(10, own) & to) v = gp->bLeftTrigger;
+    if ((pad_gives(11, own) & to) && gp->bRightTrigger > v) v = gp->bRightTrigger;
+    return v;
+}
 /* One controller in XInput's layout (an Xbox pad, or pad_hid.c's) as port i's PS3 pad. own: the player's own layout counts (pad_own_now). */
 static void pad_from_gamepad(int i, const XINPUT_GAMEPAD* gp, int own)
 {
@@ -1027,8 +1035,8 @@ static void pad_from_gamepad(int i, const XINPUT_GAMEPAD* gp, int own)
     s_host_state[i].analog_ry = pad_stick_cfg(gp->sThumbRY, s_pcfg.dz_right, s_pcfg.sens_right, !(s_pcfg.invert_ry && (!cellPad_view_hook || cellPad_view_hook((u32)i))));
 
     /* Triggers */
-    s_host_state[i].trigger_l2 = gp->bLeftTrigger;
-    s_host_state[i].trigger_r2 = gp->bRightTrigger;
+    s_host_state[i].trigger_l2 = pad_trigger_gives(gp, CELL_PAD_CTRL_L2, own);
+    s_host_state[i].trigger_r2 = pad_trigger_gives(gp, CELL_PAD_CTRL_R2, own);
 
     pad_press_from_buttons(&s_host_state[i], btns);
 }
@@ -1522,7 +1530,7 @@ s32 cellPadInit(u32 max_connect)
     pad_lock();
     pad_init_backend();
     pad_unlock();
-    { static int once; if (!once) { once = 1; atexit(cellPad_at_end); } }
+    { static int once; if (!once) { once = 1; { extern void ps3_at_leave(void (*)(void)); ps3_at_leave(cellPad_at_end); } } }
 
     /* Do an initial poll to detect connected controllers */
     pad_poll_backend();

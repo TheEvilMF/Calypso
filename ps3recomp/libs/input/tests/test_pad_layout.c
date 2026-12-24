@@ -78,6 +78,14 @@ int main(void)
     drives[0] = 1; drives[1] = 0; xb.wButtons = B; ds.s.buttons = HIDPAD_B; IS(held(0), L3); IS(held(1), O); ds.s.buttons = xb.wButtons = 0; held(0); ds.s.rt = 255; IS(held(1), R2); ds.s.rt = 0; held(1);
     ds.on = 0; held(0); cellPad_port_drives_hook = NULL;
 
+    puts("how hard: a trigger that is another button does not press its old one as well (the weapon went off with the gas)");
+    #define HARD(w) vm_read16(EA + 4 + 2 * CELL_PAD_BTN_OFFSET_PRESS_##w)
+    cellPadSetPressMode(0, 1); drives[0] = 1; xbox(0, 0, 0);
+    IS(xbox(0, 0, 255), SQ); IS(HARD(SQUARE), 255); IS(HARD(R2), 0); IS(xbox(0, 0, 20), 0); IS(HARD(R2), 0); IS(xbox(0, 255, 0), O); IS(HARD(CIRCLE), 255); IS(HARD(L2), 0); xbox(0, 0, 0);
+    IS(xbox(0x200, 0, 0), R2); IS(HARD(R2), 255); IS(xbox(0x100, 0, 0), L2); IS(HARD(L2), 255); IS(xbox(0x200, 0, 255), R2 | SQ); IS(HARD(R2), 255); xbox(0, 0, 0); IS(HARD(R2), 0);
+    drives[0] = 0; xbox(0, 0, 0); IS(xbox(0, 0, 255), R2); IS(HARD(R2), 255); IS(HARD(SQUARE), 0); IS(xbox(0, 0, 20), 0); IS(HARD(R2), 20); xbox(0, 0, 0);
+    cfg("pad.LT=R2\npad.RT=L2\n"); drives[0] = 1; xbox(0, 0, 0); IS(xbox(0, 20, 0), 0); IS(HARD(R2), 20); IS(HARD(L2), 0); IS(xbox(0, 0, 255), L2); IS(HARD(L2), 255); IS(HARD(R2), 0); xbox(0, 0, 0);
+
     puts("no pad line: every button the same everywhere, also held across the change");
     cfg("vibration=50\n"); IS(cellPad_pad_own(), 0);
     for (int d = 0; d < 2; d++) for (int i = 0; i < 16; i++) { drives[0] = d; xbox(0, 0, 0); IS(xbox(all[i].bit, all[i].lt, all[i].rt), all[i].usual); drives[0] = !d; IS(held(0), all[i].usual); IS(held(0), all[i].usual); }

@@ -1896,9 +1896,19 @@ int main(int argc, char** argv)
             for(USHORT i=0;i<n;i++) fprintf(stderr," %s",ps3_code_name(fr[i],name,sizeof name));
             fprintf(stderr,"\n"); ps3_stdio_flush_crash(); ExitProcess(7);
         }
+        if (ep->ExceptionRecord->ExceptionCode == 0xC0000374u /*STATUS_HEAP_CORRUPTION: Windows ends the program without asking the filter*/) {
+            tm_crash_filter(ep); ps3_stdio_flush_crash(); TerminateProcess(GetCurrentProcess(), 0xC0000374u);
+        }
         return EXCEPTION_CONTINUE_SEARCH; });
     { ULONG g=256*1024; SetThreadStackGuarantee(&g); }  /* reserve stack so the SO handler can run */
     signal(SIGABRT, tm_abort_handler);
+    /* The C library stops a program by itself, without a word, when it is handed nonsense: say where first. */
+    _set_invalid_parameter_handler([](const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {
+        static LONG once; void* fr[32]; char name[160]; if (InterlockedExchange(&once, 1)) return;
+        fprintf(stderr, "\n[CRT] invalid parameter; the game goes on. Backtrace:\n");
+        USHORT n = RtlCaptureStackBackTrace(0, 32, fr, NULL); for (USHORT i = 0; i < n; i++) fprintf(stderr, "[CRT]   #%-2u %s\n", i, ps3_code_name(fr[i], name, sizeof name)); });
+    _set_purecall_handler([] { fprintf(stderr, "\n[CRT] pure virtual call\n"); abort(); });
+    fprintf(stderr, "[calypso] version %s\n", TM_VERSION);
     ps3_session_end_watch("Twisted Metal");
     setvbuf(stdout, NULL, _IONBF, 0);   /* unbuffered: don't lose prints on kill */
     /* The render thread first: window, graphics device and shaders come up while the game is loaded below. */

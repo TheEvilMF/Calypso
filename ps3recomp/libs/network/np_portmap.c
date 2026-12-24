@@ -515,7 +515,7 @@ void np_portmap_start(uint16_t port, np_portmap_fn fn)
             d->port = port; d->fn = fn; d->limit = NEVER; d->refs = 2; BCryptGenRandom(NULL, d->nonce, sizeof d->nonce, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
             d->stop = CreateEventW(NULL, TRUE, FALSE, NULL); d->look = CreateEventW(NULL, FALSE, FALSE, NULL);
             d->thread = d->stop && d->look ? CreateThread(NULL, 256 << 10, run, d, STACK_SIZE_PARAM_IS_A_RESERVATION, &d->tid) : NULL;
-            if (d->thread) { s_door = d; if (!hooked++) atexit(at_exit); }
+            if (d->thread) { s_door = d; if (!hooked++) { extern void ps3_at_leave(void (*)(void)); ps3_at_leave(at_exit); } }
             else { if (d->stop) CloseHandle(d->stop); if (d->look) CloseHandle(d->look); free(d); } } }
     ReleaseSRWLockExclusive(&s_lock);
 }

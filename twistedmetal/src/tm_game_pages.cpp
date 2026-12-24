@@ -7,6 +7,7 @@
  * controller is (its parts are gone then and three texts in their place: tm_prompts_art.h, _global.pcPad = 5). The three layouts
  * are the controller's: their row says KEYBOARD (tm_prompts.cpp) and is passed over like the game's own rows without a use.
  * A controller with the player's own layout (input.cfg pad.*) has the same list: the picture would show buttons that do other things.
+ * The game's three layouts are not asked then either (tm_prompts_tick); their row says YOUR OWN and is passed over.
  *
  * DISPLAY (clip "displayMenu"): 0x00499D60 opens it. The game takes its row Camera Position out there; Screen Borders goes the
  * same way as long as the picture fills the window whatever they say (LD_FULL_FRAME, boot_main.cpp); Radar Options stands in
@@ -89,13 +90,13 @@ void fill(ppu_context* ctx)
 {
     const uint32_t page = (uint32_t)ctx->gpr[3]; s_fill(ctx); drain(ctx);
     const uint32_t movie = vm_read32(page + MOVIE), rows = vm_read32(page + ROWS), items = rows ? vm_read32(rows + ITEMS) : 0, row = items ? vm_read32(items) : 0; if (!movie || !row) return;
-    static int was = -1; static unsigned told, stamp; const int pad = tm_prompts_pad(); const uint32_t chosen = vm_read8(vm_read32(page + LAYOUTS) + CHOSEN); const int l = chosen > 2u ? 0 : (int)chosen; const bool own = pad && tm_prompts_own(); const unsigned now = tm_prompts_told(); const bool fresh = vm_read8(page + OPENS) || pad + (own ? 4 + 4 * l : 0) != was || now != told; was = pad + (own ? 4 + 4 * l : 0); told = now;
-    if (!pad) {
+    static int was = -1; static unsigned told, stamp; const int pad = tm_prompts_pad(); const uint32_t chosen = vm_read8(vm_read32(page + LAYOUTS) + CHOSEN); const bool own = pad && tm_prompts_own(); const int saved = chosen > 2u ? 0 : (int)chosen, l = own ? 0 : saved; const unsigned now = tm_prompts_told(); const bool fresh = vm_read8(page + OPENS) || pad + (own ? 4 + 4 * l : 0) != was || now != told; was = pad + (own ? 4 + 4 * l : 0); told = now;
+    if (!pad || own) {
         vm_write16(row + 2u, (uint16_t)(vm_read16(row + 2u) | NO_USE)); if (!vm_read8(rows + CHOSEN)) { Frame f(ctx); f.call(NEXT_ROW, rows); }
     } else if (fresh) vm_write16(row + 2u, (uint16_t)(vm_read16(row + 2u) & ~NO_USE));
     if (!pad || own || fresh) {      /* the names and lines around the controller; a layout's own are made anew when another one is shown */
         static const char* const its[3][2] = { { "classic", "cmt_guide" }, { "dualStick", "ds_guide" }, { "race", "race_guide" } };
-        for (const char* n : { "CTM_FLIPFORWARD", "CTM_SIXAXIS", its[l][0], its[l][1] }) { char p[96]; snprintf(p, sizeof p, "controller_menu.control_select_mc.%s._visible", n); tm_movie_set_number(ctx, movie, p, pad && !own); } }
+        for (const char* n : { "CTM_FLIPFORWARD", "CTM_SIXAXIS", its[saved][0], its[saved][1] }) { char p[96]; snprintf(p, sizeof p, "controller_menu.control_select_mc.%s._visible", n); tm_movie_set_number(ctx, movie, p, pad && !own); } }
     if (!fresh) return;
     tm_movie_set_number(ctx, movie, "controller_menu.control_select_mc.CTM_FLIPFORWARD._y", pad == 2 ? -45.6 : -113.65);      /* without the arrow between them the two texts about the turbo dash belong together */
     if (pad && !own) return;

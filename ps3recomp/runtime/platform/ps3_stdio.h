@@ -60,6 +60,13 @@ void ps3_stdio_flush(void);
  * ends the process (ExitProcess, _exit) calls this first. */
 void ps3_stdio_flush_crash(void);
 
+/* The way out of the process. exit() destroys the C++ objects of the program while its other threads still run and still use them:
+ * a player's log ended in a crash of the frame counter's thread that way (2026-12-23). So what has to be done at the end is said
+ * with ps3_at_leave() instead of atexit(): it is run, last one first and once, by ps3_host_leave() -- which then ends the process
+ * without touching any object -- and also by a plain exit() from somewhere else. */
+void ps3_at_leave(void (*fn)(void));
+void ps3_host_leave(int code);
+
 #ifdef __cplusplus
 }
 #endif

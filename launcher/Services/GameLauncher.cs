@@ -479,10 +479,17 @@ public static class GameLauncher
         {
             try
             {
+                int ofPid; lock (gate) ofPid = runningPid;
+                var since = System.Diagnostics.Stopwatch.StartNew();
                 int code = WaitExit(process);
                 ScreenBack();
                 KeyHelp.Restore();
-                if (Crashed(code)) KeepCrashLogs();
+                AddLine(Paths.ErrLog, EndLine(code, since.Elapsed));
+                if (Crashed(code))
+                {
+                    KeepCrashLogs();
+                    new Thread(() => AskWindows(ofPid)) { IsBackground = true, Name = "Calypso crash report" }.Start();
+                }
                 // play.bat: if defined LD_EVIL_HD if exist "%ROOT%evilhd\new\*.dds" -> evilhd.exe bake
                 // (not while another evilhd.exe works on the same folders, e.g. one a closed Calypso left running: the
                 // new textures then wait for the next bake)
@@ -509,6 +516,68 @@ public static class GameLauncher
 
     /// <summary>0 = closed as it should, 1 = it stopped and has told the player why. Everything else is a crash.</summary>
     static bool Crashed(int code) => code is not (0 or 1);
+
+    /// <summary>The last line of err.txt: how the game ended. A game that Windows stops hard (memory damage, a driver or a
+    /// program stopping itself) cannot write a word about it any more; without this line its log just stops.</summary>
+    static string EndLine(int code, TimeSpan played)
+    {
+        string what = unchecked((uint)code) switch
+        {
+            0 => "closed as it should",
+            1 => "stopped with a message, or ended from outside",
+            3 => "the game gave up (abort)",
+            7 => "the game gave up (it says why above)",
+            0xC0000005 => "crash: access violation",
+            0xC00000FD => "crash: stack overflow",
+            0xC0000374 => "crash: heap corruption",
+            0xC0000409 => "crash: a part of the program stopped itself",
+            0xC000001D => "crash: illegal instruction",
+            0x40010004 or 0xC000013A => "ended from outside",
+            0x887A0005 or 0x887A0006 or 0x887A0007 or 0x887A0020 => "crash: the graphics driver was reset",
+            _ => "unexpected",
+        };
+        return string.Create(CultureInfo.InvariantCulture, $"[ended] exit code 0x{unchecked((uint)code):X8} ({what}) after {(int)played.TotalSeconds} s");
+    }
+
+    static void AddLine(string file, string line)
+    {
+        try
+        {
+            if (!File.Exists(file)) return;
+            using var f = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            f.Write(System.Text.Encoding.UTF8.GetBytes("\r\n" + line + "\r\n"));
+        }
+        catch (Exception e) { Note("the game's log: " + e.Message); }
+    }
+
+    /// <summary>What Windows noted about the crash of this process, for the report: the module and the place in it. No paths.</summary>
+    static void AskWindows(int pid)
+    {
+        try
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                Thread.Sleep(1000);
+                var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "wevtutil.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+                foreach (var a in new[] { "qe", "Application", "/q:*[System[Provider[@Name='Application Error'] and TimeCreated[timediff(@SystemTime) <= 60000]]]", "/rd:true", "/c:8", "/f:xml", "/e:Events" }) psi.ArgumentList.Add(a);
+                using var p = System.Diagnostics.Process.Start(psi)!;
+                var xml = p.StandardOutput.ReadToEnd(); p.WaitForExit(3000);
+                if (xml.Length == 0) continue;
+                foreach (var ev in System.Xml.Linq.XDocument.Parse(xml).Root!.Elements())
+                {
+                    var d = ev.Descendants().Where(x => x.Name.LocalName == "Data").Select(x => x.Value).ToArray();      // name, version, stamp, module, version, stamp, code, offset, pid
+                    if (d.Length < 9 || !long.TryParse(d[8].Replace("0x", "", StringComparison.OrdinalIgnoreCase), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var of) || of != pid) continue;
+                    var line = "[ended] Windows: module " + Path.GetFileName(d[3]) + " " + d[4] + ", code " + d[6] + ", offset " + d[7];
+                    AddLine(Path.Combine(Paths.CrashDir, "err.txt"), line);
+                    bool other; lock (gate) other = running;
+                    if (!other) AddLine(Paths.ErrLog, line);
+                    Note(line);
+                    return;
+                }
+            }
+        }
+        catch (Exception e) { Note("the crash report: " + e.Message); }
+    }
 
     static void KeepCrashLogs()
     {

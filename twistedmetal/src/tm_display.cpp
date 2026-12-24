@@ -64,11 +64,12 @@ bool guarded(void)      /* it is on duty: it has said so */
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess); if (code) fprintf(stderr, "[display] the guard did not start (%lu)\n", code); return on = !code;
 }
 /* Every end of the program this side of Task Manager. Set up with the first change: whoever plays at Windows' rate has none of it. */
+extern "C" void ps3_at_leave(void (*fn)(void));      /* ps3recomp ps3_stdio.c: what is done at the end */
 LPTOP_LEVEL_EXCEPTION_FILTER s_crash; void (*s_abort)(int);
 void every_way_out(void)
 {
     static bool done; if (done) return; done = true;
-    atexit(tm_display_back);
+    ps3_at_leave(tm_display_back);
     s_crash = SetUnhandledExceptionFilter([](EXCEPTION_POINTERS* e) -> LONG { tm_display_back(); return s_crash ? s_crash(e) : EXCEPTION_CONTINUE_SEARCH; });
     s_abort = signal(SIGABRT, [](int n) { tm_display_back(); if (s_abort && s_abort != SIG_DFL && s_abort != SIG_IGN) s_abort(n); });
     AddVectoredExceptionHandler(1, [](EXCEPTION_POINTERS* e) -> LONG { if (e->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW) tm_display_back(); return EXCEPTION_CONTINUE_SEARCH; });

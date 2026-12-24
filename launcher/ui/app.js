@@ -1180,7 +1180,7 @@ function renderControls() {
   }
   const pad = inputCfg().pad, inMap = S.zone === 'map';
   S.mapIdx = clamp(S.mapIdx | 0, 0, PS3_TARGETS.length - 1);
-  $('#ctlMap').innerHTML = `<h4>Buttons</h4><div class="dev">Pick one, then press the new button. Named after the game\u2019s Classic controls. These count while you drive; the menus keep the usual buttons.</div>` +
+  $('#ctlMap').innerHTML = `<h4>Buttons</h4><div class="dev">Pick one, then press the new button. Named after the game\u2019s Classic controls. These count while you drive; the menus keep the usual buttons. As soon as one is changed, this page counts, not the layout picked in the game.</div>` +
     PS3_TARGETS.map(([t, label, also], i) => {
       const waiting = S.remap && S.remap.target === t;
       const by = PAD_NAMES.filter(b => pad[b] === t).map(padLabel);

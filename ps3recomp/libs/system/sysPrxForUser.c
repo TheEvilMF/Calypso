@@ -197,7 +197,7 @@ void sys_process_exit(s32 exitcode)
 #endif
         }
     }
-    exit(exitcode);
+    { extern void ps3_host_leave(int code); ps3_host_leave(exitcode); }
 }
 
 s32 sys_process_getpid(void)

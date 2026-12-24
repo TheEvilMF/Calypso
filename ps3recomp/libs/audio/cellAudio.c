@@ -1576,7 +1576,7 @@ static int audio_start_mix_thread(void)
     s_mix_thread_running = 1;
 
 #ifdef _WIN32
-    { static int once; if (!once) { once = 1; audio_files_open(); atexit(audio_leave); } }
+    { static int once; if (!once) { once = 1; audio_files_open(); { extern void ps3_at_leave(void (*)(void)); ps3_at_leave(audio_leave); } } }
     s_mix_thread = (HANDLE)_beginthreadex(NULL, 0, audio_mix_thread_func,
                                            NULL, 0, NULL);
     if (!s_mix_thread) {

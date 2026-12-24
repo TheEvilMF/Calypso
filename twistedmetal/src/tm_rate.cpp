@@ -203,6 +203,23 @@ extern "C" double tm_rate_ground(double kept, uint32_t car, double speed, const 
 /* Two things push into each other: the physics tells of it in each of its steps, one a picture, and for each touch that is hard enough
  * a sound starts (a thrown car, 107D78: up to eight a picture, a hundred a second at 165). All touches of the first picture are heard,
  * then none until 1/30 s has gone. speed: how hard; enough: from where on it sounds; who: the thing. Gives the speed back, or 0. */
+/* The large motors of the pads: 5C288C adds what the game asks for to 0191643D + F4*pad (up to 255), and at 10D970 the vibration takes that and
+ * sets it to 0. On the console this is all that ONE picture asked for; that call goes by time (rate_places.txt), so here it would be the sum of all
+ * pictures of a 1/30 s, and something that shakes in every picture (a boss close by, scraping along a wall) stood at full strength for good at 200
+ * pictures a second. This is called right before it, in every picture, where the game asks which pads are there (5C2590, cellPadGetInfo2, its only
+ * call): the picture that asked for the most counts. TM_SHAKE_LOG=1 tells what that changes. */
+extern "C" void tm_rate_pads(void)
+{
+    static uint8_t most[7]; const bool tick = tm_rate_now.tick != 0;
+    static const bool say = getenv("TM_SHAKE_LOG") != nullptr; static unsigned long long asks, sum, given;
+    for (uint32_t pad = 0; pad < 7; pad++) {
+        const uint32_t at = 0x0191643Du + 0xF4u * pad; const uint8_t asked = vm_read8(at), give = tick ? std::max(most[pad], asked) : 0;
+        most[pad] = tick ? 0 : std::max(most[pad], asked);
+        if (give != asked) vm_write8(at, give);
+        if (say && (asked || give)) { asks += asked != 0; sum += asked; given += give; if (asked && !(asks & 63)) fprintf(stderr, "[shake] pad %u: %llu pictures asked, %llu in all, %llu given; now %u, motor %u\n", pad, asks, sum, given, asked, vm_read8(at - 8u)); }
+    }
+}
+
 extern "C" double tm_rate_blow(double speed, double enough, uint32_t who)
 {
     struct Heard { uint32_t who; double last, next; }; static Heard all[8]; static uint32_t place;

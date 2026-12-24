@@ -485,7 +485,7 @@ static int start(const char* server)
         if (s_six && !listen_on(AF_INET6, s_here, &s_udp6) && i < 40 && WSAGetLastError() != WSAEAFNOSUPPORT) { closesocket(s_udp); s_udp = INVALID_SOCKET; } }
     if (s_udp == INVALID_SOCKET && !listen_on(AF_INET, 0, &s_udp)) { fprintf(stderr, "[vlan] no UDP port to be had: error %d\n", WSAGetLastError()); return 0; }
     struct sockaddr_in a; int l = sizeof a; getsockname(s_udp, (struct sockaddr*)&a, &l); s_here = ntohs(a.sin_port);
-    s_wake = CreateEventW(NULL, FALSE, FALSE, NULL); s_ctl = CreateEventW(NULL, FALSE, FALSE, NULL); InterlockedExchange(&s_started, 1); atexit(np_vlan_stop);
+    s_wake = CreateEventW(NULL, FALSE, FALSE, NULL); s_ctl = CreateEventW(NULL, FALSE, FALSE, NULL); InterlockedExchange(&s_started, 1); { extern void ps3_at_leave(void (*)(void)); ps3_at_leave(np_vlan_stop); }
     HANDLE h = CreateThread(NULL, 0, net, NULL, 0, NULL); if (h) CloseHandle(h);
     h = CreateThread(NULL, 0, keep, NULL, 0, NULL); if (h) CloseHandle(h); return 1;
 }

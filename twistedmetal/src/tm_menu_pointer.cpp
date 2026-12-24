@@ -361,7 +361,7 @@ void box_mouse(ppu_context* ctx, uint32_t page, const char* name, uint32_t bar, 
     static const bool log = getenv("TM_POINTER_LOG") != nullptr; int b = d.what == TmDid::LEFT ? (cars ? sign_at(bar, d.x, d.y) : answer_at(bar, d.x, d.y, yes, no)) : d.what == TmDid::RIGHT ? (no ? CIRCLE : yes ? CROSS : 0) : d.what == TmDid::WHEEL ? (d.notches > 0 ? UP : DOWN) : 0;      /* only an OK there: the right button is the OK */
     if (cars && d.what != TmDid::RIGHT && d.what != TmDid::WHEEL && d.y >= 390 && d.y < 545 && d.x > 290 && d.x < 990) {      /* where the lines stand: seen in the game */
         const uint32_t list = vm_read32(page + 0xDC); const int row = d.y < 472 ? 0 : 1; if (there(list) && vm_read32(list) == LIST && vm_read8(list + LIST_COUNT) > row && vm_read8(list + LIST_PLACE) != row) { Frame f(ctx); f.call(CHOOSE, list, (uint32_t)row); moved_sound(f); }
-        if (d.what == TmDid::LEFT) b = d.x < 640 ? LEFT : RIGHT; }
+        if (d.what == TmDid::LEFT) b = row == 0 && d.y < 432 && d.x > 535 && d.x < 745 ? (d.x < 640 ? 0x0100 : 0x0200) /* [1] the design [2]: L2, R2 */ : d.x < 640 ? LEFT : RIGHT; }
     if (b) tm_pointer_press((uint16_t)b, b == LEFT || b == RIGHT);
     if (log && d.what != TmDid::MOVED) { fprintf(stderr, "[pointer] question %s %08X %.0f,%.0f%s: button 0x%04X; its answers%s%s in the line %d to %d high, %u wide\n", name, page, d.x, d.y, d.what == TmDid::LEFT ? " click" : "", b, yes ? " yes" : "", no ? " no" : "", vm_read16(bar + 0x4DA), vm_read16(bar + 0x4DA) + vm_read16(bar + 0x4DE), vm_read32(bar + 0x4D0)); fflush(stderr); }
 }
@@ -463,12 +463,12 @@ namespace {
 int sign_at(uint32_t bar, float x, float y)
 {
     if (!there(bar) || vm_read8(bar) != 0x1D) return 0; const float wide = (float)vm_read32(bar + 0x4D0), all = (float)vm_read32(bar + 0x4CC), top = (float)vm_read16(bar + 0x4DA); const uint32_t n = vm_read32(bar + 0x488);
-    if (y < top || y > top + (float)vm_read16(bar + 0x4DE) || wide <= 0 || all <= 0 || !n || n > 64) return 0;
+    if (y < top || y > top + (float)vm_read16(bar + 0x4DE) || wide <= 0 || all <= 0 || !n || all > 500) return 0;
     const float from_x = (float)vm_read16(bar + 0x4D8), room = (float)vm_read16(bar + 0x4DC), in = (float)vm_read16(bar + 0x4F0); if (x < from_x || x > from_x + room) return 0;
     float along = x - from_x - in - (room - in - (float)vm_read16(bar + 0x4F2) - wide) / 2; if (wide > room) along = std::fmod(x - from_x + (float)vm_read32(bar + 0x4E4) / 4, wide);      /* too long for the box: it runs through it from right to left, +4E4: how far, in quarters */
     const float at = along / wide * all; if (at < -1 || at > all + 1) return 0;
-    uint32_t i = 0; while (i + 1 < n && at >= (float)vm_read8(bar + 0x409 + i) - 0.5f) i++;
-    const uint32_t from = vm_read8(bar + 0x408 + i); for (uint32_t k = from; k < from + 3; k++) switch (vm_read16(bar + 8 + 2 * k)) { case 0x0E: return CROSS; case 0x0F: return CIRCLE; case 0x17: return 0x0100 /* L2 */; case 0x19: return 0x0200 /* R2 */; }
+    for (int k = std::min((int)at, (int)all - 1); k >= 0; k--) {      /* the sign before that place: several words can be one piece of text */
+        const uint16_t c = vm_read16(bar + 8 + 2 * (uint32_t)k); if (!c || c >= 0x20) continue; return c == 0x0E ? CROSS : c == 0x0F ? CIRCLE : c == 0x17 ? 0x0100 /* L2 */ : c == 0x19 ? 0x0200 /* R2 */ : 0; }
     return 0;
 }
 }   // namespace

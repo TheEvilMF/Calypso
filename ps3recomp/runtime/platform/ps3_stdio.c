@@ -130,6 +130,26 @@ void ps3_stdio_flush_crash(void)
     }
 }
 
+static void (*s_leave_fn[32])(void);
+static volatile long s_leave_n, s_leave_done;
+static void ps3_leave_run(void)
+{
+    if (__atomic_exchange_n(&s_leave_done, 1, __ATOMIC_ACQ_REL)) return;
+    for (long i = s_leave_n < 32 ? s_leave_n : 32; i-- > 0; ) if (s_leave_fn[i]) s_leave_fn[i]();
+}
+void ps3_at_leave(void (*fn)(void))
+{
+    const long i = __atomic_fetch_add(&s_leave_n, 1, __ATOMIC_ACQ_REL);
+    if (i < 32) s_leave_fn[i] = fn; else atexit(fn);
+    if (!i) atexit(ps3_leave_run);
+}
+void ps3_host_leave(int code)
+{
+    ps3_leave_run();
+    fflush(NULL);
+    ExitProcess((UINT)code);
+}
+
 static void ps3_stdio_at_exit(void)
 {
     __atomic_store_n(&s_stop, 1, __ATOMIC_RELEASE);
@@ -203,7 +223,7 @@ void ps3_stdio_init(void)
     CloseHandle(t);
     __atomic_store_n(&s_buffered, 1, __ATOMIC_RELEASE);
 
-    atexit(ps3_stdio_at_exit);
+    ps3_at_leave(ps3_stdio_at_exit);
     void (*prev)(int) = signal(SIGABRT, ps3_stdio_on_abort);
     s_prev_abort = (prev == SIG_ERR) ? NULL : prev;
     s_prev_filter = SetUnhandledExceptionFilter(ps3_stdio_on_crash);
