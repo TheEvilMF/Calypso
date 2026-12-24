@@ -1,0 +1,21 @@
+[package]
+name = "cdz"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "cdz"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+panic = "unwind"
+
+# the fuzz build: every overflow and every index is checked
+[profile.fuzz]
+inherits = "release"
+overflow-checks = true
+debug-assertions = true

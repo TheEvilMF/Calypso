@@ -1,0 +1,10 @@
+The files msvcp140.dll, msvcp140_atomic_wait.dll, vcruntime140.dll and vcruntime140_1.dll in the folder "engine",
+vcruntime140.dll and vcruntime140_1.dll in "engine\kit\python", and vcomp140.dll in "engine\evilhd\realesrgan"
+are Microsoft Distributable Code of Visual Studio, copyrighted by Microsoft Corporation. They are passed on
+unchanged and stay under Microsoft's own terms.
+
+Do not alter any copyright, trademark or patent notice in them, do not use Microsoft's trademarks in a way that
+suggests your programs come from Microsoft or are endorsed by it, do not pass the files on to run on a platform
+other than Microsoft's, and do not include them in malicious, deceptive or unlawful programs.
+
+Microsoft's list of these files: https://aka.ms/vs/17/redist.txt

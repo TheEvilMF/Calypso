@@ -1,0 +1,6 @@
+# built here, never tracked; no design, picture or mesh made from the game belongs in this folder either
+target/
+*.dll
+*.exe
+*.obj
+*.pdb

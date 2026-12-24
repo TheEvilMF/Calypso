@@ -1,0 +1,6 @@
+# only what the build needs goes into it
+*
+!Cargo.toml
+!Cargo.lock
+!src
+!calypso-server

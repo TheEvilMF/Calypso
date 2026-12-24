@@ -1,0 +1,50 @@
+CALYPSO: TWISTED METAL (2012) ON YOUR PC
+
+1  INSTALL IT
+   Start Calypso-Setup.exe and press INSTALL. Windows may show a blue box, because Calypso is new to it.
+   Click MORE INFO, then RUN ANYWAY.
+   (With the zip file instead: right-click it, choose "Extract All" and pick a folder, for example C:\Games.)
+
+2  START CALYPSO
+   The setup opens it. Later: the icon on your desktop. (From the zip: Calypso.exe in the new folder.)
+
+3  SHOW IT YOUR DISC
+   Your own PS3 disc of Twisted Metal (2012), American version (BCUS-98106), as a disc image (.iso) or a folder.
+   Press SET UP THE GAME. Calypso does the rest: the update to 1.06, everything the game needs, and the new cars.
+
+YOU NEED
+   Windows 11, or Windows 10 of May 2020 or newer (64 bit)
+   A graphics card with DirectX 12
+   16 GB of memory
+   An Intel Core from 2013 or newer, or any AMD Ryzen
+   16 GB of room, and 11 GB more while Evil HD is made (9 GB in the end)
+   Internet for the game's own update (165 MB)
+
+You may close Calypso or turn the PC off while it works. It carries on where it was.
+
+NO CONTROLLER?
+   Keyboard and mouse are enough. The keys are on the page CONTROLS, and you can change them there.
+   In split screen the keyboard and the mouse are player 1, a controller is player 2.
+
+EVIL HD
+   The game's own textures with two to four times the detail, and light, shadows and reflections of its own. Calypso makes
+   the textures after the setup, on your PC, from your disc, while you do not play. It wants a graphics card of its own
+   with 4 GB of memory and takes about two hours on a fast one, longer on others.
+   On and off, pause and progress: the page EVIL HD.
+
+WHERE THINGS ARE (in the Calypso folder)
+   saves     your saves and trophies
+   designs   the paint you made in the paint shop
+   mods      put mods in here, README.txt tells how
+   logs      what the game and the setup wrote down
+   Pictures of the game: press Windows + Alt + Print Screen. Windows keeps them in your folder Videos, Captures.
+
+SOMETHING WENT WRONG?
+   In the setup, press COPY REPORT and paste it into your message. Your name and folders are not in it.
+   In the game: click LOGS on the first page of Calypso, open the folder "play" and send out.txt and err.txt. After a
+   crash take the two in "play", "crash". Your folders, and with them the name of your Windows user, can be in them.
+   Say what you did just before it happened.
+
+TO REMOVE IT
+   Windows, Settings, Apps, Calypso. It asks before it takes your saves, your paint jobs or the game away.
+   (From the zip: delete this folder. Your saves are in it, in "saves".)

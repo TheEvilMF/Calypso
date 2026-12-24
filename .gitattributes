@@ -1,0 +1,11 @@
+# The setup compares check sums: a file must have the same bytes on every PC, whatever git is told there.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.crc binary
+*.cpl binary
+*.ico binary
+*.icns binary
+*.jpg binary
+*.png binary
+*.ttf binary
+*.webp binary

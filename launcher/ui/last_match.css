@@ -1,0 +1,3 @@
+/* "Your last match" (last_match.js): each line stays one line, and its picture is the one the game took */
+.card p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .pic.match, html.art-ic5 .card .pic.match, html.art-icon0 .card .pic.match { display: block !important; background: var(--match) center / cover no-repeat !important; }

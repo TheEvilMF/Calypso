@@ -1,0 +1,15 @@
+# maker: builds the game's code on the player's PC (and, for us, everything that ties the engine to that code). Not a member of the workspace above: that one is
+# the game's code itself, and its lock file and settings stay as they are when this changes.
+[package]
+name = "maker"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+strip = true

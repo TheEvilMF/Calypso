@@ -1,0 +1,3 @@
+# The C runtime inside: no VCRUNTIME140.dll is needed beside it (REGISTER.md G36). Only read when cargo is started in this folder.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

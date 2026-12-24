@@ -1,0 +1,13 @@
+[package]
+name = "calypso-server"
+version = "0.3.1"
+edition = "2021"
+rust-version = "1.82"
+description = "Shows the players of Calypso's online matches to each other and brings them together"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[workspace]

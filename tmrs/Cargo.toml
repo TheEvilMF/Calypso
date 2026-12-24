@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["crates/ppu_rt", "tools/sampler", "tools/flicker", "tools/launcher", "recomp/ppu_*", "recomp/tm_ppu"]
+
+[profile.release]
+opt-level = 3
+debug = false
+overflow-checks = false
+panic = "abort"
+

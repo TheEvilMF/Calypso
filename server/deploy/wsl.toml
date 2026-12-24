@@ -1,0 +1,4 @@
+# The tests as a Linux program, run in WSL on this PC. In server/:
+#   cargo --config deploy/wsl.toml test --release --locked --target x86_64-unknown-linux-musl
+[target.x86_64-unknown-linux-musl]
+runner = ["wsl", "-e", "sh", "-c", "exec \"$(wslpath \"$0\")\" \"$@\""]

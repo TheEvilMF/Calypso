@@ -1,0 +1,42 @@
+# Calypso controls. Copy this file to input.cfg (next to play.bat) and change what you like; lines starting with #
+# are notes. Leaving a line out keeps the default.
+
+# Stick deadzones, percent of full travel, on top of the game's own (it takes the first third of the way for nothing).
+# 0 is the default: as on the PS3. fine = without the game's own: the smallest move counts.
+# deadzone_left=0
+# deadzone_right=0
+# Stick response: 1.0 = straight; above 1 = finer control near the center (e.g. 1.5)
+# stick_curve=1.0
+# Right stick speed, percent (default 100)
+# sensitivity_right=100
+# Right stick up/down swapped: 1 = yes
+# invert_right_y=0
+# L2 / R2 count as pressed above this much pull (0..255, default 30)
+# trigger_threshold=30
+# Vibration strength, percent (0 = off, default 100)
+# vibration=100
+
+# Controller remap: pad.<A B X Y LB RB LT RT BACK START LS RS UP DOWN LEFT RIGHT> = <PS3 button or NONE>
+# PS3 buttons: CROSS CIRCLE SQUARE TRIANGLE L1 R1 L2 R2 L3 R3 START SELECT UP DOWN LEFT RIGHT
+# pad.A=CROSS
+# pad.B=CIRCLE
+
+# Button symbols in the game: auto (as the controller), xbox, ps, switch or keys
+# prompts=auto
+
+# Mouse (player 1; beside a controller, what was used last plays): what moving it does (right = look around and aim, left = steer, off),
+# its speed in percent, and up/down swapped
+# mouse_stick=right
+# mouse_speed=100
+# mouse_invert_y=0
+
+# Keyboard and mouse buttons (Calypso's Controls page writes these for you):
+#   drive.<key>=  while driving    fly.<key>=  in the air (Talon, Sweet Bot)    menu.<key>=  in menus    key.<key>=  always
+# Keys: letters, digits, F1..F12, NUM0..NUM9, UP DOWN LEFT RIGHT SPACE ENTER TAB ESC SHIFT CTRL ALT BACKSPACE CAPSLOCK INSERT DELETE
+#       HOME END PAGEUP PAGEDOWN NUMPLUS NUMMINUS NUMPERIOD NUMSTAR NUMSLASH, the signs COMMA PERIOD MINUS PLUS LBRACKET RBRACKET
+#       SEMICOLON QUOTE SLASH BACKSLASH GRAVE LESS (called as on a US keyboard), MOUSE1 (left) MOUSE2 (right) MOUSE3 (middle) MOUSE4 MOUSE5 WHEELUP WHEELDOWN
+# What they do: GAS REVERSE BRAKE TURN TURBO DASH JUMP FIRE SIDEARM PREV NEXT SPECIAL TARGET DETONATE (bomb, wheelie) FLYUP FLYDOWN,
+#       or a PS3 button (two at once: L1+R1), or a stick: LS_UP LS_DOWN LS_LEFT LS_RIGHT RS_UP RS_DOWN RS_LEFT RS_RIGHT, or NONE
+# Any of these lines replaces the whole default map, so list every key you want.
+# drive.W=GAS
+# drive.S=REVERSE

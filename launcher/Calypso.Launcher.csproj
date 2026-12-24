@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Calypso, the launcher of our PC port of Twisted Metal (2012): a borderless Win32 window with WebView2 (Core API only)
+       showing the page in ui\ (HTML/CSS/JS, served from https://ui.calypso/). Nothing of the game is in here: its art, music
+       and files are read from the player's own game files at run time (https://disc.calypso/, Services\AssetServer.cs).
+
+       Every build is self-contained for 64-bit Windows: Calypso.exe carries its own .NET runtime and starts on a PC without
+       .NET installed (a framework-dependent build made Windows ask to install .NET, 2026-12-21).
+         Build   (a folder: Calypso.exe + the runtime's files + ui\)   -> launcher\bin\Release\net10.0-windows\
+             dotnet build launcher\Calypso.Launcher.csproj -c Release
+         Publish (what a player gets: one Calypso.exe + ui\)           -> launcher\publish\
+             dotnet publish launcher\Calypso.Launcher.csproj -c Release -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Calypso</AssemblyName>
+    <RootNamespace>Calypso</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Version>1.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- the name Windows shows for the exe (taskbar button, Task Manager), not its file name -->
+    <AssemblyTitle>Calypso</AssemblyTitle>
+    <Product>Calypso</Product>
+    <!-- the one that tools\test_update.py builds (it takes its address and its key from the environment): make_release.py takes no program of this name -->
+    <AssemblyTitle Condition="'$(UpdateTest)' == '1'">Calypso (update test)</AssemblyTitle>
+    <DefineConstants Condition="'$(UpdateTest)' == '1'">$(DefineConstants);UPDATE_TEST</DefineConstants>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>calypso.ico</ApplicationIcon>
+    <!-- (no Microsoft.Web.WebView2.Core.xml, the package's 600 KB API documentation, next to the exe) -->
+    <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
+
+    <!-- self-contained for 64-bit Windows, build and publish alike (the win-x64 runtime pack is in the local NuGet cache) -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <!-- output in bin\Release\net10.0-windows\ (no extra win-x64\ level); publish to launcher\publish\ -->
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <PublishDir>$(MSBuildThisFileDirectory)publish\</PublishDir>
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;out\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- publish: one file with the runtime inside it; the ui folder stays beside it -->
+  <PropertyGroup>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <PublishReadyToRun>false</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+
+  <!-- Only the Core API is used: leave the WinForms/WPF controls out of the build. The package's own targets add those
+       references after this file is read, so a plain <Reference Remove> here comes too early; this target drops them
+       just before references are resolved (no WindowsBase 4/5 conflict warning, no two unused DLLs next to the exe). -->
+  <Target Name="CalypsoDropWebView2Controls" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.WinForms' Or '%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The page (ui\**) is copied next to Calypso.exe on build and publish (never packed into the single file), and the
+       launcher maps https://ui.calypso/ onto that folder. -->
+  <ItemGroup>
+    <None Remove="ui\**" />
+    <Content Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+</Project>

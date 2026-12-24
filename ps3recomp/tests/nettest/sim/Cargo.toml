@@ -1,0 +1,10 @@
+[package]
+name = "natsim"
+version = "0.1.0"
+edition = "2021"
+description = "Houses behind routers on one PC, for testing online play (ps3recomp/tests/nettest)"
+
+[profile.release]
+debug = 1
+
+[workspace]

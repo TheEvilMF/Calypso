@@ -1,0 +1,3 @@
+# crates/ppu_rt uses core::f64::math, which this compiler has but does not call stable yet. For that one crate only.
+[env]
+RUSTC_BOOTSTRAP = "ppu_rt"

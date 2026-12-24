@@ -1,0 +1,9 @@
+calypso_at3.dll, in the folder "engine", decodes the game's ATRAC3 sound. It is made from FFmpeg's decoder as PPSSPP
+took it out of FFmpeg (ext/at3_standalone, commit ebc151f8f28beca7c07c9ec5d183fc6171c4a1fc), and it is free software
+under the GNU Lesser General Public License, version 2.1. Its text: ATRAC3-LGPL-2.1.txt.
+
+Its whole source lies beside this file: ATRAC3-decoder-source.zip. You may change it and put your own DLL in the
+place of ours. Calypso calls four functions in it: at3p_open, at3p_close, at3p_flush, at3p_decode (at3_bridge.h).
+To build it, with Microsoft's or LLVM's compiler:
+
+  clang-cl /LD /O2 /EHsc /MD *.cpp /Fe:calypso_at3.dll /link /EXPORT:at3p_open /EXPORT:at3p_close /EXPORT:at3p_flush /EXPORT:at3p_decode

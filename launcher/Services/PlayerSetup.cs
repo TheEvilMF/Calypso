@@ -1,0 +1,256 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Calypso;
+
+/// <summary>The setup in a player's Calypso (a folder with engine\release.json; ours, with play.bat, keeps Setup.cs): he shows his disc, presses one button, and
+/// tools\player\setup_player.py does the rest with what lies in engine\kit. This class starts it unseen, reads its lines (they are described there) and keeps
+/// what the page shows. Nothing of it runs when Calypso is closed: the pipe closes, and the script and all it started end with it; the next start carries on.</summary>
+public static class PlayerSetup
+{
+    static readonly object gate = new();
+    static Process? proc;
+    static bool paused, asked;
+    static JsonObject lanes = new();
+    static JsonObject? stop;
+    static string note = "";
+    static int left = -1;
+    static string? key;                       // of a locked image: only in memory, never in a file or a log
+
+    static string Kit => Path.Combine(Paths.Root, "engine", "kit");
+    static string StateFile => Path.Combine(Paths.Root, "setup", "state.json");
+    static string DoneFile => Path.Combine(Paths.Root, "setup.json");
+    static string LogFile => Path.Combine(Paths.Root, "logs", "setup.txt");
+
+    /// <summary>The game file this Calypso plays with (engine\release.json).</summary>
+    public static string Id { get; } = Text(Path.Combine(Paths.Root, "engine", "release.json"), "id");
+
+    /// <summary>Everything is there: the setup ran to its end for exactly this Calypso.</summary>
+    public static bool Done => Id.Length > 0 && Text(DoneFile, "id") == Id && Whole(Path.Combine(Paths.Root, "game", "code", Id + ".dat"), Text(DoneFile, "datBytes")) && Whole(Paths.Eboot, "");
+
+    /// <summary>There, and as long as the setup says (nothing said: not empty).</summary>
+    static bool Whole(string file, string bytes) => new FileInfo(file) is { Exists: true, Length: > 0 } f && (bytes.Length == 0 || f.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) == bytes);
+
+    /// <summary>The setup ran to its end once, for this Calypso or for the one before an update.</summary>
+    public static bool WasDone => File.Exists(DoneFile);
+
+    /// <summary>What the setup reads: his disc, or, when all of it was copied long ago, the copy. After an update nobody has to look for his disc image or its key again.</summary>
+    static string Source(string path) => WasDone && File.Exists(Path.Combine(Paths.Root, "setup", "disc.done")) && Paths.DiscRoot != null ? Paths.VfsRoot : path;
+
+    /// <summary>The game file of the version before an update goes: hundreds of MB. Not while he may still go back to it (UpdateStep.cs).</summary>
+    public static void ClearOld()
+    {
+        if (Done) try { foreach (var f in Directory.GetFiles(Path.Combine(Paths.Root, "game", "code"), "*.dat")) if (!Path.GetFileNameWithoutExtension(f).Equals(Id, StringComparison.OrdinalIgnoreCase)) File.Delete(f); } catch (Exception e) { Log.Write("setup: " + e.Message); }
+    }
+
+    /// <summary>He goes back to the version before an update: the setup looks through everything once more (a few minutes, the old game file is still there).</summary>
+    public static void Anew()
+    {
+        if (WasDone && JsonNode.Parse(File.ReadAllText(DoneFile)) is JsonObject o) { o["id"] = ""; SafeFile.Write(DoneFile, Encoding.UTF8.GetBytes(o.ToJsonString())); }
+    }
+
+    public static bool Running { get { lock (gate) return proc is { HasExited: false }; } }
+
+    static string Text(string file, string name)
+    {
+        try { return JsonNode.Parse(File.ReadAllText(file))?[name]?.GetValue<string>() ?? ""; }
+        catch (Exception) { return ""; }
+    }
+
+    static ProcessStartInfo Script(params string[] args)
+    {
+        var p = new ProcessStartInfo(Path.Combine(Kit, "python", "python.exe"))
+        {
+            WorkingDirectory = Paths.Root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var a in new[] { "-I", "-X", "utf8", Path.Combine(Kit, "src", "tools", "player", "setup_player.py") }.Concat(args)) p.ArgumentList.Add(a);
+        return p;
+    }
+
+    /// <summary>What is it that he shows us? {ok, head, text, kind, path, bytes, needKey, keyWrong}</summary>
+    public static JsonObject Look(string path, string? k)
+    {
+        if (!File.Exists(Path.Combine(Kit, "python", "python.exe"))) return Missing();
+        if (!string.IsNullOrWhiteSpace(k)) key = k.Trim();
+        using var p = Process.Start(Script(string.IsNullOrEmpty(key) ? new[] { "look", path } : new[] { "look", path, key }))!;
+        p.StandardInput.Close();
+        var err = p.StandardError.ReadToEndAsync(); var line = p.StandardOutput.ReadToEnd().Trim();
+        if (!p.WaitForExit(60000)) p.Kill(true);
+        try
+        {
+            var o = JsonNode.Parse(line)!.AsObject(); var drive = new DriveInfo(Path.GetPathRoot(Paths.Root)!);
+            o["free"] = long.TryParse(Environment.GetEnvironmentVariable("CALYPSO_FREE_MB"), out var made) ? made * 1_000_000 : drive.AvailableFreeSpace; o["home"] = Paths.Root;
+            if (o["needKey"] == null && o["ok"]?.GetValue<bool>() != true) key = null;
+            return o;
+        }
+        catch (Exception e) { Log.Write("setup, look: " + e.Message + " " + err.Result); return No("THIS DISC CANNOT BE READ", "Copy it to a drive of this PC, then show it again."); }
+    }
+
+    static JsonObject No(string head, string text) => new() { ["ok"] = false, ["head"] = head, ["text"] = text };
+    static JsonObject Missing() => No("PARTS OF CALYPSO ARE MISSING", "Unzip Calypso again over this folder. Your game and your saves are safe.");
+
+    /// <summary>The disc he chose last time (null: none yet): the setup carries on with it.</summary>
+    public static string? LastDisc { get { var d = Text(StateFile, "disc"); return d.Length > 0 ? d : null; } }
+
+    /// <summary>Starts it or goes on. Null, or why not.</summary>
+    public static string? Start(string? path)
+    {
+        lock (gate)
+        {
+            if (proc is { HasExited: false }) return null;
+            if (GameLauncher.Closed) return "One moment: Calypso is being updated.";
+            path ??= LastDisc;
+            if (path == null) return "Show Calypso your disc first.";
+            if (!File.Exists(Path.Combine(Kit, "python", "python.exe"))) return "Parts of Calypso are missing. Unzip it again over this folder.";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!); Directory.CreateDirectory(Path.GetDirectoryName(LogFile)!);
+                File.WriteAllText(StateFile + ".new", new JsonObject { ["disc"] = path }.ToJsonString()); File.Move(StateFile + ".new", StateFile, true);
+                if (File.Exists(LogFile) && new FileInfo(LogFile).Length > 4 << 20) File.Delete(LogFile);
+                File.AppendAllText(LogFile, "---- " + DateTime.Now.ToString("s") + " Calypso " + Bridge.Version + "\n");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("setup: " + e.Message); return "Calypso cannot write in its folder. Move it to a place of its own, for example C:\\Games."; }
+            lanes = new(); stop = null; note = ""; left = -1; paused = asked = false;
+            var p = new Process { StartInfo = Script(string.IsNullOrEmpty(key) || Source(path) != path ? new[] { "run", Source(path) } : new[] { "run", path, key }), EnableRaisingEvents = true };
+            p.OutputDataReceived += (_, e) => Take(p, e.Data);
+            p.ErrorDataReceived += (_, e) => Keep(e.Data);
+            p.Exited += (_, _) => Ended(p);
+            try { p.Start(); }
+            catch (Exception e) { Log.Write("setup: " + e.Message); return "Windows did not let the setup start. A virus scanner may be in the way."; }
+            p.BeginOutputReadLine(); p.BeginErrorReadLine(); proc = p;
+            Log.Write("setup started: pid " + p.Id);
+            return null;
+        }
+    }
+
+    static void Keep(string? line) { if (line == null) return; lock (logGate) try { File.AppendAllText(LogFile, line + "\n"); } catch (Exception) { } }
+    static readonly object logGate = new();
+
+    static void Take(Process of, string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return;
+        var w = line.Split(' ', 4);
+        lock (gate)
+        {
+            if (proc != null && proc != of) return;
+            switch (w[0])
+            {
+                case "disc" or "update" or "build" or "last" when w.Length >= 3 && double.TryParse(w[1], out var d) && double.TryParse(w[2], out var t):
+                    lanes[w[0]] = new JsonObject { ["done"] = d, ["total"] = t, ["text"] = w.Length > 3 ? w[3] : "" }; break;
+                case "left" when w.Length > 1 && int.TryParse(w[1], out var s): left = s; break;
+                case "note": note = line.Length > 5 ? line[5..].Trim() : ""; Keep(line); break;
+                case "stop":
+                    var rest = (w.Length > 2 ? line[(w[0].Length + w[1].Length + 2)..] : "THE SETUP STOPPED|").Split('|', 2);
+                    stop = new JsonObject { ["code"] = w.Length > 1 ? w[1] : "1", ["head"] = rest[0], ["text"] = rest.Length > 1 ? rest[1] : "" }; Keep(line); break;
+                case "ready": Keep(line); break;
+            }
+        }
+    }
+
+    static void Ended(Process p)
+    {
+        try { p.WaitForExit(); } catch (Exception) { }                 // (the last lines are read)
+        int code = -1; try { code = p.ExitCode; } catch (Exception) { }
+        lock (gate)
+        {
+            if (code != 0 && stop == null && !asked) stop = new JsonObject { ["code"] = "1", ["head"] = "THE SETUP STOPPED", ["text"] = "It ended without a word. Restart the PC and open Calypso again: it goes on from there." };
+            if (code == 0 && !asked && !Done && Environment.GetEnvironmentVariable("CALYPSO_SETUP_UNTIL") is null or "")      // "ready", and yet the game is not there
+            { stop = new JsonObject { ["code"] = "1", ["head"] = "THE SETUP IS NOT FINISHED", ["text"] = "It came to its end, but the game file is not there. Go on: it is made again. The log is logs\\setup.txt." }; Log.Write("setup: ready, but not done"); }
+            if (proc == p) proc = null;
+        }
+        Log.Write("setup ended: " + code);
+        if (code == 0 && !UpdateStep.Kept) ClearOld();
+        else if (code != 0 && !asked) Updater.GameEnded(code);            // the new version cannot be prepared here: he can go back
+    }
+
+    /// <summary>pause, go, stop</summary>
+    public static void Tell(string word)
+    {
+        lock (gate)
+        {
+            if (proc is not { HasExited: false } p) return;
+            try
+            {
+                if (word == "stop") { asked = true; p.StandardInput.Close(); }
+                else { p.StandardInput.WriteLine(word); p.StandardInput.Flush(); paused = word == "pause"; }
+            }
+            catch (IOException) { }
+        }
+    }
+
+    /// <summary>For the page: {player, running, paused, done, again (the game of the Calypso before is here: no disc needed), disc, lanes{disc|update|build|last{done, total, text}}, left, note, stop{code, head, text}}</summary>
+    public static JsonObject Status()
+    {
+        bool done = Done;
+        lock (gate)
+            return new JsonObject
+            {
+                ["player"] = true, ["running"] = proc is { HasExited: false }, ["paused"] = paused, ["done"] = done, ["again"] = !done && LastDisc is { } d && Source(d) != d, ["disc"] = LastDisc, ["lanes"] = lanes.DeepClone(), ["left"] = left, ["note"] = note,
+                ["stop"] = stop?.DeepClone(), ["failed"] = stop != null, ["lines"] = new JsonArray(),
+            };
+    }
+
+    /// <summary>What to send us when it went wrong: the last lines, without his name and folders.</summary>
+    public static string Report()
+    {
+        string log = ""; try { log = string.Join("\n", File.ReadAllLines(LogFile).TakeLast(60)); } catch (Exception) { }
+        var s = "Calypso " + Bridge.Version + ", Windows " + Environment.OSVersion.Version + ", " + Environment.ProcessorCount + " threads, " + (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >> 30) + " GB\n" + log;
+        foreach (var (what, name) in new[] { (Paths.Root, "<folder>"), (LastDisc ?? "", "<disc>"), (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "<user>"), (Environment.UserName, "<user>") })
+            if (what.Length > 2) s = s.Replace(what, name, StringComparison.OrdinalIgnoreCase).Replace(what.Replace('\\', '/'), name, StringComparison.OrdinalIgnoreCase);
+        return s;
+    }
+
+    /// <summary>Disc images and unpacked discs that lie about on his own drives, by their names only: [{name, path, bytes}], the likely ones first. Five seconds at most.</summary>
+    public static JsonArray Found()
+    {
+        var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); var until = Environment.TickCount64 + 5000;
+        var roots = new List<(string, int)> { (Path.Combine(user, "Downloads"), 2), (Path.Combine(user, "Desktop"), 1), (Path.Combine(user, "Documents"), 1), (Path.GetDirectoryName(Paths.Root) ?? Paths.Root, 1) };
+        try { roots.AddRange(DriveInfo.GetDrives().Where(d => d.DriveType is DriveType.Fixed or DriveType.Removable && d.IsReady).Select(d => (d.RootDirectory.FullName, 2))); } catch (Exception) { }
+        var got = new Dictionary<string, (string Name, long Bytes)>(StringComparer.OrdinalIgnoreCase);
+        void In(string dir, int deep)
+        {
+            if (Environment.TickCount64 > until || got.Count > 40) return;
+            try
+            {
+                foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*.iso*"))      // (a file that OneDrive keeps online only is not opened)
+                    if (f.Length > 1L << 30 && f.Length < 60L << 30 && f.Name.ToLowerInvariant() is var n && (n.EndsWith(".iso") || n.EndsWith(".iso.0"))) got[f.FullName] = (f.Name, f.Length);
+                if (File.Exists(Path.Combine(dir, "PS3_GAME", "PARAM.SFO")) && !dir.StartsWith(Path.Combine(Paths.Root, "game"), StringComparison.OrdinalIgnoreCase)) got[dir] = (Path.GetFileName(dir) + " (folder)", 0);
+                if (deep > 0)
+                    foreach (var d in new DirectoryInfo(dir).EnumerateDirectories())
+                        if ((d.Attributes & (FileAttributes.System | FileAttributes.Hidden | FileAttributes.ReparsePoint)) == 0 && d.Name is not ("Windows" or "Program Files" or "Program Files (x86)" or "ProgramData" or "Users")) In(d.FullName, deep - 1);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        foreach (var (dir, deep) in roots) if (Directory.Exists(dir)) In(dir, deep);
+        var a = new JsonArray();
+        foreach (var g in got.Where(g => g.Value.Name.Contains("twisted", StringComparison.OrdinalIgnoreCase) || g.Key.Contains("twisted", StringComparison.OrdinalIgnoreCase) || g.Key.Contains("BCUS98106", StringComparison.OrdinalIgnoreCase)).OrderByDescending(g => g.Value.Bytes).Take(4))
+            a.Add(new JsonObject { ["name"] = g.Value.Name, ["path"] = g.Key, ["bytes"] = g.Value.Bytes });
+        return a;
+    }
+
+    /// <summary>Windows' own window for a file or a folder; its thread (STA) waits. Null: closed without a choice.</summary>
+    public static string? Pick(IntPtr window, string what)
+    {
+        if (what != "folder") return PaintDialogs.OpenFile(window, what == "key" ? "The key file of your disc image" : "Your disc image", what == "key" ? "Key file\0*.dkey;*.key;*.txt\0Every file\0*.*\0" : "Disc image\0*.iso;*.iso.0\0Every file\0*.*\0");
+        if (PaintDialogs.Silent) return PaintDialogs.SilentFile;
+        var o = (IFileOpenDialog)new FileOpenDialog();
+        o.SetOptions(0x20 | 0x40 | 0x800); o.SetTitle("The folder with PS3_GAME in it");      // folders, only real ones, that exist
+        if (o.Show(window) != 0) return null;
+        o.GetResult(out var item); item.GetDisplayName(0x80058000, out var name); return name;
+    }
+
+    [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class FileOpenDialog { }
+    [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IFileOpenDialog
+    {
+        [PreserveSig] int Show(IntPtr owner);
+        void SetFileTypes(uint n, IntPtr t); void SetFileTypeIndex(uint i); void GetFileTypeIndex(out uint i); void Advise(IntPtr e, out uint c); void Unadvise(uint c); void SetOptions(uint f); void GetOptions(out uint f);
+        void SetDefaultFolder(IShellItem i); void SetFolder(IShellItem i); void GetFolder(out IShellItem i); void GetCurrentSelection(out IShellItem i); void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string n); void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string n);
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string t); void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string t); void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string t); void GetResult(out IShellItem i);
+    }
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItem { void BindToHandler(IntPtr b, ref Guid h, ref Guid r, out IntPtr p); void GetParent(out IShellItem i); void GetDisplayName(uint form, [MarshalAs(UnmanagedType.LPWStr)] out string n); }
+}

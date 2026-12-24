@@ -1,0 +1,109 @@
+# --- Copyrighted game material (supply your own legally-dumped copy) ---
+# EBOOT.BIN/ELF, PARAM.SFO, USRDIR assets carved from your disc
+input/
+*.iso
+*.ISO
+*.BIN
+*.elf
+*.ELF
+*.self
+*.SELF
+*.sprx
+*.SPRX
+*.pkg
+*.zip
+*.7z
+
+# --- Disc / SELF keys — never distribute ---
+*.dkey
+*.ird
+*.rap
+data/keys
+
+# --- Generated: lifted C++, analysis JSON, extracted SPU images ---
+#     All derived from YOUR binary; regenerate, don't commit.
+generated/
+meta/
+spu/
+src/recomp/
+src/spu_gen/
+
+# --- Build output ---
+build/
+build_*/
+out/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+*.map
+
+# --- Backend debug dumps: decompiled guest shaders, derived from YOUR binary ---
+*_dump.hlsl
+rt_save.bmp
+
+# --- Logs / scratch ---
+*.log
+*.tmp
+run_*.txt
+trap.log
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# --- IDE / OS ---
+.claude/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+Thumbs.db
+.DS_Store
+
+# --- Frame captures: screenshots under docs/images are fine, dumps are not ---
+frame_*.bmp
+frames/
+*.bmp
+*.png
+!docs/images/*.png
+
+# Scratch: other copies of the game staged for comparison
+_demo/
+_stage/
+
+# Generated SPU workload registry (references the gitignored lifted SPU C)
+src/gen/spu_workloads.c
+
+# decoded video frames dumped by TM_VDEC_DUMP (game content)
+vdec_frame.bmp
+vdec_frame.png
+
+# runtime scratch: live-draw present telemetry and shader cache
+scratch/
+
+live_surface.bmp
+live_surface.png
+
+surf_*.ppm
+geometry.png
+draws.csv
+
+# Local capture runs, alternate build trees, lift backups, SPU job dumps (game-derived)
+cap_*/
+build-*/
+spu_miss/
+src/recomp.bak-*/
+src/spu_gen.bak-*/
+src/gen/*.bak-*
+/meta_0106/
+/src/recomp106/
+/build-rust106/
+/input/v0106/
+build-ipra/
+build-tmrsp/
+build-tmrsb/

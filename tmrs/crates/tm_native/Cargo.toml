@@ -1,0 +1,10 @@
+[package]
+name = "tm_native"
+version = "0.1.0"
+edition = "2021"
+
+# Hand-written native Rust for the title's hottest guest functions (read from the
+# Ghidra decompile and the lifted code). Linked through tm_ppu; the C++ side calls
+# in through hle_extra.cpp, which falls back to the lifted function.
+[dependencies]
+ppu_rt = { path = "../ppu_rt" }

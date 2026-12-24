@@ -1,0 +1,5 @@
+#pragma once
+/* The small file about the last match for the launcher (tm_last_match.cpp). */
+struct ppu_context;
+void tm_last_match_world(const char* next);         /* the title begins to load "match", "menus" or "film" */
+void tm_last_match_frame(ppu_context* ctx);         /* every frame of a running match */

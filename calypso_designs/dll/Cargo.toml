@@ -1,0 +1,19 @@
+[package]
+name = "calypso_designs"
+version = "0.1.0"
+edition = "2021"
+description = "Reads the paint jobs of other players (crate cdz) for a C program: calypso_designs.dll"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+cdz = { path = "../cdz" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+
+[workspace]

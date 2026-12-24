@@ -1,0 +1,686 @@
+; What the game counts in pictures and means as time: at 30 pictures a second one of these is once in 1/30 s, above that it came too
+; often. The played program (version 1.06) is changed at these addresses when post_lift.py runs (rate_places.py, which stops when
+; something does not fit); with 30 pictures, or TM_RATE=0, everything is as the game has it. The rules are in src/tm_rate.h.
+;
+;   ADDRESS WORD RULE ; what it is          (hexadecimal; WORD: the instruction there. k: the part of 1/30 s this picture took)
+;
+; What the instruction loads or computes:
+;   *f1   a step per picture: times k           (f: number, v: all four parts of a vector)
+;   ^f1   what is kept per picture: to the power k
+;   ~f1   the share of the way per picture: 1 - (1 - share)^k
+;   /f1   a step that was made of what one picture brought: through k
+;   /r1   a number of pictures to wait: through k
+;   #r1   the number of the picture: the number of 1/30 s
+; The instruction itself:
+;   tick    only when a new 1/30 s begins: a store, a call, an addition to a register, a branch with a condition
+;   wait    a branch with a condition that always goes until a new 1/30 s begins
+;   taken   a branch with a condition that always goes, but at 30 pictures
+;   step    a call of 63F8F0 or 63F940 (a value goes to its target): the share as ~, the least step as *
+;   moment  a store of "now + a time": to the end of a whole picture of 1/30 s, as at 30
+;   again   a store of a time that runs down and is wound up again: the same
+; Anything else: `before` or `after`, then calls of tm_rate.h with registers (f1 r1 v1), m8(r1+0x10) to m32 = memory, old = what
+; stands where this store goes, places = how many places this list has; several with & between them, and `tick` as the last one.
+;
+; Most of the list is the work of Simon SAR, who found and measured these places in his own port of the game; checked one by one,
+; corrected and added to.
+
+; ---- the picture's own clock
+4EF100 FC200818 before f1 = clock(f1, places) ; the clock itself: the rules learn how long this picture is, and one long picture counts 1/20 s
+4EF12C C0850004 after f4 = pick(f4, 0.0) ; ticks of 1/60 s (17DFE88, summed in 17DFE64: blinks, slow motion): at least 2 a picture, now 0
+4EF15C EC66102A after f3 = sum(f6, f2) ; their sum (17DFE64), a single number: after some hours small steps no longer fit into it (blinks too fast or too slow, at 240 pictures none after 20 h)
+4EF1F8 7C653814 before r7 = ms(f5, r7, 0) ; the game clock's whole milliseconds (17DFD80, 79 readers): what is left of each picture is lost, 11 % at 300 pictures
+4EF2AC 7CC64014 before r8 = ms(f4, r8, 1) ; the same in the menus' clock (17DFDF0)
+
+; ---- fixed steps per picture
+2D5E28 C0440000 *f2 ; aiming mark of the special bullet fades in by 1/60 per picture
+1CFE00 C0630004 *f3 ; vehicle +4D98 runs down by 1/30 s per picture
+1D0498 C043000C *f2 ; vehicle +4D4C runs down by 0.033 s per picture
+
+; ---- counted pictures
+49F82C 8063FE60 #r3 ; blinking of the players' list in the menu: 16 pictures on, 16 off
+4BEE40 80C4FE60 #r6 ; the same in the network's vehicle choice
+
+; ---- the game's own smoothing and fading (63F9C0 and copies of it in steering and lean of the cars): share^(ticks of 1/60 s), but a whole tick for anything shorter
+63FA24 FC1BE800 before f27 = span(f27) ; smoothing used in 126 places
+63FA2C 41810008 taken ; the same: with ticks below 1 too
+87CBC FC1AD800 before f26 = span(f26) ; steering and lean of a car
+87CC0 41810008 taken ; the same: with ticks below 1 too
+889CC FC19D000 before f25 = span(f25) ; steering and lean of a car
+889D0 41810008 taken ; the same: with ticks below 1 too
+8A530 FC19C000 before f25 = span(f25) ; steering and lean of a car
+8A534 41810008 taken ; the same: with ticks below 1 too
+8A584 FC1AC000 before f26 = span(f26) ; steering and lean of a car
+8A588 41810008 taken ; the same: with ticks below 1 too
+8A5D8 FC19C000 before f25 = span(f25) ; steering and lean of a car
+8A5DC 41810008 taken ; the same: with ticks below 1 too
+8A62C FC1AC000 before f26 = span(f26) ; steering and lean of a car
+8A630 41810008 taken ; the same: with ticks below 1 too
+8A8D0 FC1CC000 before f28 = span(f28) ; steering and lean of a car
+8A8D4 41810008 taken ; the same: with ticks below 1 too
+8A954 FC1BC000 before f27 = span(f27) ; steering and lean of a car
+8A958 41810008 taken ; the same: with ticks below 1 too
+8A9A8 FC1BC000 before f27 = span(f27) ; steering and lean of a car
+8A9AC 41810008 taken ; the same: with ticks below 1 too
+8AA00 FC1EC000 before f30 = span(f30) ; steering and lean of a car
+8AA04 41810008 taken ; the same: with ticks below 1 too
+8AA54 FC1BC000 before f27 = span(f27) ; steering and lean of a car
+8AA58 41810008 taken ; the same: with ticks below 1 too
+
+; ---- weapons the player steers: speed changes by 3 * stick, or a tenth of the difference, per picture
+2D8214 C0659640 *f3 ; faster, 3 * stick (weapon 2D8170)
+2D8434 C0659644 *f3 ; slower
+2D8254 EC6320B8 *f3 ; turbo, a tenth of the way
+2D9994 C0639640 *f3 ; faster (2D93B8)
+2D9A20 C0639644 *f3 ; slower
+2CE1E4 C084934C *f4 ; faster (2CD840)
+2CE458 C0A59350 *f5 ; slower
+2CE404 C08400B8 ~f4 ; turbo, a tenth of the way
+E20DC C063D140 *f3 ; faster (E1C28)
+E2308 C063D144 *f3 ; slower
+E1574 C023000C *f1 ; nose goes down half a degree per picture when the time is nearly over (E14C8)
+2D8B98 C023000C *f1 ; the same (2D8AE8)
+; how fast a steered weapon turns: 0.05 (gurney 0.044) x stick is added to its angles with every picture, 86 degrees a second at 30 and 473 at 165
+E1840 EC5F102A before f31 = part(f31) ; the Nuke missile: up and down
+E1850 EC9D27BA before f30 = part(f30) ; to the side
+E1B04 C0E3005C ~f7 ; somebody else's: its three angles go a tenth of the way per picture
+2D8E7C EC5F102A before f31 = part(f31) ; the ridden rat rocket: up and down
+2D8E84 EC9D27BA before f30 = part(f30) ; to the side
+34FBBC EC5F102A before f31 = part(f31) ; the baby head: up and down
+34FBC8 EC7E277A before f29 = part(f29) ; to the side
+2CE30C EC83293A before f4 = part(f4) ; the ridden gurney: to the side
+
+; ---- cameras
+7A0E0 1080228C ^v4 ; a car fell out of the world: its camera keeps half of the speed per picture
+7A0F4 C06782A0 *f3 ; and sinks by 0.07 more per picture
+126C64 10601A8C ^v3 ; the same for the helicopter
+126C7C C06782A0 *f3 ; the same
+F8B34 C124D7F0 ~f9 ; point follows by a tenth per picture
+
+; ---- traffic and people
+55A08C C044000C *f2 ; traffic: steering wheel turns half a degree per picture
+559DEC C0230000 *f1 ; traffic: wish for speed, step per picture
+559E00 C0230004 *f1 ; the same
+55A758 C043001C *f2 ; the same
+55AAA0 C0430038 *f2 ; the same
+55AABC C043003C *f2 ; the same
+55AAF8 C063003C *f3 ; the same
+55AB74 C0430038 *f2 ; the same
+55ABA8 C043001C *f2 ; the same
+55ABC4 C043003C *f2 ; the same
+55ABF8 C0430038 *f2 ; the same
+1626E4 C03D0090 *f1 ; police truck: gun turns 0.01 per picture
+162DD0 C0680090 *f3 ; the same, second gun
+538520 C0440000 ^f2 ; computer drivers: a wish fades by 1 % per picture
+5118B0 C0430008 *f2 ; computer drivers: 10 per picture up to 200
+511F8C C0430050 *f2 ; computer drivers: 20 per picture up to 300
+
+; ---- things that fall, blow, fade
+348420 C044000C *f2 ; body part sinks 0.3 per picture
+56A3B0 C0844CE8 ^f4 ; blowing paper loses 0.4 % of its speed per picture
+383D4 C0830108 *f4 ; boss 3: a height grows by 0.01 per picture
+380A4 1040128C ~v2 ; boss 3: a point follows by a tenth per picture
+C05E4 C0430024 *f2 ; name over a car fades by an eighth per picture
+C08D4 C0230024 *f1 ; the same, in
+57486C C0430008 *f2 ; mark on the ground: lives a number of pictures
+
+; ---- menus and displays
+45B74C C0C5000C *f6 ; waving line in the display: 0.035 per picture
+45B770 C0A5000C *f5 ; the same
+45B8B0 C064000C *f3 ; the same
+45B8D4 C044000C *f2 ; the same
+178910 C0430018 *f2 ; race: list moves by 0.9 per picture
+178E54 C0430010 *f2 ; the same
+472F24 C03B000C ^f1 ; map grows by 5 % per picture
+28CA34 C05E0000 ^f2 ; network: a picture grows by 5 % per picture
+405930 FFE00890 *f31 ; list scrolls by the stick's value per picture
+452B44 FFE00890 *f31 ; the same
+3D1350 C02323BC *f1 ; popup's glow grows by 0.01 per picture
+216D68 C0470004 *f2 ; number runs up by 100.5 per picture
+
+; ---- limits that a fast picture falls under
+17AC08 8063FE60 #r3 ; mirror: arrow blinks by (pictures % 20)
+55A0D4 EF7B0072 *f27 ; traffic: has a branch for 60 (dt <= 1/60) and one for 30; the border must not lie on 1/60
+5FF908 809F0018 /r4 ; slider in the menus: pictures until it repeats
+5FF9E8 809F0018 /r4 ; the same, other direction
+66BF1C C3A4B7CC ~f29 ; exposure of the picture follows by 4 % per picture
+A2054 C0430008 *f2 ; car: something fades out by 0.05 per picture
+
+; ---- things that follow by a fixed share per picture
+E13EC C0430000 ~f2 ; steered weapon's picture turns by a tenth of the way per picture
+2D8A64 C0430000 ~f2 ; the same, second weapon
+2DF4A0 C1230018 ~f9 ; special weapon turns by a fifth
+31D588 C1230000 ~f9 ; the same, 0.14
+3463BC C1230008 ~f9 ; the same, 0.16
+3463CC C123000C ~f9 ; the same, 0.2
+313DA8 C0A39A08 ~f5 ; the same, 0.115
+349BF0 C0E4A600 ~f7 ; the same, 0.115
+349BFC C0E4A604 ~f7 ; the same, 0.15
+349ED0 C185A600 ~f12 ; the same
+349EDC C185A604 ~f12 ; the same
+5388D0 C0440014 ^f2 ; computer drivers: a wish fades by a tenth per picture
+538A7C C0440014 ^f2 ; the same
+6029E0 C0230040 *f1 ; menu: 1/120 per picture up to 11
+
+; ---- spinning and falling by a fixed step per picture
+1F6CA4 C09F0170 *f4 ; a weapon in flight turns by its spin once per picture
+1F6CA8 C0BF0174 *f5 ; the same
+1F6CAC C0DF0178 *f6 ; the same
+1F70D4 3C60001F after f2 = part(f2) ; spin of a weapon that runs out (both ways into this instruction have it in f2; only compared with 0 and added)
+1F70D8 C07F0170 *f3 ; the same
+1F7140 C09F0174 *f4 ; the same
+; the coffin of the hearse, aimed with a mark: its whole way, up to 128 places, is worked out in one go (FF4A8), then a place is shown per picture
+FEB34 EC220072 /f1 ; from place to place is what one picture brought: 1/30 s, or the way ends in the air after 0.8 s (165 pictures, 4.3 s at 30)
+100DB8 30630001 tick ; the next place with every 1/30 s
+100E34 D0250048 after path(r29, r31) ; and in between the coffin is in between
+10062C C03F0078 *f1 ; the same worked out while it flies (never: F3D825 is 1 and nothing writes it): the part of the 1/30 s that this picture took
+100668 C05F0078 *f2 ; its time
+2E12D0 C05C001C *f2 ; the way it looks (vehicle +3DD0): only when it went more than half a foot, per picture
+2E0F60 C05C0074 *f2 ; the same, once it falls
+2E1FF0 C05E0024 *f2 ; the same for the gurney and others that drive on the ground
+
+; ---- counts of pictures: they go on only when a new 1/30 s begins
+10D970 484B4C5D tick ; vibration of the pads (5C25CC): the large motor falls by 20 per call, the small one stays 4 calls
+87B44 30630001 tick ; camera: mean of the last 10 places
+ACF04 3063000A tick ; text of a script fades in by 10 of 255
+B7C50 30630002 tick ; text of a script, by 2
+B7DC8 30630002 tick ; the same
+B7F34 3063000A tick ; the same, by 10
+D0818 30A50001 tick ; semis and what they pull: pictures in a row with more than 30 blows from the physics (D1688 counts them, from 0 in every picture); after 5 the vehicle is put back
+1F46EC 3063FFFF tick ; trail of a weapon: a place every 11 pictures
+1F4704 4BFFEE0D tick ; weapon's effect every 4th picture
+21CD9C 30630001 tick ; captive: 60 pictures
+45767C B0A32BEE tick ; game room: 600 pictures
+45A120 30630001 tick ; game room: 45 and 300 pictures
+45A408 90A32BF8 tick ; text filter: 40 pictures
+571364 3084FFFF tick ; bullet casings live 45 pictures
+662BD0 3063FFFF tick ; post-processing: length of a flash
+662E14 3063FFFF tick ; the same
+58916C 4BFFF67D tick ; lightning: its noise moves on by a number of steps per picture
+
+; ---- the game's other smoothing helpers, 63F8F0 (numbers) and 63F940 (angles): a share of the way, at least a least step, per picture. 87 of the 243 calls give them the time; these do not
+759A4 485C9F4D step ; Car: 5 % of the way, at least 0.01
+76B98 485C8D59 step ; Car: 5 % of the way, at least 0.01
+7D568 485C2389 step ; CarCamera: a share from its data (fmadds(fabs(fmuls(result7D4D4,c0.65)),c0), at least 0.0001
+7D59C 485C2355 step ; CarCamera: 5 % of the way, at least 0.0001
+7D5C8 485C2329 step ; CarCamera: 5 % of the way, at least 0.0001
+7D920 485C1FD1 step ; CarCamera: 5 % of the way, at least 0.0001
+7D9D8 485C1F19 step ; CarCamera: 5 % of the way, at least 0.0001
+7DA10 485C1EE1 step ; CarCamera: 5 % of the way, at least 0.0001
+7DA40 485C1EB1 step ; CarCamera: 5 % of the way, at least 0.0001
+7DC2C 485C1D15 step ; CarCamera: 11 % of the way, at least 0.003
+882E4 485B760D step ; CarCamera: 5 % of the way, at least 0.0001
+88740 485B71B1 before f3 = mix(f3) & f4 = part(f4) & f1 = last(f1) & f4 = part(f4) ; the same, other vehicles
+88FA4 485B694D step ; CarCamera: 5 % of the way, at least 0.001
+89020 485B68D1 step ; CarCamera: 5 % of the way, at least 0.0001
+89BF0 485B5D01 step ; CarCamera: 10 % of the way, at least 0.01
+89C30 485B5CC1 step ; CarCamera: 10 % of the way, at least 0.01
+89C88 485B5C69 step ; CarCamera: 10 % of the way, at least 0.01
+89CC0 485B5C31 step ; CarCamera: 10 % of the way, at least 0.01
+89E94 485B5A5D step ; CarCamera: 5 % of the way, at least 0.001
+8A054 485B589D before f3 = mix(f3) & f4 = part(f4) & f1 = last(f1) & f4 = part(f4) ; car: the angle it turns per picture (+29CC) goes 5 % of the way to what the wheel wants, at least 0.001: shorter pictures have smaller angles, so the least step goes by the square of the time (72 degrees a second were reached after 0.15 s at 240, not 0.5 s)
+8A9E4 485B4F0D before f1 = last(f1) & f4 = part(f4) ; car: the same angle per picture as at 8A054 in the usual case, where the share and the least step already go by time: only the square was missing
+88A08 485B6EE9 before f1 = last(f1) & f4 = part(f4) ; the same, other vehicles
+8A460 485B5491 step ; CarCamera: a share from its data ([0x88(r1)]), at least 0.001
+8A4B8 485B5439 step ; CarCamera: a share from its data ([0x88(r1)]), at least 0.001
+8A4F0 485B5401 step ; CarCamera: 0.1 % of the way, at least 0.001
+8C5A0 485B3351 step ; CarCamera: 5 % of the way, at least 0.001
+8C5CC 485B3325 step ; CarCamera: 5 % of the way, at least 0.001
+8C5F4 485B32FD step ; CarCamera: 5 % of the way, at least 0.001
+8C64C 485B32A5 step ; CarCamera: 5 % of the way, at least 0.001
+8C678 485B3279 step ; CarCamera: 5 % of the way, at least 0.001
+8C6A0 485B3251 step ; CarCamera: 5 % of the way, at least 0.001
+8C6F4 485B31FD step ; CarCamera: 5 % of the way, at least 0.001
+8C720 485B31D1 step ; CarCamera: 5 % of the way, at least 0.001
+8C748 485B31A9 step ; CarCamera: 5 % of the way, at least 0.001
+8EB48 485B0DA9 step ; CarCamera: 10 % of the way, at least 0.01
+B0170 4858F781 step ; CarCamera: 50 % of the way, at least 0.01
+B00D4 FC207890 after f1 = halfway(f1, f1) & f1 = when(r3, 7, f15, f1) ; the same mark of a leader while his meter runs: 12 pixels higher per picture, and half of the way back is 24 (not in the story, 16519D5 = 7: there it does not add up)
+C3DB4 4857BB3D step ; CarCamera: 25 % of the way, at least 0.25
+C42DC 4857B615 step ; CarCamera: 25 % of the way, at least 0.25
+C4EF0 4857AA01 step ; CarCamera: 25 % of the way, at least 0.25
+C5570 4857A381 step ; CarCamera: a share from its data ([0xa0(r31)]), at least 0.001
+C56A4 4857A24D step ; CarCamera: 1 % of the way, at least 0.01
+C5958 48579F99 step ; CarCamera: a share from its data ([0xa0(r31)]), at least 0.001
+D4D0C 4856ABE5 step ; CarTextureBlend: 25 % of the way, at least 0.01
+D4D38 4856ABB9 step ; CarTextureBlend: 25 % of the way, at least 0.01
+D4D68 4856AB89 step ; CarTextureBlend: 25 % of the way, at least 0.01
+D4F04 4856A9ED step ; CarTextureBlend: 5 % of the way, at least 0.01
+E1664 4855E28D step ; ConstraintChain: 5 % of the way, at least 0.001
+E1A38 4855DEB9 step ; ConstraintChain: 5 % of the way, at least 0.001
+E1E90 4855DA61 step ; ConstraintChain: 1 % of the way, at least 0.01
+F2BD4 4854CD1D step ; Destruct: 2 % of the way, at least 0.001
+1287BC 48517135 step ; HeliCamera: 5 % of the way, at least 0.0001
+1287F0 48517101 step ; HeliCamera: 5 % of the way, at least 0.0001
+12881C 485170D5 step ; HeliCamera: 5 % of the way, at least 0.0001
+128F14 485169DD step ; HeliCamera: 5 % of the way, at least 0.0001
+128F4C 485169A5 step ; HeliCamera: 5 % of the way, at least 0.0001
+128F7C 48516975 step ; HeliCamera: 5 % of the way, at least 0.0001
+12F064 4851088D step ; HeliCamera: 5 % of the way, at least 0.001
+12F10C 485107E5 step ; HeliCamera: 5 % of the way, at least 0.0001
+131BF8 4850DCF9 step ; HeliCamera: 5 % of the way, at least 0.0001
+131E18 4850DAD9 step ; HeliCamera: 5 % of the way, at least 0.0001
+1F8258 48447699 step ; Weap: a share from its data ([0x198(r3)]), at least 0.05
+28CB3C 483B2DB5 step ; netCodes: 15 % of the way, at least 0.01
+28CB64 483B2D8D step ; netCodes: 15 % of the way, at least 0.01
+2CC60C 483732E5 step ; LocatorCache..BulletAl: 50 % of the way, at least 0.01
+2CC670 48373281 step ; LocatorCache..BulletAl: 50 % of the way, at least 0.01
+2CCA08 48372EE9 step ; LocatorCache..BulletAl: a share from its data ([0x2c(r3)]), at least 0.01
+2D3740 4836C1B1 step ; LocatorCache..BulletAl: 1 % of the way, at least 0.01
+2D3788 4836C169 step ; LocatorCache..BulletAl: 1 % of the way, at least 0.01
+2D64B0 48369441 step ; BulletAltSpReticle: 1 % of the way, at least 0.01
+2D8C88 48366C69 step ; BulletAltSpReticle: 5 % of the way, at least 0.001
+2D9144 483667AD step ; BulletAltSpReticle: 5 % of the way, at least 0.001
+2DEAB0 48360E91 step ; BulletAltSpReticle: 30 % of the way, at least 0.01
+2DEB00 48360E41 step ; BulletAltSpReticle: 30 % of the way, at least 0.01
+2DEE58 48360AE9 step ; BulletAltSpReticle: 30 % of the way, at least 0.01
+2DEEA4 48360A9D step ; BulletAltSpReticle: 30 % of the way, at least 0.01
+2FC8C0 48343031 step ; LocatorCache: 10 % of the way, at least 0.01
+2FC928 48342FC9 step ; LocatorCache: 10 % of the way, at least 0.01
+2FCD8C 48342B65 step ; LocatorCache: 10 % of the way, at least 0.01
+3178D8 48328069 step ; SweetToothSp: 20 % of the way, at least 0.01
+317928 48328019 step ; SweetToothSp: 20 % of the way, at least 0.01
+322A10 4831CEE1 step ; SweetToothSp: a share from its data (fmuls(fsel(fsel(fsubs(c1,fmuls(..,c0.06), at least 0.0001
+322A40 4831CEB1 step ; SweetToothSp: a share from its data (fmuls(fsel(fsel(fsubs(c1,fmuls(..,c0.06), at least 0.0001
+34F98C 482EFF65 step ; SweetToothSp: 5 % of the way, at least 0.001
+34FCB8 482EFC39 step ; SweetToothSp: 5 % of the way, at least 0.001
+3505A0 482EF3A1 step ; SweetToothSp: 10 % of the way, at least 0.0001
+3505DC 482EF365 step ; SweetToothSp: 10 % of the way, at least 0.0001
+3507E8 482EF159 step ; SweetToothSp: 5 % of the way, at least 0.0001
+3508C4 482EF07D step ; SweetToothSp: 5 % of the way, at least 0.0001
+350948 482EEFF9 step ; SweetToothSp: 5 % of the way, at least 0.0001
+3509F4 482EEF4D step ; SweetToothSp: 5 % of the way, at least 0.0001
+350A4C 482EEEF5 step ; SweetToothSp: 5 % of the way, at least 0.0001
+3521C4 482ED77D step ; SweetToothSp: 5 % of the way, at least 0.0001
+37EC0C 482C0CE5 step ; AiCharBrain: a share from its data ([0x2d0(r31)]), at least 0
+37EEFC 482C09F5 step ; AiCharBrain: a share from its data ([0x2d0(r31)]), at least 0
+37FA14 482BFEDD step ; AiCharBrain: 40 % of the way, at least 0.01
+3833BC 482BC535 step ; AiCharBrainState.: 7.5 % of the way, at least 0.005
+389C70 482B5C81 step ; AiCharBrainState...AiC: 10 % of the way, at least 0.001
+3A55C4 4829A37D step ; AiCharScriptFuncs..AiC: 10 % of the way, at least 0
+4F67A4 4814914D step ; TaskManager: 7 % of the way, at least 0.01
+4F6CF4 48148BFD step ; TaskManager: 7 % of the way, at least 0.01
+4F8188 48147769 step ; TaskManager: 7 % of the way, at least 0.001
+4F9578 48146379 step ; TaskManager: 100 % of the way, at least 0.05
+548EC4 480F6A2D step ; TaskManager: 7 % of the way, at least 0.001
+31E768 C0830024 *f4 ; least step of an angle, its share goes by time
+31E7B0 C0830024 *f4 ; the same
+2034C C0E300C0 ~f7 ; boss 2: half of the way per picture, written out
+20170 ECA50072 *f5 ;    and its largest step
+549114 C0240034 ^f1 ; computer drivers: what is remembered of being stuck fades by 5 % per picture
+37ECF0 987F02BE tick ; AI: a wish grows over a number of pictures
+
+; ---- values that go a share of their way to a target, or a fixed step, per picture, written out in place
+D54E0 ED230272 *f9 ; a camera of the script gets faster by a twentieth of its limit per picture
+D5594 EC421828 before f3 = part(f3) ; and turns by its speed, an angle per picture
+D55A4 EC42182A before f3 = part(f3) ; the same, the other way
+2D921C C0FE005C ~f7 ; special bullet: its three angles go a tenth of the way per picture
+350CEC C065DABC *f3 ; aiming with the stick: angle per picture
+350D20 C024DAB8 *f1 ; the same, second angle
+350D50 C024DAC0 *f1 ; the same, third angle
+11C224 C044EEBC *f2 ; the player's helicopter: rotor angle per picture
+11C2F8 C023EEBC *f1 ; and its second rotor
+5692E0 ED1C0132 after f4 = keep(f4) ; blowing trash: what is left of the turning about two axes, per picture
+569300 C1030010 ^f8 ; the same about the third axis
+5692F8 C0E30018 *f7 ; the same: what the wind adds
+
+; ---- blends that give their result through a pointer (9A0E40)
+1BD134 C09F5050 ~f4 ; vehicle: the direction at +5040 goes 15 % (+5050) of its way per picture
+2F12C8 FC20F090 ~f1 ; 2F0F38: a direction goes a fifth of its way per picture
+
+; ---- counted pictures, continued
+5C192C 8084FE60 #r4 ; controller: when it was seen last, a moment; the program waits 5 pictures before it says that it is gone
+5C1B68 8084FE60 #r4 ; the same
+5C1A9C 8063FE60 #r3 ; the same, compared
+5C1D24 80A5FE60 #r5 ; the same, compared
+
+; ---- the billboard, the free camera, sound
+51FD8 C0240004 *f1 ; bowling billboard: its text grows by 4 per picture up to 80
+52010 C064000C *f3 ; the same, by 2
+5202C 3063FFFE tick ; its opacity falls by 2 of 255 per picture
+144EE8 C024F82C *f1 ; zoom of the free camera: 0.75 per picture
+145018 C026F82C *f1 ; the same, back
+6171EC 2C030000 before r3 = tick_r(r3, 1) ; sound of a car: means over the last 10 pictures of its movement; the whole update runs once per 1/30 s
+617630 FC63202A before f4 = since(f4) ; and takes the time since its last run
+617688 FC21182A before f3 = since(f3) ; the same
+617D8C FFA308BA before f3 = since(f3) ; the same
+622194 EC210172 before f1 = halfway(f1, f31) ; low pass over all sound goes half of its way per picture
+
+; ---- tasks that run after a number of pictures
+4EEB1C 7CC93014 after r6 = later(r6, r9) ; tasks that wait for a number of pictures (ActionDispatch 10564, Destructible wait task F189C): the number they wait for becomes one of 1/30 s, right also when the rate changes meanwhile
+4EEBB0 7CEA3814 after r7 = later(r7, r10) ; the same
+4EEE1C 7C63E814 after r3 = later(r3, r29) ; the same: a task that has run says after how many it wants to run again
+4EED84 7C05E840 before r5 = due(r5) ; the same, compared
+
+; ---- the store of near textures (3CB698), an answer to wait for
+3CB81C 7CC54010 before r8 = undo(r8, -16) ; textures loaded near by fade in: 256 falls by 16 per picture
+3CB858 7D054010 before r8 = undo(r8, -16) ; the same
+3CAF7C 3CA00040 after r5 = room(r5) ; to make room it moves textures until it has moved 4 MB in a picture: 4 MB in 1/30 s (at least one a picture, as before)
+3CB150 907F6A58 before files() ; the store of textures: files are read into memory that copies of the picture before made free, so the chip must have passed that picture
+3CB1E0 90836A58 before files() ; the same
+3CB98C 2C070005 before r7 = files_wait(r7) ; the same: waits here
+3CB2E4 7F5A4010 after r26 = least(r26, 1) ; how long ago a texture was drawn, in whole ticks of 1/60 s, when one has to go for others: at least 2 on the console. One with 0 is counted and not put down: a pointer of an earlier round is taken away in its place, textures lose their room while they are drawn (wrong pictures on roads and signs)
+3CB164 B07F6A66 before r3 = listed(r3, m16(r31+0x6A6E)) ; the store's number of textures is the length of its list, whatever was taken away: below 0 a loop (3CB81C) changes words all over the memory, without end (sound gone, the game stands still)
+48AAA0 3063FFE2 tick ; waiting for the answer to a ping: 500 falls by 30 per picture
+
+; ---- whole numbers that go by a constant per picture
+3594D8 30A50008 tick ; a text of the start fades in by 8 of 255 per picture
+498098 30630008 tick ; menu: opacity by 8 up to 55
+17FE58 30840004 tick ; mirror: opacity by 4, around
+46AB64 54C7063E before r6 = tick_r(r6, m8(r31+0x21C)) ; menu in the match: opacity by 16 up or down
+13ADA8 EC41102A before f2 = tick_f(f2, 0.0) ; messages in the match: speed grows and place moves per picture
+13ADB8 FC20081E before f1 = tick_f(f1, f3) ; the same, the place
+13AE14 907D0018 before r3 = undo(r3, -4) ; the same, 4 up per picture
+
+; ---- a fall without the time
+F461C C03D0024 *f1 ; a destroyed thing falls: its speed grows by 0.035 per picture (10E132C)
+F462C EC43082A after f2 = rest(f2, f1) ; and its height (10E1328) goes by the speed per picture
+
+; ---- the step of the physics (115A98)
+115C28 C05F0050 after f2 = run(f2, f1) ; Havok gets the time of this picture, not one that follows it by a tenth per 1/60 s: after a long picture the world got up to a second too much. (4EF12C without this one: the physics blew up in long sessions)
+
+; ---- the car near the ground, grip, bikes, helicopter: shares of the speed and pushes per picture
+8CC08 D0210070 before f1 = ground(f1, r31, f2, v3) ; a car with wheels on or near the ground loses a tenth of its speed along the ground's normal per picture (0.9 of the speed and 0.1 of the speed without that part): a jump reached 6 instead of 15 at 120
+8CC28 1043112E before v4 = lost(f1) ; the other half of the same
+8ACE4 C3C5ADD0 ~f30 ; grip: 4 % of the speed turns to where the car points, per picture: tighter turns above 30
+8AF44 1080228C ~v4 ; the same for vehicle 39A behind another one, share from its data
+907F0 C0250030 ^f1 ; vehicle in state 2 with its timer over keeps three quarters of its speed (x, y) per picture
+8BA3C 10601A8C ^v3 ; car in the air without a wish to turn keeps 0.8 of its spin per picture
+D021C 7C4418CE *v2 ; bike: a fixed bit more spin per picture until it turns the other way
+D0774 7C4418CE *v2 ; the same, the other way
+D0614 EC3E0072 *f1 ; bike: spin by lean, per picture
+12F3B0 C024EEE8 ~f1 ; helicopter: 15 % of the speed turns to its nose per picture
+12FE04 C083EEE0 *f4 ; helicopter: push of 2.5 * stick per picture (first way of flying)
+1306A4 C0A3EEE0 *f5 ; the same (second)
+13108C C083EEE0 *f4 ; the same (third)
+132278 C063EF08 *f3 ; helicopter: the push of 135 miles an hour while its timer runs, per picture
+34768 1040128C ~v2 ; Boss 3: direction follows by a tenth per picture
+77BFC 1040128C ~v2 ; camera: distance follows by 5 % or 80 % per picture
+799B0 10601A8C ~v3 ; the same
+7B374 1040128C ~v2 ; the same
+1276D8 1040128C ~v2 ; the same, helicopter
+79220 1080228C ~v4 ; camera: follows by a tenth per picture
+7AB94 1080228C ~v4 ; the same
+
+; ---- short times that repeat (fire rates): at 30 pictures they last whole pictures, 0.05 s are 2
+2EF998 D3DF0268 again ; machine gun, 7.5 a second (4 pictures at 30): the time is made whole pictures of 30 and what the last one was too long is taken off the next one
+2EFAA8 D03F0264 again ; machine gun, 20 a second written, 15 a second at 30 (2 pictures)
+2F3E38 D03E015C again ; four shots one after the other, 0.15 s = 5 pictures at 30
+2F6868 D03F015C again ; the same
+2F68E0 D03F015C again ; the same
+2F6F20 D03F015C again ; the same
+300830 D03F056C again ; shots 1/6 s after each other = 5 pictures
+315A5C D0260270 again ; four shots, 0.1 s = 3 pictures
+317B60 D03E0270 again ; the same
+317BA0 D03E0270 again ; the same
+322400 D03F0AD8 again ; 0.35 s = 11 pictures
+323638 D03F0B04 again ; 0.15 s = 5 pictures
+34CA30 D03F0174 again ; 0.25 s = 8 pictures
+352700 D03F0B04 again ; 0.2 s = 6 pictures
+354164 D03E0B04 again ; the same
+1CF828 D3FF4D64 again ; 1/6 s = 5 pictures
+
+; ---- moments in the future (now + a time): at 30 pictures they come at the end of a whole picture (Axel's gun: every 0.200 s at 30, 0.186 s at 120)
+18F8C D0253BC4 moment ; a weapon may shoot again
+19CA4 D03F029C moment ; a weapon may shoot again
+193F44 D0263BC4 moment ; a weapon may shoot again
+193FCC D0263BC4 moment ; a weapon may shoot again
+2CF3B8 D0243BC4 moment ; a weapon may shoot again
+2CFEA0 D0233BC4 moment ; a weapon may shoot again
+2CFFC8 D0253BC4 moment ; a weapon may shoot again
+2D0004 D0253BC4 moment ; a weapon may shoot again
+2D0470 D0233BC4 moment ; a weapon may shoot again
+2D0898 D0253BC4 moment ; a weapon may shoot again
+2D0C98 D0243BC4 moment ; a weapon may shoot again
+2D4074 D0253BC4 moment ; a weapon may shoot again
+2D5C10 D0233BC4 moment ; a weapon may shoot again
+2D67A4 D0253BC4 moment ; a weapon may shoot again
+2D6904 D0233BC4 moment ; a weapon may shoot again
+2D7608 D0253BC4 moment ; a weapon may shoot again
+2D7748 D0233BC4 moment ; a weapon may shoot again
+2D7A6C D0233BC4 moment ; a weapon may shoot again
+2DA288 D0233BC4 moment ; a weapon may shoot again
+2DDA78 D0243BC4 moment ; a weapon may shoot again
+2E019C D0243BC4 moment ; a weapon may shoot again
+2E39CC D0233BC4 moment ; a weapon may shoot again
+2E44BC D0253BC4 moment ; a weapon may shoot again
+2E45AC D0263BC4 moment ; a weapon may shoot again
+2E46E4 D0253BC4 moment ; a weapon may shoot again
+2E81D8 D0233BC4 moment ; a weapon may shoot again
+2EB9A4 D03F0330 moment ; a weapon may shoot again
+2EE1C8 D0253BC4 moment ; a weapon may shoot again
+2EF8B0 D0233BC4 moment ; a weapon may shoot again
+2F3F98 D0243BC4 moment ; a weapon may shoot again
+2F4014 D0243BC4 moment ; a weapon may shoot again
+2F7BA0 D03F0284 moment ; a weapon may shoot again
+2FD734 D0263BC4 moment ; a weapon may shoot again
+2FF3F8 D0243BC4 moment ; a weapon may shoot again
+3006E8 D0233BC4 moment ; a weapon may shoot again
+300A34 D0233BC4 moment ; a weapon may shoot again
+300B00 D0233BC4 moment ; a weapon may shoot again
+305724 D0233BC4 moment ; a weapon may shoot again
+305778 D0233BC4 moment ; a weapon may shoot again
+3057C0 D0233BC4 moment ; a weapon may shoot again
+3095E0 D0243BC4 moment ; a weapon may shoot again
+30D0E0 D0253BC4 moment ; a weapon may shoot again
+30D638 D0253BC4 moment ; a weapon may shoot again
+30DEB8 D0243BC4 moment ; a weapon may shoot again
+30E284 D0243BC4 moment ; a weapon may shoot again
+30E978 D0263BC4 moment ; a weapon may shoot again
+30EF70 D0253BC4 moment ; a weapon may shoot again
+310048 D0253BC4 moment ; a weapon may shoot again
+310DB8 D0233BC4 moment ; a weapon may shoot again
+318400 D0233BC4 moment ; a weapon may shoot again
+318458 D0253BC4 moment ; a weapon may shoot again
+31E188 D0243BC4 moment ; a weapon may shoot again
+328AE4 D0253BC4 moment ; a weapon may shoot again
+328B1C D0253BC4 moment ; a weapon may shoot again
+328E60 D0253BC4 moment ; a weapon may shoot again
+3370D8 D0370170 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+337110 D0370170 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+3379D4 D0370170 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+3379FC D0370170 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+337A24 D0370170 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+337A60 D0370170 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+337A88 D0370170 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+337ACC D0370170 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+337BA4 D0370170 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+337EA4 D0370170 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+33A19C D03D013C moment ; a weapon may shoot again
+33A7FC D0233BC4 moment ; a weapon may shoot again
+33BDC4 D03F015C moment ; a weapon may shoot again
+33C3D8 D0233BC4 moment ; a weapon may shoot again
+33C910 D03F0158 moment ; a weapon may shoot again
+33D644 D0253BC4 moment ; the ordinary guns: the next shot (0.18 s are 6 pictures at 30, 0.2 s)
+33EE38 D03F0218 moment ; a weapon may shoot again
+340C0C D0253BC4 moment ; a weapon may shoot again
+340E50 D0253BC4 moment ; a weapon may shoot again
+343790 D0263BC4 moment ; a weapon may shoot again
+343FA8 D0233BC4 moment ; a weapon may shoot again
+345354 D0233BC4 moment ; a weapon may shoot again
+345FC0 D0253BC4 moment ; a weapon may shoot again
+346CB8 D0263BC4 moment ; a weapon may shoot again
+3478D0 D0233BC4 moment ; a weapon may shoot again
+347B4C D0233BC4 moment ; a weapon may shoot again
+34C76C D0233BC4 moment ; a weapon may shoot again
+34C7CC D0263BC4 moment ; a weapon may shoot again
+34D1E4 D0233BC4 moment ; a weapon may shoot again
+34D4FC D0253BC4 moment ; a weapon may shoot again
+34ECCC D0253BC4 moment ; a weapon may shoot again
+
+; ---- forces with a time limit of their own that a fast picture falls under
+CD044 EFFC0824 *f31 ; wheels of the bikes: springs and the extra gravity act for 1/60 s of each picture, half of the time at 30 and all of it from 60 on
+9DE0C EFE1F824 *f31 ; the same in the cars' wheels (4/60 s for most cars, which changes nothing; 1/60 s for one kind)
+8A104 EC5F00B2 /f2 ; a car on its side: its spin is set to the angle it turned in this picture, times 500
+
+; ---- cameras, all shares and steps per picture
+76C2C 10E03A8C ~v7 ; behind the car: its place, 32 % of the way (one part of the axes)
+76C64 10E03A8C ~v7 ; its place, 20 % and more (the other part)
+76AF4 10601A8C ~v3 ; its tilt, 5 %
+7739C C03F00C8 after f29 = part(f29) ; looking up and down with the stick while the car stands
+75A28 10A02A8C ~v5 ; the second one behind the car, as 76C2C
+75A70 10E03A8C ~v7 ; as 76C64
+75D88 10601A8C ~v3 ; as 76AF4
+125C84 1040128C ~v2 ; of a dead player watching others: where it looks, 5 %
+125D84 1040128C ~v2 ; its place, 25 %
+79258 1080228C ~v4 ; height, up to 25 % in the first second (with 79220)
+7ABCC 1080228C ~v4 ; the same (with 7AB94)
+7BEB4 C3050008 ~f24 ; on a moving point: place and where it looks, 35 %
+7C450 C124000C ~f9 ; the same
+128B38 10601A8C ~v3 ; the helicopter's: its place
+128C04 1040128C ~v2 ; where it looks
+7A124 7C64F8CE *v3 ; a car fell out of the world: the camera moves on by its speed
+126CAC 7C65F8CE *v3 ; the same, helicopter
+79F40 1062184A /v3 ; that speed is taken as the way between two pictures
+126ACC 1062184A /v3 ; the same, helicopter
+
+; ---- damage dealt once per picture, always the same portion: at 165 pictures 5.5 times what it was. The calls of the damage (their result is not read)
+2DE610 4E9E0421 tick ; flame thrower of Crimson Fury, Kamikaze and the Limo: the car that its ray hits, 14 health a second at 30
+2DE334 4E9E0421 tick ; the same: every other car round the point it hits
+2DE8BC 4BF0EF6D tick ; the same: mines and shots
+62F8C 48157E4D tick ; electric floor and lava, wheels: 11 a second at 30
+914A0 48129939 tick ; the same, the car's body
+CDE30 480ECFA9 tick ; the same, bikes
+12E778 4808C661 tick ; the same, helicopter
+18C720 4802E6B9 tick ; the same, the other vehicles
+9CA40 4811E399 tick ; wheels of the Juggernaut on another car, 15 a second and wheel at 30
+181114 48039CC5 tick ; outside of the ground after the count-down, 5.6 a second at 30
+10ACF0 480C14B9 tick ; beams of a boss fight: 2.5 of health and a push of 15 feet a second, together, per picture that a car is in one
+41838 481795A1 tick ; the thing 53D of a boss fight, in the times of its clip
+4308C 48177D4D tick ; ring of a boss fight: outside of it
+12E97C 4808C45D tick ; helicopter where nobody survives
+12E9B4 4808C425 tick ; the same
+
+; ---- specials and shots
+1F687C C0230154 *f1 ; the most a homing shot turns in a picture, near its target (gurney, swarmers, fireballs): at 165 it hardly ever held
+1F6990 C0230150 *f1 ; the same, far from it
+1F5F00 30A50001 tick ; missiles that weave (Sweet Tooth's, swarm sidearm, Spectre, sedan): a new side angle after 4 to 10 pictures. Without this they fly almost straight
+1F3E2C EC2117FA *f1 ; the same close to the ground: nose up by 3 to 10 degrees per picture
+1F412C EC2117FA *f1 ; the same
+1F45E4 C1440174 *f10 ; the circle that swarmers fly round their path grows
+E1450 C0430010 *f2 ; steered missile near the end of its range: its nose goes down
+2FD308 41810104 wait ; turret of the SUV: a burst of 150 pictures, a shot every 3, with the second gun every 10. Between two 1/30 s nothing is shot
+2FD40C 3084FFFF tick ; and nothing counted: until the first gun's next shot
+2FD384 41860008 tick ; the second gun's shot
+2FD418 3063FFFF tick ; until its next one
+2FD400 3063FFFF tick ; the rest of the burst
+2FD508 40810068 wait ; the same burst of another player's car, which every PC shoots itself
+30AB7C 4BFFDCED before r3 = tick_r(r3, 0) & tick ; Road Boat's magnets pull: a push per picture (0: it did not)
+30A754 4BFFE115 tick ; its throw: five pictures with a push each
+30A760 907E01B0 tick ; and their number
+2E103C 4E9E0421 tick ; the hearse's coffin slides: a push that turns it
+2DC650 90BF0280 tick ; the crusher holds a car for 25 pictures
+2E3EA4 C0643BF8 *f3 ; the hearse's special: the stick steers what was thrown, 0.03 of it per picture
+2E42B0 C0643BF8 *f3 ; the same
+2DEC7C 30630001 tick ; flame thrower: where it burns goes to the others every fourth picture
+2F76B0 EC4100B2 after f1 = part(f1) ; Dark Side's gun: the pause between two shots grows back while it does not fire
+33F224 D03F0218 moment ; swarmers: pause between two missiles of the volley, four pictures
+33F320 D03F0218 moment ; the same: 0.2 s behind a volley
+33F32C D03F0220 moment ; the same
+33F384 D03F0220 moment ; the same
+189820 90C70000 tick ; semis with a trailer on their side: "has not moved" looks back over 60 places, one per picture
+1899DC 30C60001 tick ; the same: more than five pictures of a touch
+299B0 C1A50058 ~f13 ; beam of a boss fight: its aim
+2A09C D03F01F0 again ; a volley of the same, one shot per picture
+41D20 D03F7DF8 moment ; gun of the thing 53D
+323EE8 4BED5ABD tick ; boss fight: five pictures with a push each
+323EF4 30630001 tick ; and their number
+325544 D09F0B3C again ; boss fight: the lightning gets a new form every second picture
+
+; ---- lights of shots and specials, marks
+346E68 C0630044 *f3 ; light at the muzzle, 0.4 less per picture
+34B110 C063001C *f3 ; the same, another weapon
+347CB0 C0240004 *f1 ; the same
+313D34 C0240004 *f1 ; the same
+31276C C0450008 *f2 ; the same
+2D5FF0 C0450080 *f2 ; light of Reaper's special goes out (2D5E28: comes)
+30A148 41860008 tick ; Road Boat's mark blinks every 10 pictures when its time is nearly over
+30A26C 41860008 tick ; the same
+30ADC4 41860008 tick ; the same
+
+; ---- start of a match, display, people, menus
+10B310 30630001 tick ; the first 30 pictures: black, loading picture, camera
+1373A4 30A50004 tick ; parts of the display fade in after them
+137418 7CC63814 tick ; and pulse
+59C24 3063FFEC tick ; flash over the whole picture
+45B6F4 C0A40000 *f5 ; waving line of the display calms down
+45B858 C0230000 *f1 ; the same
+37FB10 C02319A4 *f1 ; people turn head and arms (the way back: 37FA14)
+178A10 C0430018 *f2 ; race
+178F54 C0430010 *f2 ; the same
+4B12AC C05F0A10 *f2 ; page LEVEL UP: the bar
+3D0A1C 30840001 tick ; the menu's view of the car: its camera changes after 100, 200 and 100 pictures
+458BC8 30630020 tick ; game room: blinks by 32 of 255 per picture
+458BD8 3063FFE0 tick ; the same
+458EE8 30630020 tick ; the same
+458EF8 3063FFE0 tick ; the same
+46AEE4 30830001 after r4 = tick_r(r4, r3) ; two teams' numbers count up, one every 11 pictures
+48ADA4 30A50001 tick ; list of games: dots behind the text
+4E8DC4 3063000C tick ; background of a page in the match gets dark
+4EBA78 3084000C tick ; the same, another page
+
+; ---- waits for the host, online: 90 pictures for the answer to "change vehicle" or "change team", then it is refused (at 240: 0.38 s)
+45A5DC 30A50001 tick ; page of the vehicles
+46EF7C 30A50001 tick ; second page
+4C0944 30A50001 tick ; third page
+
+; ---- sounds
+628CD8 3084FFFF tick ; a sound that is asked for again and again (110 callers) lives on for N pictures, mostly 3: without this the car's (6171EC, asked for once in 1/30 s) would break off between two askings, and single ones too early
+6157D4 C097004C ~f4 ; engine: its revs fall half of the way per picture (they rise by time)
+6130CC 909F0060 tick ; scraping: mean of the last ten pictures, the place in the ring
+6131C4 907F0060 tick ; the same
+6135E8 90BF005C tick ; how many of the ten are there
+6135F4 90BF005C tick ; the same
+613470 FC2111EE /f1 ; scraping: how far the place of a contact moved since the last picture, times its force: the volume
+6124C0 D07806B4 tick ; landing: how far a spring goes in within 1/30 s, 0.15 of its way at least, is heard, and how loud: what is kept of the last picture
+6124C4 FC011000 before f1 = tick_f(f1, 0.0) ; the same: nothing between two times 1/30 s
+6042CC 41820164 tick ; arena (Black Rock): the long electric fields crackle by chance, 1 in 6 per picture
+6042F8 418200BC tick ; the same, the short ones: 1 in 5
+603650 40820014 wait ; the same map: a field between two posts crackles by chance, 1 in 11 per picture
+60497C 4082FF18 wait ; the same map, pressure plate: one of five crackles is tried per picture while it charges
+604910 4082FF90 wait ; the same, while it goes out
+107D78 FC011000 before f1 = blow(f1, f2, r31) ; the special weapon of the taxi: the car it has thrown hits things. The physics tells of it in each of its steps, and each time a slam starts (v_impact_taxi_post_launch_slam): at 165 pictures 209 in two seconds, and no place left for the explosions, which share the ring of sounds with it
+60D3D4 C0410080 /f2 ; hum of the healing orb (health_orb): how fast the orb moves is how far since the last picture
+631C2C C0430000 *f2 ; flame thrower: the line that the sound comes from grows
+634434 C0430000 *f2 ; the same, another one
+634610 C0430000 *f2 ; the same
+
+; ---- the story, things that lie about
+529900 30830001 after r4 = tick_r(r4, r3) ; a driver of the story waits 30 pictures near the player
+5299FC 30830001 after r4 = tick_r(r4, r3) ; the same
+1124D4 408200E4 wait ; a thing on the ground looks whether the ground is still there, a chance of 1 in 16 per picture
+A8DB8 C0430024 *f2 ; noise of a picture drawn for a special
+
+; ---- turning, found by measuring (our notes): at 165 every car turned 5 to 7 % harder, and to the left later
+B99F94 EDAB0372 after f13 = over(f13) & f13 = mix(f13) ; physics, every body: what damping takes of its speed, c * the picture's time
+B9A02C ED6B0032 after f11 = over(f11) & f11 = mix(f11) ; the same of its spin (cars: c = 7.5, a quarter in 1/30 s)
+89D88 30BE01B0 before f30 = turn(f30, f31, r31) ; steering of a car: the fast share of the way, one picture to the left from straight ahead, lasts 1/30 s
+
+; ---- what was still left, found by going once through every function of the program (2026-12-23, notes: our notes section 9)
+2D4594 EFDF07B2 *f30 ; Talon's second weapon, the gunner's view: how far it turns to the side per picture (2 to 0.4 degrees at full stick, with the zoom)
+2D4624 EFFF00B2 *f31 ; the same up and down
+2D46CC EC3FE828 *f1 ; the same: zoom per picture (10 to 45 degrees of view)
+2D4718 EC21F028 /f1 ; the same: how loud the zoom sounds is how far it went since the last picture
+212CC C084D1B4 *f4 ; a boss's sphere grows by 10 per picture, less the bigger it is
+1040C8 EC3D0072 *f1 ; big four wheeled vehicle of the story: what steering adds to its spin per picture
+104198 C0439360 ~f2 ; the same without steering: 0.4 of its spin is lost per picture
+2D8F64 EC22082A before f1 = tick_f(f1, 0.0) ; ridden rat rocket: up and down it wobbles by chance, 0.01 per picture (its lean, 2D8FB8, is a new number per picture and adds nothing up)
+2D9274 EC22082A before f1 = tick_f(f1, 0.0) ; the same, the other way of steering it
+2D92C8 EC22082A before f1 = tick_f(f1, 0.0) ; and its lean there, of which nine tenths stay per picture
+12FAFC C0230010 ^f1 ; helicopter: its sway halves per picture
+69DA10 C023162C ^f1 ; effects that die away: 2^(-1/15) of their strength is kept per picture
+5AB758 C02377AC ^f1 ; glare of the sun behind something: 0.8 of it is kept per picture
+5ABA30 C0630004 after f3 = tick_f(f3, 0.0) ; the same, coming out: (it + 1) * 1.7 per picture
+5ABA34 C2C477B0 after f22 = tick_f(f22, 1.0) ; the same
+6643A8 EC240072 after f1 = tick_f(f1, 0.0) ; light of a fire on a map: gets brighter or darker by chance per picture
+1A6BA8 C0430008 after f2 = tick_f(f2, 0.0) ; a map's wheel with five places: while a car is near it jumps by 0.318 of a turn per picture
+171A98 EC21D82A after f1 = rest(f1, f27) ; race: a text in the match grows by 1.5 per picture
+1ABA94 EC21F82A after f1 = rest(f1, f31) ; training: its first page stands 120 pictures
+1AC498 EC21102A after f1 = rest(f1, f2) ; training: its last page stands 240 pictures
+; 1AC3C0 is NOT a clock: it takes one PERFORMANCE of the lesson away. With "tick" only 30 in fps of them counted (12-23)
+1AC6E4 C0430070 *f2 ; training: the last page moves by 0.012 per picture
+1AC6F4 C023005C *f1 ; training: and goes out by 0.12 per picture
+1AA7AC 30E7FFFF tick ; training: a button counts as pressed for 5 pictures
+1AAC74 314AFFFF tick ; the same for 5 to 30 pictures
+492B28 C0840010 *f4 ; credits roll by 2 per picture
+600124 C05D0024 *f2 ; menu: a value goes to its place by a step per picture
+600138 C03D0024 *f1 ; the same, down

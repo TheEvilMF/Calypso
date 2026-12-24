@@ -1,0 +1,7 @@
+/* the page CREDITS (credits.js) */
+.credits { position: absolute; left: 52px; top: 162px; width: 990px; }
+.credits .row { cursor: default; } .credits .row:not(.head) { height: 46px; }
+.credits.more .row:not(.head) { height: 37px; line-height: 1; } .credits .row[hidden] { display: none; }
+.credits .row .l { flex: 0 0 430px; color: #fff; } .credits .row small { font-size: 16px; font-weight: 400; color: var(--muted); margin-left: 8px; }
+.credits .by { flex: 1; font-size: 18px; color: var(--row); } .credits .li { font-size: 18px; font-weight: 700; }
+#s-credits .pic { aspect-ratio: 596 / 380; background: url(img/calypso_hero.png) center 22% / 108% no-repeat; }

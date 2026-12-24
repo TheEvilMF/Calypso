@@ -1,0 +1,314 @@
+{
+ "comment": "Where each SPU program sits in the decrypted 1.06 program (input/EBOOT.ELF): file offset, size, SHA-1. image = an SPU ELF embedded in the EBOOT; job / pm = a raw SPURS job-queue program / the audio mixer policy module.",
+ "programs": [
+  {
+   "name": "spu_0000_at_00D39400",
+   "kind": "image",
+   "offset": 13963520,
+   "size": 39892,
+   "sha1": "6df45f62dee25ebdb11f436a0b1b3807a776c1ea"
+  },
+  {
+   "name": "spu_0001_at_00D53C00",
+   "kind": "image",
+   "offset": 14072064,
+   "size": 36564,
+   "sha1": "a3b3f6d870ed737f0b7cb0930211e4c369301047"
+  },
+  {
+   "name": "spu_0002_at_00D5CB00",
+   "kind": "image",
+   "offset": 14108672,
+   "size": 154584,
+   "sha1": "7d707eef6dedc31ba81081ef11814b4f2802eb9b"
+  },
+  {
+   "name": "spu_0003_at_00D82700",
+   "kind": "image",
+   "offset": 14263296,
+   "size": 164132,
+   "sha1": "c5a6a085a444b94f1cd2f1832d825be620bddac5"
+  },
+  {
+   "name": "spu_0004_at_00DAA880",
+   "kind": "image",
+   "offset": 14427520,
+   "size": 127600,
+   "sha1": "ba0ac066cd165a9488c41bff3166a874ad2d298f"
+  },
+  {
+   "name": "spu_0005_at_00DC9B00",
+   "kind": "image",
+   "offset": 14555136,
+   "size": 167736,
+   "sha1": "e0ddfc783b49ecbd1f441bfe97d4d073dac2d92c"
+  },
+  {
+   "name": "spu_0006_at_00E48E80",
+   "kind": "image",
+   "offset": 15076224,
+   "size": 85128,
+   "sha1": "f0af27af61202354c2ea1c79f793a8001a3cdcd8"
+  },
+  {
+   "name": "spu_0007_at_00E5DB80",
+   "kind": "image",
+   "offset": 15161472,
+   "size": 137592,
+   "sha1": "38948741b458aa7d77f120fce2fa8f39a3ebcd4e"
+  },
+  {
+   "name": "spu_0008_at_00E7F500",
+   "kind": "image",
+   "offset": 15299072,
+   "size": 120168,
+   "sha1": "bb191f8b83cd6c07d213608b9ee750f399c9412d"
+  },
+  {
+   "name": "spu_0009_at_00E9CA80",
+   "kind": "image",
+   "offset": 15419264,
+   "size": 108128,
+   "sha1": "54e3f8c52b8ef8561721deb30486c0b8ecb5dfb1"
+  },
+  {
+   "name": "spu_0010_at_00EB7100",
+   "kind": "image",
+   "offset": 15527424,
+   "size": 29744,
+   "sha1": "339568667fb64023cb698480940b8fb5f753d2c2"
+  },
+  {
+   "name": "job_0C7C7294454D5F48",
+   "kind": "job",
+   "offset": 14957184,
+   "size": 6928,
+   "sha1": "4452c0e832ef022063655077e7ac0a150ca4b437",
+   "dump": "spujob_0C7C7294454D5F48_6928.bin"
+  },
+  {
+   "name": "job_187D530AA16992E0",
+   "kind": "job",
+   "offset": 14817920,
+   "size": 18832,
+   "sha1": "a6d35ec19690c069364d1cae6c496aba1a85aa4b",
+   "dump": "spujob_187D530AA16992E0_18832.bin"
+  },
+  {
+   "name": "job_29F5F1C692D71C34",
+   "kind": "job",
+   "offset": 14722944,
+   "size": 13456,
+   "sha1": "b98ff09714d4e7e6b54db689bd9dbf73cb869c2c",
+   "dump": "spujob_29F5F1C692D71C34_13456.bin"
+  },
+  {
+   "name": "job_2FB208EBA32116F3",
+   "kind": "job",
+   "offset": 15050368,
+   "size": 13488,
+   "sha1": "797e7fa68fe8e417fc79a0f7b262076e040f00ae",
+   "dump": "spujob_2FB208EBA32116F3_13488.bin"
+  },
+  {
+   "name": "job_348E399E68B8FB27",
+   "kind": "job",
+   "offset": 14917248,
+   "size": 10768,
+   "sha1": "d358fa8393dde65c9444ed6b03b30b9180471f05",
+   "dump": "spujob_348E399E68B8FB27_10768.bin"
+  },
+  {
+   "name": "job_3641D05246E29D20",
+   "kind": "job",
+   "offset": 14744448,
+   "size": 8080,
+   "sha1": "fafae8d2acba5f25ee75c2837eba786583998b18",
+   "dump": "spujob_3641D05246E29D20_8080.bin"
+  },
+  {
+   "name": "job_36DBDE8DC251D8C4",
+   "kind": "job",
+   "offset": 14003456,
+   "size": 68560,
+   "sha1": "5a922749553e567df7bc1c053f79aa7fed9310f8",
+   "dump": "spujob_36DBDE8DC251D8C4_68560.bin"
+  },
+  {
+   "name": "job_390BC09A105EF0D8",
+   "kind": "job",
+   "offset": 14805760,
+   "size": 12048,
+   "sha1": "b6af02b42085d456eff9566a6041ab3b2916ba18",
+   "dump": "spujob_390BC09A105EF0D8_12048.bin"
+  },
+  {
+   "name": "job_4D8CB70AB606514E",
+   "kind": "job",
+   "offset": 14928128,
+   "size": 28944,
+   "sha1": "52037968fb17dfb93f1291278f2b3a37d0c6b5db",
+   "dump": "spujob_4D8CB70AB606514E_28944.bin"
+  },
+  {
+   "name": "job_4E201B37AA699C4E",
+   "kind": "job",
+   "offset": 15064064,
+   "size": 12048,
+   "sha1": "63dede308d66a31cb21bc42e4f0d7b1f2841f0c8",
+   "dump": "spujob_4E201B37AA699C4E_12048.bin"
+  },
+  {
+   "name": "job_56170BA0CB0F6E31",
+   "kind": "job",
+   "offset": 14988672,
+   "size": 13728,
+   "sha1": "7898b204c26618334cba2dfed50a537aae5981c3",
+   "dump": "spujob_56170BA0CB0F6E31_13728.bin"
+  },
+  {
+   "name": "job_6BA1F6CD43D6005F",
+   "kind": "job",
+   "offset": 14964224,
+   "size": 12448,
+   "sha1": "7f0bfdd1b05f4dc8a96ac96e1b571d3e6b369034",
+   "dump": "spujob_6BA1F6CD43D6005F_12448.bin"
+  },
+  {
+   "name": "job_6D7C301B7D126EB9",
+   "kind": "job",
+   "offset": 15002496,
+   "size": 10496,
+   "sha1": "73a37d06a1ae45dadad98d329098685652bd16f1",
+   "dump": "spujob_6D7C301B7D126EB9_10496.bin"
+  },
+  {
+   "name": "job_80DD1F2B53F5F4B4",
+   "kind": "job",
+   "offset": 14858240,
+   "size": 11664,
+   "sha1": "ce0ac17929b9bcf441e196e7ed464a1aaa3d2a28",
+   "dump": "spujob_80DD1F2B53F5F4B4_11664.bin"
+  },
+  {
+   "name": "job_8AB0BC8AA6D7FFED",
+   "kind": "job",
+   "offset": 14836864,
+   "size": 8784,
+   "sha1": "fe5dd385303c6ef43aff92582e5cca2d76f2d131",
+   "dump": "spujob_8AB0BC8AA6D7FFED_8784.bin"
+  },
+  {
+   "name": "job_8FF98187242ED366",
+   "kind": "job",
+   "offset": 14909056,
+   "size": 8080,
+   "sha1": "898a6d51fdc582ea58bfc84a686e16fc94775f51",
+   "dump": "spujob_8FF98187242ED366_8080.bin"
+  },
+  {
+   "name": "job_960A5B920385FBCC",
+   "kind": "job",
+   "offset": 14890240,
+   "size": 11536,
+   "sha1": "fd23811bcb191367dd446529255423e03e053210",
+   "dump": "spujob_960A5B920385FBCC_11536.bin"
+  },
+  {
+   "name": "job_A25123E89486EAD5",
+   "kind": "job",
+   "offset": 14845696,
+   "size": 12432,
+   "sha1": "ab04dbd0f18bb51cfd839c1fa2570233157fee49",
+   "dump": "spujob_A25123E89486EAD5_12432.bin"
+  },
+  {
+   "name": "pm_B3523C4B17650EF8",
+   "kind": "pm",
+   "offset": 15557248,
+   "size": 11904,
+   "sha1": "50dc1c2cb3f84e03ee2f62f56c203f34b5bbdad4",
+   "dump": "spujob_B3523C4B17650EF8_11904.bin"
+  },
+  {
+   "name": "job_BD259618FBD16916",
+   "kind": "job",
+   "offset": 15012992,
+   "size": 8592,
+   "sha1": "d189258dabdc6213a7326719d92d8c8493da09f3",
+   "dump": "spujob_BD259618FBD16916_8592.bin"
+  },
+  {
+   "name": "job_C06C06F3903D68BB",
+   "kind": "job",
+   "offset": 15021696,
+   "size": 8464,
+   "sha1": "b51f8bc5350af39e44c0194d39f4feb94f3416b9",
+   "dump": "spujob_C06C06F3903D68BB_8464.bin"
+  },
+  {
+   "name": "job_C25758CDAD3769EE",
+   "kind": "job",
+   "offset": 14769664,
+   "size": 10640,
+   "sha1": "a7e9fdbd72d336558ee5b5c2e4443da8fb3af63e",
+   "dump": "spujob_C25758CDAD3769EE_10640.bin"
+  },
+  {
+   "name": "job_C5BA43A2539E766B",
+   "kind": "job",
+   "offset": 14870016,
+   "size": 8336,
+   "sha1": "fc3dd1cf1ac6099d28f72102164fb6901c4d1a41",
+   "dump": "spujob_C5BA43A2539E766B_8336.bin"
+  },
+  {
+   "name": "job_CBC884B4E0F08A38",
+   "kind": "job",
+   "offset": 14752640,
+   "size": 16944,
+   "sha1": "8e8cf0d2dafa82f96aaa0987ba688ba7a8cbc1a2",
+   "dump": "spujob_CBC884B4E0F08A38_16944.bin"
+  },
+  {
+   "name": "job_D565C5363BCFA78C",
+   "kind": "job",
+   "offset": 14901888,
+   "size": 7056,
+   "sha1": "6da08bb407eddb69c9ffdf5335d1fd3399d8bf73",
+   "dump": "spujob_D565C5363BCFA78C_7056.bin"
+  },
+  {
+   "name": "job_DD7A5170458A11F0",
+   "kind": "job",
+   "offset": 15039104,
+   "size": 11216,
+   "sha1": "a0dd1248a85d1fdc5e1aeead0147a17f3d680296",
+   "dump": "spujob_DD7A5170458A11F0_11216.bin"
+  },
+  {
+   "name": "job_E0CC03D5957DAEAE",
+   "kind": "job",
+   "offset": 14736512,
+   "size": 7824,
+   "sha1": "311c41f69be12a9c7b289e7b986ae5baeb202bd7",
+   "dump": "spujob_E0CC03D5957DAEAE_7824.bin"
+  },
+  {
+   "name": "job_EF3F9BEC909E0B04",
+   "kind": "job",
+   "offset": 15030272,
+   "size": 8720,
+   "sha1": "2f5748084e5681f00df4cebfc7294b7cef3d4673",
+   "dump": "spujob_EF3F9BEC909E0B04_8720.bin"
+  },
+  {
+   "name": "job_FD1877A6E25051E0",
+   "kind": "job",
+   "offset": 14976768,
+   "size": 11792,
+   "sha1": "4aa8f71f1b9d8a994f257a931e2923c76e5c7a90",
+   "dump": "spujob_FD1877A6E25051E0_11792.bin"
+  }
+ ]
+}

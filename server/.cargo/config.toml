@@ -1,0 +1,3 @@
+# the program for the box can be made on any PC with Rust, this one included (deploy/README.md): Rust brings the linker for it
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"

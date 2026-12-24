@@ -1,0 +1,35 @@
+# calypso-server on the box, see README.md. It has one port (TCP and UDP), one file to read and no rights.
+name: calypso-server
+services:
+  server:
+    container_name: calypso-server
+    image: calypso-server:local
+    build:
+      context: ..
+      dockerfile: ${CALYPSO_DOCKERFILE:-deploy/Dockerfile}
+    command: ["--port", "36100", "--version-file", "/etc/calypso/version"]
+    # It tells the players each other's addresses, so it has to see the real ones. Through Docker's own network it can see an address of Docker's instead (IPv6).
+    network_mode: host
+    volumes:
+      # The directory, not the file: a single file that is replaced (editors do that) would stay the old one in here.
+      - ./etc:/etc/calypso:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 64
+    ulimits:
+      # 2000 players and 2048 connections that have not said who they are
+      nofile: { soft: 8192, hard: 8192 }
+    restart: unless-stopped
+    healthcheck:
+      # like a player, over TCP and UDP, but it takes no address and nobody sees it
+      test: ["CMD", "/calypso-server", "--check", "127.0.0.1:36100", "--version-file", "/etc/calypso/version"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "4" }

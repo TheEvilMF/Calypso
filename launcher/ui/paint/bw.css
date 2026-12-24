@@ -1,0 +1,61 @@
+/* Paint, Brush, Wear and Flat: what paint.css does not have. Sizes and colours of the drawings 02, 06, 07, 08; every class begins with bw-. */
+.bw { display: flex; flex-direction: column; gap: 12px; flex: 1 0 auto; min-height: 100%; }
+.bw button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; border-radius: 0; }
+.bw-link:hover { color: #fff !important; }
+.bw-end { margin-top: auto; }
+.bw-off { opacity: .35; pointer-events: none; }
+.bw-note { color: #a99e93; font-size: 15px; line-height: 1.35; }
+/* 02: palettes, the two colours of a fade */
+.bw-pals { display: flex; flex-direction: column; gap: 5px; }
+.bw-pals > div { display: flex; align-items: center; height: 28px; }
+.bw-pals span { width: 92px; font-size: 15px; font-weight: 600; color: #b9aea3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 6px; box-sizing: border-box; }
+.bw-pals b { flex: 1; display: flex; height: 24px; border: 1px solid rgba(255, 255, 255, .13); box-sizing: border-box; }
+.bw-pals b button { flex: 1; }
+.bw-pals b button:hover { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .8); }
+.bw-pals .on span { color: #fff; }
+.bw-pals .on b { outline: 2px solid #d2261c; outline-offset: 1px; }
+.bw-two { display: flex; gap: 6px; align-items: center; }
+.bw-two button { height: 30px; flex: 1; border: 1px solid rgba(255, 255, 255, .22); cursor: pointer; padding: 0; border-radius: 0; }
+.bw-two button.on { outline: 2px solid #fff; outline-offset: 1px; }
+.bw-two button.turn { flex: none; width: 34px; display: grid; place-items: center; background: rgba(255, 255, 255, .055); color: #cfc6bc; }
+.bw-two button.turn svg.i { width: 18px; height: 18px; }
+/* 06: brush */
+.bw-tips { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.bw .bw-tips button { height: 74px; background: rgba(255, 255, 255, .06); border: 1px solid transparent; position: relative; }
+.bw .bw-tips button:hover { border-color: rgba(255, 255, 255, .25); }
+.bw-tips svg { position: absolute; left: 0; right: 0; top: 2px; width: 100%; height: 48px; overflow: visible; fill: none; stroke: #e9dfd3; stroke-linecap: round; stroke-linejoin: round; }
+.bw-tips span { position: absolute; left: 0; right: 0; bottom: 5px; text-align: center; font-size: 15px; font-weight: 600; color: #cfc6bc; line-height: 1.2; }
+.bw .bw-tips .on { border-color: #d2261c; background: rgba(210, 38, 28, .28); box-shadow: 0 0 0 1px #d2261c; }
+.bw-tips .on span { color: #fff; }
+.bw-b-spray { stroke-width: 12; } .bw-b-spray path { filter: url(#bw-fs); } .bw-b-marker { stroke-width: 9; } .bw-b-air { stroke-width: 11; } .bw-b-air path { filter: url(#bw-fa); } .bw-b-flat path { stroke-linecap: butt; } .bw-b-splat path, .bw-b-splat circle { fill: #e9dfd3; stroke: none; } .bw-b-chalk { stroke-width: 10; } .bw-b-chalk path { filter: url(#bw-fc); }
+.bw-crow { display: flex; align-items: center; } .bw-crow > span { width: 86px; font-size: 16px; font-weight: 600; color: #ddd3c8; } .bw-crow .sw { flex-wrap: nowrap; }
+.bw-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 6px; font-size: 15px; color: #cfc6bc; }
+.bw-keys .key { margin-right: 6px; } .bw-keys .key + .key { margin-left: -3px; }
+.bw .bw-keys button { white-space: nowrap; } .bw .bw-keys button:hover, .bw .bw-keys button.on { color: #fff; } .bw-keys button.on .key { background: #d2261c; border-color: #ff6a52; color: #fff; }
+/* 07: wear. Four states as pictures of this car, the line that compares */
+.bw-pres { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bw .bw-pres button { position: relative; height: 82px; background: rgba(255, 255, 255, .05) center / cover; border: 1px solid rgba(255, 255, 255, .14); }
+.bw .bw-pres button:hover { border-color: rgba(255, 255, 255, .45); }
+.bw-pres b { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 8px 3px; font-size: 15px; font-weight: 600; background: linear-gradient(0deg, rgba(5, 2, 2, .92), rgba(5, 2, 2, 0)); color: #f2ece4; }
+.bw .bw-pres .on { border-color: #d2261c; box-shadow: 0 0 0 1px #d2261c; }
+.bw-pair { display: flex; gap: 8px; margin-top: 4px; }
+.bw .bw-pair .ghost { height: 42px; font-size: 16px; flex: 1; justify-content: center; padding: 0; border: 1px solid rgba(255, 255, 255, .20); background: rgba(10, 5, 4, .55); }
+.bw .bw-pair .ghost:hover { border-color: rgba(255, 255, 255, .45); } .bw .bw-pair .ghost.on { border-color: #d2261c; background: rgba(210, 38, 28, .30); }
+.bw-cut { position: absolute; top: 64px; bottom: 96px; width: 2px; background: rgba(255, 255, 255, .9); box-shadow: 0 0 18px rgba(0, 0, 0, .8); pointer-events: auto; cursor: ew-resize; touch-action: none; }
+.bw-cut::before { content: ''; position: absolute; top: 0; bottom: 0; left: -9px; width: 20px; }
+.bw-cut i { position: absolute; left: -21px; top: 52%; width: 44px; height: 44px; border-radius: 50%; background: #fff; display: grid; place-items: center; color: #1b0d0b; box-shadow: 0 4px 18px rgba(0, 0, 0, .6); }
+.bw-cut i svg { width: 22px; height: 22px; }
+.bw-cut span { position: absolute; top: 86px; font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; background: rgba(12, 6, 5, .8); padding: 5px 12px; white-space: nowrap; pointer-events: none; }
+.bw-cut .l { right: 14px; } .bw-cut .r { left: 14px; }
+.bw-gap { margin-top: 4px !important; }
+.bw-by { display: flex; flex-direction: column; gap: 8px; }
+/* 08: the flat sheet */
+.bw .bw-live { width: 252px; height: 142px; display: block; border: 1px solid rgba(255, 255, 255, .28); box-sizing: border-box; cursor: grab; touch-action: none; background: #0a0505; } .bw .bw-live:active { cursor: grabbing; }
+.bw-togs { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+.bw .bw-big { display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .18); background: rgba(10, 5, 4, .45); } .bw .bw-big:hover { border-color: rgba(255, 255, 255, .45); }
+.bw-big svg.i { width: 21px; height: 21px; color: #ff6a52; } .bw-big b { display: block; font-size: 17px; font-weight: 600; color: #f2ece4; } .bw-big i { font-style: normal; font-size: 14.5px; color: #a99e93; } .bw-big span { line-height: 1.25; }
+.bw-room { position: absolute; left: 391px; top: 139px; width: 875px; height: 766px; overflow: hidden; } .bw-paper { position: absolute; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, .24); box-shadow: 0 24px 80px rgba(0, 0, 0, .75); }
+.bw-name { position: absolute; transform: translate(-50%, -50%); font-size: 13px; font-weight: 600; line-height: 1; color: #efe6da; background: rgba(12, 8, 7, .80); padding: 3px 6px 3px; white-space: nowrap; }
+.bw-twin path { fill: none; stroke: rgba(0, 0, 0, .7); stroke-width: 3.2; } .bw-twin path + path { stroke: #fff; stroke-width: 1.5; stroke-dasharray: 6 5; }
+.ps .bw-zoom > * { padding: 0 12px; } .ps .bw-zoom > :nth-child(3) { min-width: 62px; } .ps .bw-zoom svg.i { width: 18px; height: 18px; }
+.ps.bare .bw-room { visibility: hidden; }

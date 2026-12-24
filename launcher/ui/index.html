@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Calypso</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- only its own files run here; pictures and music also from the player's disc (https://disc.calypso, served by Calypso.exe;
+     file: for the ?art= preview of the page in a browser) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://disc.calypso file: data: blob:; media-src https://disc.calypso file: blob:; connect-src 'self' https://disc.calypso; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="options_picture.css">
+<link rel="stylesheet" href="last_match.css">
+<script src="options_picture.js" defer></script>
+<script src="options_display.js" defer></script>
+<script src="options_hud.js" defer></script>
+<script src="last_match.js" defer></script>
+<link rel="stylesheet" href="paint/paint.css">
+<link rel="stylesheet" href="update.css">
+<script src="update.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<!--
+  Calypso launcher, Design A. One page; routes are the URL hash: #home #setup #display #hdr #graphics #effects #evilhd
+  #audio #controls #paint. Everything that touches the PC (settings, the game, folders, the window) goes through the launcher
+  (app.js: Bridge). Game art and music are NOT part of this folder: they are read from the player's own disc at run
+  time, served by the launcher at https://disc.calypso/ (art/<name>.png, music/<i>.mp3). Without them the page falls
+  back to plain CSS. Only the Calypso branding (img/) ships with the launcher.
+-->
+<body>
+<div id="fit"><div class="stage" id="stage" data-route="home">
+
+  <!-- backdrop: the game's red battlefield menu (ui_i56b) or a CSS stand-in; Sweet Tooth (our branding) on the right -->
+  <div class="bg" id="bg"></div>
+  <div class="hero" id="hero"></div>
+  <div class="shade"></div>
+
+  <!-- ===================== top bar (the window's title bar) ===================== -->
+  <header class="top" id="top">
+    <div class="mark" aria-hidden="true"></div><div class="name">Calypso</div>
+    <nav id="nav">
+      <a data-go="home" id="navPlay">Play</a>
+      <a data-go="paint">Paint shop</a>
+      <a data-go="display" data-group="settings">Settings</a>
+      <a data-go="controls">Controls</a>
+    </nav>
+    <div class="right">
+      <div class="np hidden" id="np" title="Now playing: a song from your disc">
+        <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="tt" id="npText"></span>
+        <button class="sk" id="npSkip" title="Next song (N)" aria-label="Next song">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3l6 5-6 5zM8 3l6 5-6 5z"/><rect x="13" y="3" width="1.8" height="10"/></svg>
+        </button>
+      </div>
+      <span class="pill" id="status"><span class="dot"></span><span id="statusText">Starting</span></span>
+      <div class="vol" id="vol">
+        <button class="icon" id="muteBtn" title="Music on/off (M)" aria-label="Music on/off">
+          <svg class="spk" viewBox="0 0 24 24" aria-hidden="true"><path class="body" d="M4 9h4l5-4v14l-5-4H4z"/><path class="w1" d="M16 9.2a4 4 0 0 1 0 5.6"/><path class="w2" d="M18.6 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="x" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>
+        </button>
+        <div class="volpop" id="volPop">
+          <span class="lbl">Music</span>
+          <input type="range" id="volRange" min="0" max="100" step="1" aria-label="Music volume">
+          <span class="pct" id="volPct">50%</span>
+        </div>
+      </div>
+      <button class="winbtn" data-win="minimize" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9"/></svg></button>
+      <button class="winbtn max" data-win="maximize" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="one" d="M2 2h8v8H2z"/><path class="two" d="M1.5 4h6.5v6.5H1.5zM4 4V1.5h6.5V8H8"/></svg></button>
+      <button class="winbtn close" data-win="close" title="Close" aria-label="Close"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
+    </div>
+  </header>
+
+  <!-- ===================== HOME ===================== -->
+  <section class="screen" id="s-home">
+    <div class="logo" id="logo"><span class="logo-txt"><b>Twisted</b><b>Metal</b></span></div>
+    <div class="menu" id="homeMenu">
+      <button class="plate play item" id="playBtn" data-act="play">Play</button>
+      <div class="sub" id="playSub"></div>
+      <div class="pbar hidden" id="playBar"><i></i></div>
+      <button class="item" data-act="go:paint">Paint shop</button>
+      <button class="item" data-act="go:graphics">Settings</button>
+      <button class="item" data-act="go:evilhd">Evil HD</button>
+      <button class="item" data-act="go:controls">Controls</button>
+      <button class="item" data-act="go:mods">Mods</button>
+      <button class="item" data-act="quit">Quit</button>
+    </div>
+    <div class="news" id="news"><h4>New in this version</h4><ul id="newsList"></ul></div>
+    <div class="news upd hidden" id="upd" role="status"></div>
+    <div class="card" id="gameCard">
+      <div class="pic shot" id="cardPic"></div>
+      <h4>Your game</h4>
+      <p id="cardTitle">Twisted Metal</p>
+      <p class="muted" id="cardMeta"></p>
+    </div>
+    <div class="ver"><span class="lnk" data-act="open:saves">Saves</span><span class="sep">&middot;</span><span class="lnk" data-act="open:logs">Logs</span><span class="sep">&middot;</span><span class="lnk" data-act="open:root">Calypso folder</span><span class="sep">&middot;</span><span class="lnk" id="toCredits" data-act="go:credits">Credits</span><span class="sep">&middot;</span><span id="ver"></span></div>
+  </section>
+
+  <!-- ===================== SETTINGS (display, hdr, graphics, effects, hud, evilhd, audio, online, mods) ===================== -->
+  <section class="screen" id="s-settings">
+    <div class="page-title" id="setTitle">Settings</div>
+    <div class="cats" id="setCats"></div>
+    <div class="panel" id="setPanel"></div>
+    <div class="side" id="setSide">
+      <div class="pic shot" id="sidePic"></div>
+      <!-- Evil HD: a part of one texture of the player's own pack (https://disc.calypso/evilhd/, made at run time) -->
+      <div class="ab hidden" id="sideAb">
+        <figure><img id="abBefore" alt=""><figcaption>Original size</figcaption></figure>
+        <figure><img id="abAfter" alt=""><figcaption>Evil HD</figcaption></figure>
+      </div>
+      <h4 id="sideH"></h4>
+      <div id="sideBody"></div>
+    </div>
+  </section>
+
+  <!-- ===================== CONTROLS ===================== -->
+  <section class="screen" id="s-controls">
+    <div class="page-title">Controls</div>
+    <div class="cats" id="ctlCats"></div>
+    <div class="side ctl-help"><h4 id="ctlHelpH"></h4><div id="ctlHelpBody"></div></div>
+    <div class="panel" id="ctlPanel"></div>
+    <div class="map" id="ctlMap"></div>
+  </section>
+
+  <!-- ===================== SETUP (no game files found) ===================== -->
+  <section class="screen" id="s-setup">
+    <div class="setup-logo" aria-hidden="true"></div>
+    <div class="setup">
+      <div class="eb">First things first</div>
+      <h1>Your game files</h1>
+      <p class="lead">Calypso plays Twisted Metal from your own copy of the game. Nothing of the game comes with Calypso: no art, no music, no code.</p>
+      <ol class="steps" id="setupSteps"></ol>
+      <div class="setup-btns">
+        <button class="btn plate" id="setupRun" data-act="setup">Set up the game</button>
+        <button class="btn ghost" id="setupCheck" data-act="recheck">Check again</button>
+        <button class="btn ghost" data-act="open:root">Open the Calypso folder</button>
+      </div>
+      <pre class="setup-log" id="setupLog" style="display:none"></pre>
+      <p class="setup-foot" id="setupFoot"></p>
+    </div>
+    <div class="checks" id="setupChecks"></div>
+  </section>
+
+  <!-- controller / keyboard legend, toast -->
+  <!-- ===================== paint shop (ui/paint/, filled at the first visit) ===================== -->
+  <section class="screen" id="s-paint"></section>
+
+  <div class="legend" id="legend"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- a box over the page that stays until it is answered (app.js: ask) -->
+  <div class="ask" id="ask" role="dialog" aria-modal="true" aria-labelledby="askHead">
+    <div class="ask-box">
+      <h4 id="askHead"></h4>
+      <p id="askText"></p>
+      <div class="ask-btns" id="askBtns"></div>
+    </div>
+  </div>
+
+</div></div>
+<!-- the window has no frame: these strips along its edges size it (the numbers are Windows' names for the edges, WinHost.ResizeStart) -->
+<div id="edges"><i data-edge="10"></i><i data-edge="11"></i><i data-edge="12"></i><i data-edge="15"></i><i data-edge="13"></i><i data-edge="14"></i><i data-edge="16"></i><i data-edge="17"></i></div>
+</body>
+</html>
