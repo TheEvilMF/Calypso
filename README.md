@@ -7,25 +7,35 @@
     <source media="(max-width: 600px)" srcset="art/banner-tall.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="art/banner-wide-still.webp">
     <source media="(min-width: 601px)" srcset="art/banner-wide.webp">
-    <img src="art/banner-wide.jpg" width="100%" alt="Calypso: Twisted Metal (2012) on your PC. A grinning clown with burning hair, and behind him wrecks with their headlights on, coming closer over churned dirt.">
+    <img src="art/banner-wide.jpg" width="100%" alt="Calypso: Twisted Metal (2012) on your PC, with Windows or Linux. A grinning clown with burning hair, and behind him wrecks with their headlights on, coming closer over churned dirt.">
   </picture>
 </p>
 
 <p align="center"><i>You want to drive again. Of course you do.<br>Bring me your disc. I do the rest, and I never overcharge. At first.</i></p>
 
+<p align="center"><b>Calypso turns your own PS3 disc of <i>Twisted Metal</i> (2012) into a PC game,<br>for Windows, Linux and the Steam Deck.</b><br>No console, no emulator.</p>
+
 <p align="center">
-  <a href="https://github.com/TheEvilMF/Calypso/releases/latest"><img src="art/button-download.webp" width="520" alt="Download Calypso. Free, for Windows 10 and 11."></a>
+  <a href="https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-Setup.exe"><img src="art/button-windows.webp" width="380" alt="Get Calypso for Windows. Free, for Windows 10 and 11."></a>
+  <a href="https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-x86_64.AppImage"><img src="art/button-linux.webp" width="380" alt="Get Calypso for Linux. Free, for the PC and the Steam Deck."></a>
 </p>
 
-<p align="center"><b>Calypso turns your own PS3 disc of <i>Twisted Metal</i> (2012) into a PC game, for Windows and Linux.</b><br>No console, no emulator.</p>
+<p align="center">How to install it: <a href="#windows"><b>Windows</b></a> &nbsp;·&nbsp; <a href="#linux"><b>Linux and Steam Deck</b></a></p>
 
 <a name="need"></a>
 <p align="center"><img src="art/sign-need.webp" width="100%" alt="What you need"></p>
 
-- **Your own disc**, the American one: **BCUS-98106** is printed on its box. As a disc image (`.iso`) or a folder.
-- **Windows 11**, or Windows 10 from May 2020 on, 64 bit.
-- **A DirectX 12 graphics card**, 16 GB of memory, and an Intel Core from 2013 on or any AMD Ryzen.
-- **17 GB of room.** Evil HD, if you want it: 11 GB more while it is made, 9 GB in the end.
+**Your own disc**, the American one: **BCUS-98106** is printed on its box. As a disc image (`.iso`) or a folder.
+
+| | Windows | Linux and Steam Deck |
+|---|---|---|
+| **System** | Windows 11, or Windows 10 from May 2020 on, 64 bit | A 64 bit Linux with all its updates, or a Steam Deck |
+| **Graphics card** | DirectX 12 | Vulkan 1.3. NVIDIA: driver 595 or newer |
+| **Processor** | Intel Core from 2013 on, or any AMD Ryzen | The same, or the one in the Steam Deck |
+| **Memory** | 16 GB | 16 GB |
+| **Room** | 17 GB | About 40 GB during the setup, 17 GB in the end |
+
+Evil HD, if you want it: 11 GB more while it is made, 9 GB in the end.
 
 <details>
 <summary><b>How does my disc get onto the PC?</b></summary>
@@ -41,9 +51,13 @@
 
 <p align="center"><i>Six steps. The first five are safe.</i></p>
 
+<a name="windows"></a>
+
+### Windows
+
 <table>
 <tr><td width="76" align="center"><img src="art/step-1.webp" width="52" alt="1"></td>
-<td><b>Download it.</b> Press the red button. On the page that opens, under <b>Assets</b>, click <b>Calypso-Setup.exe</b>.<br><sub>About 450 MB. Or <a href="https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-Setup.exe">straight to the file</a>.</sub></td></tr>
+<td><b>Download it.</b> Press the red button for Windows at the top, or <a href="https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-Setup.exe">click here</a>. You get the file <b>Calypso-Setup.exe</b>.<br><sub>About 450 MB.</sub></td></tr>
 <tr><td align="center"><img src="art/step-2.webp" width="52" alt="2"></td>
 <td><b>Open the file.</b> Windows shows a blue box. Click <b>More info</b>, then <b>Run anyway</b>.<br><sub>Calypso is not signed, because that costs money every year. So Windows cannot say who made it. The whole source is on this page.</sub></td></tr>
 <tr><td align="center"><img src="art/step-3.webp" width="52" alt="3"></td>
@@ -57,18 +71,25 @@
 </table>
 
 <a name="linux"></a>
+
 ### Linux and Steam Deck
 
-This is the first version for Linux. We could only try it without a real graphics card, so we do not know yet how it runs on yours. [Tell us](https://github.com/TheEvilMF/Calypso/issues), please, also when it works.
+<table>
+<tr><td width="76" align="center"><img src="art/step-1.webp" width="52" alt="1"></td>
+<td><b>Download it.</b> Press the red button for Linux at the top, or <a href="https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-x86_64.AppImage">click here</a>. You get the file <b>Calypso-x86_64.AppImage</b>.<br><sub>About 680 MB. On a Steam Deck switch to Desktop Mode first: STEAM button, Power, Switch to Desktop.</sub></td></tr>
+<tr><td align="center"><img src="art/step-2.webp" width="52" alt="2"></td>
+<td><b>Allow it to run.</b> Right click on the file, <b>Properties</b>, <b>Permissions</b>, and switch on the line about running it as a program.<br><sub>On a Steam Deck a right click is L2.</sub></td></tr>
+<tr><td align="center"><img src="art/step-3.webp" width="52" alt="3"></td>
+<td><b>Double-click it.</b> The first start takes about a minute until you see the window.<br><sub>Keep the file. It is what you start every time.</sub></td></tr>
+<tr><td align="center"><img src="art/step-4.webp" width="52" alt="4"></td>
+<td><b>Press PLAY and show it your disc.</b> Press <b>DISC IMAGE</b> or <b>FOLDER</b> and pick yours.</td></tr>
+<tr><td align="center"><img src="art/step-5.webp" width="52" alt="5"></td>
+<td><b>Press SET UP THE GAME.</b> Calypso reads your disc, gets the official update from Sony (165 MB) and builds the game.<br><sub>10 to 30 minutes on a fast PC, longer on a Steam Deck: plug it in.</sub></td></tr>
+<tr><td align="center"><img src="art/step-6.webp" width="52" alt="6"></td>
+<td><b>Press PLAY</b> again when it says <i>Ready to play</i>.<br><sub>For Gaming Mode add the file to Steam in Desktop Mode (Games, Add a Non-Steam Game). Do not choose a compatibility tool.</sub></td></tr>
+</table>
 
-1. **Download** [Calypso-x86_64.AppImage](https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-x86_64.AppImage), about 680 MB. On a Steam Deck switch to Desktop Mode first: STEAM button, Power, Switch to Desktop.
-2. **Allow it to run.** Right click on the file, Properties, Permissions, and switch on the line about running it as a program.
-3. **Double-click it.** The first start takes about a minute until you see the window.
-4. **Press PLAY** and show it your disc. Then press **SET UP THE GAME**.
-5. **Press PLAY** again when it says *Ready to play*.
-6. **Steam Deck:** add the file to Steam in Desktop Mode (Games, Add a Non-Steam Game), then start it in Gaming Mode. Do not choose a compatibility tool.
-
-You need the same disc, about 40 GB of room during the setup, and a graphics card with Vulkan 1.3. NVIDIA: driver 595 or newer. AMD and Intel: a system with all its updates. It does not start? [What to do, and everything else about Linux](docs/LINUX.md).
+This is the first version for Linux. We could only try it without a real graphics card, so we do not know yet how it runs on yours. [Tell us](https://github.com/TheEvilMF/Calypso/issues), please, also when it works. It does not start? [What to do, and everything else about Linux](docs/LINUX.md).
 
 <p align="center"><img src="art/line-burning.webp" width="100%" alt=""></p>
 
@@ -93,7 +114,7 @@ You need the same disc, about 40 GB of room during the setup, and a graphics car
 <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>freeze, shield, rear fire, mine</td></tr>
 </table>
 
-**Online.** Choose Multi-player in the game's menu. There is nothing to open or set on your router. Everybody needs the newest Calypso; when there is one, it tells you on its first page, and **UPDATE NOW** does the rest. Bots can fill the empty places. A match runs on the connection of the player who opened it, and the bars in the list show how good that is. Your name for the others is in SETTINGS, Online.
+**Online.** Choose Multi-player in the game's menu. There is nothing to open or set on your router. Windows and Linux players share one list of games. Everybody needs the newest Calypso; when there is one, it tells you on its first page, and **UPDATE NOW** does the rest. Bots can fill the empty places. A match runs on the connection of the player who opened it, and the bars in the list show how good that is. Your name for the others is in SETTINGS, Online.
 
 <a name="inside"></a>
 <p align="center"><img src="art/sign-inside.webp" width="100%" alt="What is in it"></p>
@@ -138,7 +159,7 @@ You need the same disc, about 40 GB of room during the setup, and a graphics car
 - 4:3, 16:10, ultrawide 21:9 and 32:9, or your own shape. Up to 4K and beyond
 - HDR, with a calibration in four short steps
 - AMD FSR, Intel XeSS, anti-aliasing, field of view, shadows, ambient occlusion, texture filtering
-- V-Sync, a frame cap, G-Sync and FreeSync, and NVIDIA's low latency
+- V-Sync, a frame cap, G-Sync and FreeSync, and NVIDIA's low latency (that one only on Windows so far)
 - Far Detail: buildings, most cars and effects look better from far away, if your PC has the speed for it
 - Four ready settings, from a PC without a graphics card of its own up to 4K
 
@@ -152,8 +173,9 @@ You need the same disc, about 40 GB of room during the setup, and a graphics car
 
 **And**
 
+- Windows, Linux and Steam Deck. Calypso tells you when there is an update, and one click installs it
 - PC SETTINGS inside the game, from the main menu and from the pause menu
-- Your own music: a folder with your songs, Spotify or any other player. Only the game's songs go quiet
+- Your own music: a folder with your songs, Spotify or any other player. Only the game's songs go quiet. On Linux the folder does not work yet
 - Move the HUD and change its size
 - A display for fps, 1 % lows, processor, graphics card and memory
 - Mods for playing offline: put them in the folder `mods`, the `README.txt` in there tells how (songs only in the game's own format, `.xvag`)
@@ -175,12 +197,13 @@ You need the same disc, about 40 GB of room during the setup, and a graphics car
 | **Your antivirus took a file away** | Open it, look at its history, choose *Restore*, then press **GO ON**. |
 | **It is slow** | SETTINGS, Display: take the picture quality one step lower. Then switch Evil HD off. |
 | **The picture tears** | SETTINGS, Display, V-Sync: *On*, or *G-Sync / FreeSync* if your screen has it. |
-| **No sound** | Calypso plays on the device Windows calls the default. Click the speaker in the taskbar and pick yours. |
+| **No sound** | Calypso plays on the device your system uses first. Click the speaker in the taskbar and pick yours. |
 | **The controller is not seen** | Close programs that take it over, such as DS4Windows, and plug it in again. |
+| **Something on Linux or a Steam Deck** | [The page about Linux](docs/LINUX.md) says what to do, step by step. |
 
-**Still broken?** [Open an issue](https://github.com/TheEvilMF/Calypso/issues) and say what you did just before. From the setup: press **COPY REPORT** and paste it. From the game: click **LOGS** on Calypso's first page, open the folder `play` and add `out.txt` and `err.txt`. The name of your Windows user can be in those two.
+**Still broken?** [Open an issue](https://github.com/TheEvilMF/Calypso/issues) and say what you did just before. From the setup: press **COPY REPORT** and paste it. From the game: click **LOGS** on Calypso's first page, open the folder `play` and add `out.txt` and `err.txt`. The name of your user account can be in those two.
 
-**To remove Calypso:** Windows Settings, Apps, Calypso, Uninstall. Your saves stay, unless you tick them there.
+**To remove Calypso from Windows:** Settings, Apps, Calypso, Uninstall. Your saves stay, unless you tick them there. **From Linux:** [see here](docs/LINUX.md#remove-it).
 
 <p align="center"><img src="art/line-burning.webp" width="100%" alt=""></p>
 
@@ -200,7 +223,7 @@ You need the same disc, about 40 GB of room during the setup, and a graphics car
 <details>
 <summary><b>Build it yourself</b></summary>
 
-You need Windows, Python 3.11 or newer, Rust, LLVM (`clang-cl`), CMake, Ninja and the Visual Studio 2022 Build Tools for C++. The script says what is missing, except for Ninja: `winget install Ninja-build.Ninja`.
+This is for Windows. You need Python 3.11 or newer, Rust, LLVM (`clang-cl`), CMake, Ninja and the Visual Studio 2022 Build Tools for C++. The script says what is missing, except for Ninja: `winget install Ninja-build.Ninja`.
 
 1. Put your extracted disc into `game\disc`, so that there is a `game\disc\PS3_GAME`.
 2. Run the setup. It fetches the official update, translates the game and builds everything, in one to two hours:
