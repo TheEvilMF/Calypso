@@ -59,8 +59,8 @@ static void ev_parts(void)
     evw_add();
     g_ev_file = getenv("LD_EVIL_SHADER"); if (g_ev_file && *g_ev_file) ev_add("test", "LD_EVIL2_TEST", ev_test);
 }
-/* How much shorter the title's motion blur is with Evil HD: at full speed it wiped away all of the new ground. A player who has switched the blur off keeps it off. LD_EVIL2_BLUR=0: the title's own */
-static float ev_blur_less(void) { static int on = -1; if (on < 0) on = ev_env("LD_EVIL2_BLUR", 1); const float v = on && ev_on() ? 1.0f - ev_live("blur", 0.6f) : 0.0f; return v < 0.0f ? 0.0f : v > 0.95f ? 0.95f : v; }
+/* How much shorter the title's motion blur is with Evil HD: at full speed it wiped away all of the new ground. A player who has switched the blur off keeps it off. Not in the menus: there the street is meant to be a blur, and the tread of Axel's tyres broke up into spots. LD_EVIL2_BLUR=0: the title's own */
+static float ev_blur_less(void) { static int on = -1; if (on < 0) on = ev_env("LD_EVIL2_BLUR", 1); const float v = on && ev_on() && !g_ld_front_end ? 1.0f - ev_live("blur", 0.6f) : 0.0f; return v < 0.0f ? 0.0f : v > 0.95f ? 0.95f : v; }
 /* Asked at every draw and at the finishing passes: is there anything to do? */
 static int ev_watch(void) { static int init; if (!init) { init = 1; ev_parts(); } return ev_on() || ed_on(); }
 #endif

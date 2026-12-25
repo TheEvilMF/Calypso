@@ -57,6 +57,7 @@ static void watch_upscaler(bool on)      /* while the page is up: "Starting ..."
 }
 static void live_soft(const Row&) { rsx_live_draw_live_soft(on("dblur")); }
 void tm_fov_set(int percent);      /* tm_wide.cpp */
+void tm_detail_set(bool full);     /* tm_detail.cpp */
 static void live_hdr(const Row&)
 {
     const std::string out = tm_row_val("hdr"), middle = tm_row_val("hdrMiddle"); rsx_hdr_values v = {};
@@ -211,6 +212,7 @@ static const TmPageRows effects(TM_PAGE_EFFECTS, 0, [](Tab& t) {
         { false, "dblur", L"DISTANCE BLUR", on_off, 1, L"What is far away is a little soft, as on the PS3. Off: sharp to the horizon.", true, live_soft },
         { false, "glow", L"GLOW", steps(0, 200, 10, L"%"), 10, L"How strongly fire, lamps and explosions glow. 100% is what the game was made with.", true, live_effects },
         { false, "shadows", L"SHADOWS", { { "1", L"ORIGINAL" }, { "2", L"SHARP" }, { "4", L"SHARPEST" } }, 0, L"The size of the shadow picture: finer edges, a little more work for the graphics card.", true, live_settings },
+        { false, "farDetail", L"FAR DETAIL", { { "false", L"ORIGINAL" }, { "true", L"FULL" } }, 0, L"FULL: cars, houses and trees keep their good models far away, small things and effects are seen from much further. More work for the PC.", true, [](const Row&) { tm_detail_set(on("farDetail")); } },
         { false, "fov", L"FIELD OF VIEW", steps(80, 130, 5, L"%"), 4, L"How much of the arena the camera shows in a match. 100% is the game's own; more makes the cars smaller.", true, [](const Row&) { tm_fov_set((int)num("fov")); } } };
     t.rows[0].look = t.rows[1].look = best_look;
     t.right = 700; t.shown = watch;

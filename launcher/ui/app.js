@@ -34,7 +34,7 @@ const ART_BASE = slash(QS.get('art') || DISC_BASE + 'art/');
 const html = document.documentElement;
 
 /* the core settings and their defaults (Settings.cs); more keys may come from the launcher and are kept as they are */
-const DEFAULTS = { language: 'auto', voiceChat: 'push', voiceVolume: 100, scale: 2, fullscreen: true, present: 'default', evilHd: false, sharpen: 0, shadows: 1, wide: 'auto', upscaler: 'off', upscaleQuality: 'native', aa: 'auto', reflex: 'off', hdr: 'off', hdrPaper: 200, hdrPeak: 0, hdrDark: 0, hdrMiddle: 'auto', hdrHighlights: 100, hdrColor: 100, aniso: 16, ao: true, mblur: true, dblur: true, glow: 100, fov: 100, monitor: 0, monitorName: '', refresh: 0, refreshKept: '', windowSize: 'auto', fpsLimit: 0, hudSize: 100, hudSides: 0, hudTopBottom: 0, perfDisplay: 'off', perfPlace: 'top right', perfKey: 'F10', ownMusic: false, ownMusicSource: 'player', ownMusicFolder: '', ownMusicShuffle: true, ownMusicVolume: 100, ownMusicFilms: 'quieter', ownMusicNames: true, ownMusicKeys: 'F6', ownMusicPad: 'off', musicVolume: 0.5, musicMuted: false };
+const DEFAULTS = { language: 'auto', voiceChat: 'push', voiceVolume: 100, scale: 2, fullscreen: true, present: 'default', evilHd: false, sharpen: 0, shadows: 1, wide: 'auto', upscaler: 'off', upscaleQuality: 'native', aa: 'auto', reflex: 'off', hdr: 'off', hdrPaper: 200, hdrPeak: 0, hdrDark: 0, hdrMiddle: 'auto', hdrHighlights: 100, hdrColor: 100, aniso: 16, ao: true, mblur: true, dblur: true, glow: 100, farDetail: false, fov: 100, monitor: 0, monitorName: '', refresh: 0, refreshKept: '', windowSize: 'auto', fpsLimit: 0, hudSize: 100, hudSides: 0, hudTopBottom: 0, perfDisplay: 'off', perfPlace: 'top right', perfKey: 'F10', ownMusic: false, ownMusicSource: 'player', ownMusicFolder: '', ownMusicShuffle: true, ownMusicVolume: 100, ownMusicFilms: 'quieter', ownMusicNames: true, ownMusicKeys: 'F6', ownMusicPad: 'off', musicVolume: 0.5, musicMuted: false };
 const SETTINGS_ROUTES = ['display', 'hdr', 'graphics', 'effects', 'hud', 'evilhd', 'audio', 'music', 'online', 'mods'];
 const ROUTES = ['home', 'setup', 'controls', ...SETTINGS_ROUTES,
   'credits',                       // a page with files of its own: ui/credits.js, ui/credits.css (addPage)
@@ -53,6 +53,7 @@ const Bridge = (() => {
   const wv = window.chrome && window.chrome.webview;
   const pending = new Map(), listeners = new Map();
   const TIMEOUT = { play: 60000, 'lists.add': 40000, 'mods.list': 600000, 'mods.set': 600000, 'window.dragStart': 600000, 'window.close': 600000 };
+  Object.assign(TIMEOUT, { 'install.look': 600000, 'install.start': 120000 });      // a folder of 10,000 files on a slow drive, on Linux through Wine, which may have to be made ready first
   Object.assign(TIMEOUT, { 'paint.put': 600000, 'paint.saveAs': 600000, 'paint.pick': 600000 });   // paint shop: 56 MB to write, or the player looks for a folder
   let seq = 0;
   function emit(name, m) { for (const f of listeners.get(name) || []) { try { f(m); } catch (e) { console.error(e); } } }

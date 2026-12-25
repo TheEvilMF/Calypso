@@ -94,6 +94,7 @@ public static class Updater
             var bytes = await Newest(c.Token); var l = UpdateList.Read(bytes, Key); var have = Installed;
             UpdateList? known = null; try { known = UpdateList.Read(File.ReadAllBytes(ListFile), Key); } catch (Exception) { }
             if (known != null && UpdateList.Newer(known.Version, l.Version)) { Log.Write("update: an old list, " + l.Version + "; " + known.Version + " was seen here before"); return; }      // signed once, but played again: whoever does that wants an old fault back
+            Shell(l);
             if (!UpdateList.Newer(l.Version, have)) { Log.Write("update: " + l.Version + " is the newest, here is " + have); lock (gate) { if (phase is "loading" or "waiting" or "placing") return; phase = "none"; list = null; } Tell(); return; }
             try { if (File.ReadAllText(BadFile) == l.Version && (DateTime.UtcNow - File.GetLastWriteTimeUtc(BadFile)).TotalDays is >= 0 and < 3) {      // (below zero: this PC's clock was wrong)
                     Log.Write("update: " + l.Version + " did not start here, not offered again before three days are over"); return; } } catch (IOException) { }
@@ -110,6 +111,18 @@ public static class Updater
         }
         catch (Exception e) { Log.Write("update: no answer: " + e.Message); }
         finally { asking.Release(); }
+    }
+
+    static string? shell;
+    /// <summary>Linux: is the AppImage he starts too old? What is in it (Wine, the window's engine) no update of his folder can renew, so the page tells him.</summary>
+    static void Shell(UpdateList l)
+    {
+#if LINUX
+        var here = LinuxStart.CarriedVersion; lock (gate) shell = here != null && l.AppImage != null && UpdateList.Newer(l.AppImage, here) ? l.AppImage : null;
+        if (shell != null) Log.Write("update: the AppImage is " + here + ", " + shell + " or newer is wanted");
+#else
+        lock (gate) shell = null;                // (there is no such thing on Windows)
+#endif
     }
 
     static string Staged(string sha) => Path.Combine(FilesDir, sha);
@@ -297,7 +310,7 @@ public static class Updater
         var back = Paths.Player ? UpdateStep.WayBack : null; if (!On && back == null) return null;
         lock (gate)
         {
-            var o = new JsonObject { ["phase"] = phase, ["version"] = list?.Version, ["total"] = total, ["done"] = Interlocked.Read(ref done), ["text"] = trouble, ["anew"] = list != null && PlayerSetup.Id.Length > 0 && list.Id != PlayerSetup.Id && PlayerSetup.WasDone, ["cars"] = list != null && PlayerSetup.WasDone && list.Files.TryGetValue("engine/newcars.pack", out var pack) && pack.Sha != PlayerSetup.Cars(Paths.Root), ["said"] = said, ["arrived"] = arrived, ["back"] = back, ["here"] = back == null ? null : Installed };
+            var o = new JsonObject { ["phase"] = phase, ["version"] = list?.Version, ["total"] = total, ["done"] = Interlocked.Read(ref done), ["text"] = trouble, ["anew"] = list != null && PlayerSetup.Id.Length > 0 && list.Id != PlayerSetup.Id && PlayerSetup.WasDone, ["cars"] = list != null && PlayerSetup.WasDone && list.Files.TryGetValue("engine/newcars.pack", out var pack) && pack.Sha != PlayerSetup.Cars(Paths.Root), ["said"] = said, ["arrived"] = arrived, ["back"] = back, ["appImage"] = shell, ["here"] = back == null ? null : Installed };
             var n = new JsonArray(); foreach (var x in list?.News ?? []) n.Add(x); o["news"] = n; return o;
         }
     }

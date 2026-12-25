@@ -28,7 +28,7 @@ static int sheet_index(u64 hash)
 static int sheet_threaded(void) { static int on = -1; if (on < 0) { const char* e = getenv("LD_SHEET_THREAD"); on = e ? atoi(e) != 0 : 1; } return on; }
 
 /* The sheet at *up times the game's size with its mips one after another, drawn on: from the picture in `file` (dx10 BC7 or RGBA8,
- * twice the size) or the game's own blocks. The number of levels, 0 = nothing to draw, or a mod's picture that goes in as it is. */
+ * twice the size, a small sheet's four times: the second pack's) or the game's own blocks. The number of levels, 0 = nothing to draw, or a mod's picture that goes in as it is. */
 static u32 sheet_pixels(u64 hash, unsigned state, u32 tw, u32 th, const u8* game, const char* file, int from, u32* up, u8** out)
 {
     u8* hd = NULL; long hd_len = 0; u32 n = 0;
@@ -38,10 +38,10 @@ static u32 sheet_pixels(u64 hash, unsigned state, u32 tw, u32 th, const u8* game
                  if (hd && (fread(hd, 1, (size_t)hd_len, f) != (size_t)hd_len || memcmp(hd, "DDS ", 4))) { free(hd); hd = NULL; } fclose(f); }
     }
     u32 hh = 0, ww = 0; if (hd) { memcpy(&hh, hd + 12, 4); memcpy(&ww, hd + 16, 4); }
-    const int fits = hd && ww == tw * 2u && hh == th * 2u;
-    *up = tw * th <= 131072u ? 4u : fits ? 2u : 1u; const u32 N = tw * *up, M = th * *up;
+    const int little = tw * th <= 131072u, fits = hd && ((ww == tw * 2u && hh == th * 2u) || (little && ww == tw * 4u && hh == th * 4u));
+    *up = little ? 4u : fits ? 2u : 1u; const u32 N = tw * *up, M = th * *up;
     if (from == 1 && !(fits && memcmp(hd + 84, "DXT", 3))) { free(hd); return 0; }     /* another size, or packed another way */
-    u8* src = (u8*)malloc((size_t)tw * th * 16u); u8* px = (u8*)malloc((size_t)N * M * 4u * 3u / 2u + 256u); u32 sw = tw, sh = th; int ok = 0;
+    u8* src = (u8*)malloc((size_t)tw * th * (fits && ww > tw * 2u ? 64u : 16u)); u8* px = (u8*)malloc((size_t)N * M * 4u * 3u / 2u + 256u); u32 sw = tw, sh = th; int ok = 0;
     if (src && px) {
         if (fits) {
             const size_t c = (size_t)ww * hh;
@@ -105,9 +105,10 @@ static DWORD WINAPI sheet_work(LPVOID own_thread)
         g_sh.s[i].todo = 0; const unsigned state = g_sh.s[i].state; const int from = g_sh.s[i].from; memcpy(file, g_sh.s[i].file, sizeof file); const u8* game = g_sh.s[i % SHEETS].game;
         ReleaseSRWLockExclusive(&g_sh.lock);
         const sheet_pic p = sheet_make(rsx_sheets[i % SHEETS].hash, state, rsx_sheets[i % SHEETS].w, rsx_sheets[i % SHEETS].h, game, file, from);
+        { static LONG said; if (InterlockedIncrement(&said) <= 48) { fprintf(stderr, "[sheets] %016llX%s for state %X from %s: %u levels%s\n", (unsigned long long)rsx_sheets[i % SHEETS].hash, i >= SHEETS ? " (first view)" : "", state, from ? "the pack" : "the game", p.n, p.up ? "" : ", NOT MADE"); fflush(stderr); } }
         AcquireSRWLockExclusive(&g_sh.lock);
         if (g_sh.s[i].ready && g_sh.s[i].next.up) g_sh.s[i].next.up->lpVtbl->Release(g_sh.s[i].next.up);      /* nobody drew from it yet */
-        g_sh.s[i].next = p; g_sh.s[i].ready = 1;
+        g_sh.s[i].next = p; g_sh.s[i].ready = 1; if (!p.up && !game) g_sh.s[i].asked = 0;      /* asked for before the game showed it, and the pack's cannot be used: again as soon as its own blocks are there */
         ReleaseSRWLockExclusive(&g_sh.lock);
         if (own_thread) InterlockedOr(&g_sheets_changed, 2);
     }

@@ -13,6 +13,7 @@
  *   does he wear our body here?       tm_newcar_body(vehicle)   paint, people, engine sound: only where the car's files are; without them it is the lender's body
  */
 #include <cstdint>
+#include <string>
 #include "ppu_recomp.h"
 #include "tm_guest.h"
 
@@ -58,7 +59,10 @@ void tm_newcars_frame(void);                           /* start of every frame, 
 void tm_newcars_menu_start(void);
 void tm_newcars_paint_start(void);
 void tm_newcars_crew_start(void);
-void tm_newcars_sound_start(void);
+void tm_newcars_sound_start(void); void tm_newcars_sound_hook(void);
+void tm_newcars_announcer(ppu_context* ctx);             /* somebody has been destroyed in this moment (35AE68 with the words for it): the announcer names one of ours */
+bool tm_newcars_announcer_file(const std::string& key, std::string& ours);      /* a file in the folder of another language that we only have in English: ours is this one */
+bool tm_newcar_file(const std::string& key);             /* a file of our cars of this name is there */
 void tm_newcar_special_start(void);
 void tm_newcar_special_frame(void);
 /* The game's texts (35AE68, tm_newcars_menu.cpp): a text of our own for (set, number), "notrans" or "trans". Other groups add theirs with the same call. The text stays ours: it is copied into the game's memory once. */

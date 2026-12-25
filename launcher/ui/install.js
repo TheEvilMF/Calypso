@@ -33,7 +33,7 @@ function page() {
       <p class="small">You can use the PC meanwhile, close Calypso or turn the PC off. It carries on where it was.</p>` };
   if (s.stop) return { kind: 'stop', eb: 'The setup waits for you', h: s.stop.head, lead: esc(s.stop.text), body: `<div class="btns">${btn('again', 'Go on', 'plate big')}${btn('other', 'Another disc')}${btn('report', 'Copy report')}</div><p class="small">What is done stays.</p>` };
   if (s.done) return { kind: 'ready', eb: 'Twisted Metal 1.06', h: 'Ready to play', lead: 'Built for this PC from your own disc.', body: `<div class="btns">${btn('play', 'Play', 'plate big')}${evilNext() ? btn('noevil', 'Without Evil HD') : ''}</div>${evilNext() ? `<p class="small"><b>Evil HD is next:</b> the textures of your game, redrawn with two to four times the detail. ${makingNeeds()}</p>` : ''}` };
-  if (I.looking) return { kind: 'look', eb: 'Your disc', h: 'Having a look', lead: '', body: '' };
+  if (I.looking) return { kind: 'look', eb: 'Your disc', h: 'Having a look', lead: 'This can take a minute.', body: '' };
   if (d && !d.ok) return { kind: 'no', eb: 'Not this one', h: d.head, lead: esc(d.text), body: `<div class="btns">${btn('image', 'Disc image', 'plate')}${btn('folder', 'Folder', 'plate')}</div>` };
   if (d && d.needKey) return { kind: 'key', eb: 'One more thing', h: d.keyWrong ? 'This key does not fit' : 'This disc image is locked', lead: d.keyWrong ? 'Look for the one that was made with this image.' : 'A small key file was made together with it: often the same name, ending in .dkey. Pick that file, or type its 32 letters and numbers.',
     body: `<input id="insKey" maxlength="40" spellcheck="false" autocomplete="off" aria-label="Key, 32 letters and numbers" placeholder="32 letters and numbers">

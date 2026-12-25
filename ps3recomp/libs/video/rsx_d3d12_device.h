@@ -76,6 +76,9 @@ static inline int rsx_pick_device(int mode, const rsx_adapter_info* a, int n,
 
 #define RSX_MAX_ADAPTERS 16
 
+/* The card of the device made last, as its "[D3D12] device" line tells it: for the log of a crash, and for what is remembered about a card. */
+static struct { char text[320]; unsigned vendor, device; unsigned long long driver; } g_rsx_card;
+
 /* One "[D3D12] device" line for the device that was created. */
 static inline void rsx_d3d12_log_device(ID3D12Device* dev, IDXGIFactory4* f,
                                         const char* who, const char* how)
@@ -100,9 +103,12 @@ static inline void rsx_d3d12_log_device(ID3D12Device* dev, IDXGIFactory4* f,
         if (FAILED(ad->lpVtbl->CheckInterfaceSupport(ad, &IID_IDXGIDevice, &drv))) drv.QuadPart = 0;      /* the driver's version, as Windows' device manager shows it */
         ad->lpVtbl->Release(ad);
     }
-    printf("[D3D12] device (%s, %s): \"%s\" vendor=0x%04X device=0x%04X software=%d VRAM %llu MB driver %u.%u.%u.%u\n",
-           who, how, name, vendor, device, software, vram,
-           (unsigned)HIWORD(drv.HighPart), (unsigned)LOWORD(drv.HighPart), (unsigned)HIWORD(drv.LowPart), (unsigned)LOWORD(drv.LowPart));
+    snprintf(g_rsx_card.text, sizeof g_rsx_card.text, "\"%s\" vendor=0x%04X device=0x%04X software=%d VRAM %llu MB driver %u.%u.%u.%u", name, vendor, device, software, vram,
+             (unsigned)HIWORD(drv.HighPart), (unsigned)LOWORD(drv.HighPart), (unsigned)HIWORD(drv.LowPart), (unsigned)LOWORD(drv.LowPart));
+    g_rsx_card.vendor = software ? 0u : vendor; g_rsx_card.device = device; g_rsx_card.driver = (unsigned long long)drv.QuadPart;
+    const char* const as = getenv("RSX_CARD_AS");      /* tests: what the program does by itself for another maker's card, on this one */
+    if (as && sscanf(as, "%x:%x", &vendor, &device) == 2) { g_rsx_card.vendor = vendor; g_rsx_card.device = device; printf("[D3D12] taken for vendor=0x%04X device=0x%04X (RSX_CARD_AS)\n", vendor, device); }
+    printf("[D3D12] device (%s, %s): %s\n", who, how, g_rsx_card.text);
 }
 
 typedef struct {

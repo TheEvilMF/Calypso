@@ -1851,6 +1851,23 @@ static bool tm_open_calypso(void)
 }
 #endif
 
+#ifdef _WIN32
+/* What the launcher or somebody by hand has set, for whoever reads the log. The players send these logs in: of whatever may hold a name, an address or a folder only that it is set. */
+static void say_switches()
+{
+    static const char* const start[] = { "LD_", "TM_", "RSX_", "PS3_" }; static const char* const quiet[] = { "PS3_NET", "PS3_NP", "MONITOR", "MODS", "TEXT", "NAME", "USER", "PLAYER", "DIR", "PATH", "ROOT", "FILE", "TOOL", "DUMP" };
+    std::string t; int n = 0;
+    for (char** e = _environ; e && *e; e++) {
+        const char* const q = strchr(*e, '='); if (!q || q == *e) continue; const std::string k(*e, (size_t)(q - *e)), v(q + 1); bool ours = false, plain = v.size() <= 40; int dots = 0, letters = 0;
+        for (const char* s : start) ours = ours || !k.compare(0, strlen(s), s); if (!ours) continue;
+        if (k[0] == 'T' || k[0] == 'P') for (const char* s : quiet) if (k.find(s) != std::string::npos) plain = false;      /* the renderer's never hold a name, and a folder shows by its signs */
+        for (const unsigned char c : v) { dots += c == '.'; letters += isalpha(c) != 0; if (!isalnum(c) && !strchr("., :+-%_", c)) plain = false; }
+        if (dots > 2 || (dots && letters)) plain = false;      /* an address */
+        t += " " + k + (plain ? "=" + v : " (set)"); n++;
+    }
+    fprintf(stderr, "[calypso] %d switches set:%s\n", n, t.c_str());
+}
+#endif
 int main(int argc, char** argv)
 {
     { const int r = tm_prepare_instead(argc > 1 ? argv[1] : nullptr); if (r >= 0) return r; }      /* TM_PREPARE, TM_PC_CHECK: no game */
@@ -1911,7 +1928,7 @@ int main(int argc, char** argv)
         fprintf(stderr, "\n[CRT] invalid parameter; the game goes on. Backtrace:\n");
         USHORT n = RtlCaptureStackBackTrace(0, 32, fr, NULL); for (USHORT i = 0; i < n; i++) fprintf(stderr, "[CRT]   #%-2u %s\n", i, ps3_code_name(fr[i], name, sizeof name)); });
     _set_purecall_handler([] { fprintf(stderr, "\n[CRT] pure virtual call\n"); abort(); });
-    fprintf(stderr, "[calypso] version %s\n", TM_VERSION);
+    fprintf(stderr, "[calypso] version %s\n", TM_VERSION); say_switches();
     if (const auto wine = (const char*(__cdecl*)(void))(void*)GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version")) fprintf(stderr, "[calypso] on Linux, Wine %s\n", wine());
     ps3_session_end_watch("Twisted Metal");
     setvbuf(stdout, NULL, _IONBF, 0);   /* unbuffered: don't lose prints on kill */

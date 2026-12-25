@@ -843,7 +843,7 @@ void tm_perf_start(void);               /* tm_perf.cpp */
 void tm_music_start(void);              /* tm_music.cpp */
 void tm_online_register();
 void tm_mods_install(void);
-void tm_polish_install(void); void tm_scene_sound_install(void);   /* tm_polish.cpp */
+void tm_polish_install(void); void tm_polish_frame(void); void tm_scene_sound_install(void);   /* tm_polish.cpp */
 /* After an update Calypso keeps the old version until this one has been at its title once (launcher\Services\UpdateStep.cs): 20 seconds of pictures after the title's
  * first screen to read. A picture that takes longer than half a second counts for nothing, so a game that stands still is never taken for one that works. */
 std::string tm_root(void);              /* tm_pc_options_ui.cpp */
@@ -863,7 +863,7 @@ static void tm_frame_begin(ppu_context* ctx)
     const uint64_t t0 = ps3_ft_now_if_on();
     rsx_reflex_frame_begin();
     if (t0) { const uint64_t t1 = ps3_ft_now_if_on(); if (t1 > t0 + 20000u) ps3_ft_span_ext(28 /* PS3_FT_PACE */, (uint32_t)ctx->thread_id, 1, 0, t0, t1); }
-    tm_wide_frame(ctx); tm_hud_frame(ctx); tm_online_frame(ctx); s_frame_begin_orig(ctx);
+    tm_wide_frame(ctx); tm_hud_frame(ctx); tm_online_frame(ctx); tm_polish_frame(); s_frame_begin_orig(ctx);
 }
 static void tm_frame_begin_install(void)
 {

@@ -156,6 +156,8 @@ const PicturePages = {
       help: () => ({ t: 'Motion blur', p: ['Blurs what moves fast, as on the PS3.'] }) },
     { type: 'choice', key: 'dblur', label: 'Distance blur', options: onOff,
       help: () => ({ t: 'Distance blur', p: ['What is far away is a little soft, as on the PS3. Off: sharp to the horizon.'] }) },
+    { type: 'choice', key: 'farDetail', label: 'Far detail', options: [[false, 'Original'], [true, 'Full']],
+      help: () => ({ t: 'Far detail', p: ['Full: cars, houses and trees keep their good models far away, small things and effects are seen from much further.'], note: 'More work for the PC.' }) },
     { type: 'range', key: 'fov', label: 'Field of view', min: 80, max: 130, step: 5, fmt: v => v + '%',
       help: () => ({ t: 'Field of view', p: ['How much of the arena the camera shows in a match. More makes the cars smaller.'], note: '100% is what the game was made with.' }) },
     { type: 'range', key: 'glow', label: 'Glow', min: 0, max: 200, step: 10, fmt: v => v + '%',

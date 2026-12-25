@@ -226,10 +226,11 @@ static void ld_skull_draw(int scene, u32 zslot, const ld_tm_view* view, u32 nv, 
     const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsv_handle(1u + zslot); const u32 room = tmfx_srv_rooms(2 * SKULL_SRVS); skull_srv(room, depth, g_skull.t[0], copy); skull_srv(room + SKULL_SRVS, depth, g_skull.t[2], copy); D3D12_GPU_DESCRIPTOR_HANDLE first, soft; tmfx.srv->lpVtbl->GetGPUDescriptorHandleForHeapStart(tmfx.srv, &first); first.ptr += (UINT64)room * tmfx.srv_step; soft.ptr = first.ptr + (UINT64)SKULL_SRVS * tmfx.srv_step;
     const D3D12_GPU_VIRTUAL_ADDRESS cb = g_skull.cb->lpVtbl->GetGPUVirtualAddress(g_skull.cb); g_skull.at = (g_skull.at + 1u) % SKULL_FRAMES; const D3D12_INDEX_BUFFER_VIEW ib = { g_skull.corners->lpVtbl->GetGPUVirtualAddress(g_skull.corners), g_skull.n_corners * 2u, DXGI_FORMAT_R16_UINT };
     g_ld_bind_epoch++; g.list->lpVtbl->SetDescriptorHeaps(g.list, 1, &tmfx.srv); g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_skull.rs); g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST); g.list->lpVtbl->IASetIndexBuffer(g.list, &ib);
-#define SKULL_PSO(i) do { if (g_gp.on > 0) ld_gp_mark(SKULL_MARK + (i)); g.list->lpVtbl->SetPipelineState(g.list, g_skull.pso[i]); } while (0)
+    D3D12_GPU_VIRTUAL_ADDRESS thing = cb; D3D12_GPU_DESCRIPTOR_HANDLE look = first;      /* whose numbers and which pictures: both again behind each pipeline (rsx_numbers.h) */
+#define SKULL_PSO(i) do { if (g_gp.on > 0) ld_gp_mark(SKULL_MARK + (i)); g.list->lpVtbl->SetPipelineState(g.list, g_skull.pso[i]); if (ld_root_again()) { g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 0, thing); g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, look); } } while (0)
 #define SKULL_DRAW(i, verts, times) do { SKULL_PSO(i); g.list->lpVtbl->DrawInstanced(g.list, verts, times, 0, 0); } while (0)
 #define SKULL_BONES(i) do { SKULL_PSO(i); g.list->lpVtbl->DrawIndexedInstanced(g.list, g_skull.n_corners, 1, 0, 0, 0); } while (0)
-#define SKULL_THING(i) g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 0, row + (UINT64)(i) * SKULL_ROW)
+#define SKULL_THING(i) do { thing = row + (UINT64)(i) * SKULL_ROW; g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 0, thing); } while (0)
 #define SKULL_TO(k, what, z) g.list->lpVtbl->OMSetRenderTargets(g.list, k, what, FALSE, z)
     int looked = 0; LARGE_INTEGER c0; QueryPerformanceCounter(&c0); const D3D12_RESOURCE_STATES see = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, draw = D3D12_RESOURCE_STATE_RENDER_TARGET; D3D12_RESOURCE_STATES zs = see;
     float tint[3]; for (u32 i = 0; i < 3u; i++) tint[i] = ld_tm_be_float(g_tmpa.blk + 44u + 4u * i);
@@ -244,7 +245,7 @@ static void ld_skull_draw(int scene, u32 zslot, const ld_tm_view* view, u32 nv, 
         if (!nx) continue; const float grain = skull_grain(r, nx), shrunk = 1 / grain; int bones = 0, fires = 0, jets = 0; const u32 at = (g_skull.at * 4u + v) * SKULL_THINGS * SKULL_ROW; const D3D12_GPU_VIRTUAL_ADDRESS row = cb + at;
         for (int i = 0; i < nx; i++) { const float* const of[3] = { r[i].fire, r[i].jet, r[i].dust }; for (int j = 0; j < 3; j++) if (of[j][2] > of[j][0]) { fires++; if (on[2] <= on[0]) memcpy(on, of[j], 16); else for (int k = 0; k < 2; k++) { if (of[j][k] < on[k]) on[k] = of[j][k]; if (of[j][2 + k] > on[2 + k]) on[2 + k] = of[j][2 + k]; } } bones += r[i].bone || r[i].bits; jets += r[i].jet[2] > r[i].jet[0]; }
         for (int i = 0; i < nx; i++) { if (r[i].is_jet) memcpy(p[i].sweep, r[i].jet, 16); p[i].pic[2] = grain; for (int k = 0; k < 4; k++) p[i].part[k] = k < 2 ? floorf(on[k] * shrunk) : ceilf(on[k] * shrunk); memcpy(g_skull.cb_map + at + (u32)i * SKULL_ROW, &p[i], sizeof p[i]); }
-        const float all[4] = { 0, 0, (float)w, (float)h }, *const see_ = p[0].view; g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, first);
+        const float all[4] = { 0, 0, (float)w, (float)h }, *const see_ = p[0].view; look = first; g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, look);
         /* the skull itself, into the title's depth */
         tmfx_state(pic, see, draw);
         if (bones) {
@@ -267,7 +268,7 @@ static void ld_skull_draw(int scene, u32 zslot, const ld_tm_view* view, u32 nv, 
             for (int i = 0; i < nx; i++) if (r[i].jet[2] > r[i].jet[0]) { D3D12_TEXTURE_COPY_LOCATION d = {0}, s = {0}; d.pResource = copy; s.pResource = pic; d.Type = s.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; const D3D12_BOX b = { (UINT)r[i].jet[0], (UINT)r[i].jet[1], 0, (UINT)r[i].jet[2], (UINT)r[i].jet[3], 1 }; g.list->lpVtbl->CopyTextureRegion(g.list, &d, b.left, b.top, 0, &s, &b); }
             tmfx_state(copy, D3D12_RESOURCE_STATE_COPY_DEST, see); tmfx_state(pic, D3D12_RESOURCE_STATE_COPY_SOURCE, draw);
         }
-        SKULL_TO(1, &to, NULL); storm_port(all, 1); g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, soft);
+        SKULL_TO(1, &to, NULL); storm_port(all, 1); look = soft; g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, look);
         if (jets) for (int i = 0; i < nx; i++) if (r[i].jet[2] > r[i].jet[0]) { SKULL_THING(i); storm_rect(r[i].jet, 1); SKULL_DRAW(SKD_AIR, 3, 1); }
         for (int i = 0; i < nx; i++) { SKULL_THING(i); storm_rect(r[i].light, 1); SKULL_DRAW(SKD_LIGHT, 3, 1); } if (fires) { SKULL_THING(0); storm_rect(on, 1); SKULL_DRAW(SKD_OVER, 3, 1); }
         /* what is thin and sharp */

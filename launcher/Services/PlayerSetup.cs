@@ -81,7 +81,8 @@ public static class PlayerSetup
     {
         if (!File.Exists(Path.Combine(Kit, "python", "python.exe"))) return Missing();
         if (!string.IsNullOrWhiteSpace(k)) key = k.Trim();
-        using var p = Process.Start(Script(string.IsNullOrEmpty(key) ? new[] { "look", path } : new[] { "look", path, key }))!;
+        ProcessStartInfo how; try { how = Script(string.IsNullOrEmpty(key) ? new[] { "look", path } : new[] { "look", path, key }); } catch (IOException e) when (Os.Linux) { Log.Write("setup, look: " + e.Message); return No("CALYPSO\u2019S WINDOWS PART WAS NOT MADE", e.Message); }
+        using var p = Process.Start(how)!;
         p.StandardInput.Close();
         var err = p.StandardError.ReadToEndAsync(); var line = p.StandardOutput.ReadToEnd().Trim();
         if (!p.WaitForExit(60000)) p.Kill(true);
@@ -92,7 +93,14 @@ public static class PlayerSetup
             if (o["needKey"] == null && o["ok"]?.GetValue<bool>() != true) key = null;
             return o;
         }
-        catch (Exception e) { Log.Write("setup, look: " + e.Message + " " + err.Result); return No("THIS DISC CANNOT BE READ", "Copy it to a drive of this PC, then show it again."); }
+        catch (Exception e)
+        {
+            Log.Write("setup, look: " + e.Message + " " + err.Result);
+#if LINUX
+            if (!Wine.Answers()) return No("CALYPSO\u2019S WINDOWS PART DOES NOT ANSWER", "Your disc is not the reason. Close Calypso, then start the AppImage once more with --repair. Your game and your saves are safe.");
+#endif
+            return No("THIS DISC CANNOT BE READ", "Copy it to a drive of this PC, then show it again.");
+        }
     }
 
     static JsonObject No(string head, string text) => new() { ["ok"] = false, ["head"] = head, ["text"] = text };
@@ -120,7 +128,8 @@ public static class PlayerSetup
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("setup: " + e.Message); return "Calypso cannot write in its folder. Move it to a place of its own" + (Os.Linux ? "." : ", for example C:\\Games."); }
             lanes = new(); stop = null; note = ""; left = -1; paused = asked = false;
-            var p = new Process { StartInfo = Script(string.IsNullOrEmpty(key) || Source(path) != path ? new[] { "run", Source(path) } : new[] { "run", path, key }), EnableRaisingEvents = true };
+            ProcessStartInfo how; try { how = Script(string.IsNullOrEmpty(key) || Source(path) != path ? new[] { "run", Source(path) } : new[] { "run", path, key }); } catch (IOException e) when (Os.Linux) { Log.Write("setup: " + e.Message); return e.Message; }
+            var p = new Process { StartInfo = how, EnableRaisingEvents = true };
             p.OutputDataReceived += (_, e) => Take(p, e.Data);
             p.ErrorDataReceived += (_, e) => Keep(e.Data);
             p.Exited += (_, _) => Ended(p);

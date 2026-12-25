@@ -18,6 +18,7 @@
  * pause_open() when it is laid out.
  */
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -157,6 +158,7 @@ void tm_pause_display(ppu_context* ctx, uint32_t self, int kind)
 /* ---- the training's lessons ----
  * 001A8560 (training, lesson, four or five numbers of texts) copies a lesson's texts when the training begins: head, "PERFORM 3 TIMES", name, and its sentence of
  * one or two lines. 001ABE18 shows them, once a picture. When the words are made anew (another device in the hand, another key), the copies are too. */
+double tm_fov_now(void);      /* tm_wide.cpp */
 void func_001A8560_lifted(ppu_context* ctx);
 void func_001ABE18_lifted(ppu_context* ctx);
 namespace {
@@ -169,6 +171,22 @@ void copy_lesson(ppu_context* ctx, uint32_t to, uint32_t room, uint32_t key, uin
         if (k == more && n + 1 < room) vm_write16(to + 2 * n++, '\n');
         for (uint32_t i = 0; n + 1 < room; i++) { const uint16_t c = vm_read16(p + 2 * i); if (!c) break; vm_write16(to + 2 * n++, c); } }
     vm_write16(to + 2 * n, 0);
+}
+/* The boxes behind the lessons' names and the controller beside them are things of the world: the title puts them 20 feet before the camera (001A7C90, 001AA3A0), the names
+ * over them are flat. With another FIELD OF VIEW the boxes shrank to the middle and the names stayed (12-24). As much nearer as the camera sees more: the size and the place of 100 %. */
+void lessons_keep_size(ppu_context* ctx, uint32_t t)
+{
+    constexpr uint32_t CAMERA_OF_VIEW = 0x006C0878u, CONTROLLER = 0xDC; constexpr float FEET = 20; const double k = tm_fov_now(); if (k == 1.0 || !t) return;
+    auto rf = [](uint32_t a) { const uint32_t v = vm_read32(a); float f; memcpy(&f, &v, 4); return f; };
+    Frame f(ctx); const uint32_t cam = f.call(CAMERA_OF_VIEW, 0); if (!cam) return;
+    float ahead[3], eye[3]; for (uint32_t i = 0; i < 3; i++) { ahead[i] = rf(cam + 0x2F0 + 4 * i); eye[i] = rf(cam + 0x310 + 4 * i); }
+    auto nearer = [&](uint32_t node) {
+        if (!node || !(vm_read8(node + 0xF) & 0x80)) return;      /* not shown */
+        float far_ = 0; for (uint32_t i = 0; i < 3; i++) far_ += (rf(node + 0x40 + 4 * i) - eye[i]) * ahead[i];
+        if (std::fabs(far_ - FEET) > 0.1f) return;      /* not put there in this picture */
+        for (uint32_t i = 0; i < 3; i++) { const float at = rf(node + 0x40 + 4 * i) + ahead[i] * (float)(FEET / k - FEET); uint32_t v; memcpy(&v, &at, 4); vm_write32(node + 0x40 + 4 * i, v); } };
+    nearer(vm_read32(t + CONTROLLER));
+    const uint32_t n = vm_read32(t + LESSONS); for (uint32_t i = 0; i < n && i < 32; i++) for (uint32_t part = 0x10C; part <= 0x18C; part += 0x20) nearer(vm_read32(t + vm_read32(t + 0x2C + 4 * i) * LESSON + part));
 }
 }   // namespace
 void func_001A8560(ppu_context* ctx)
@@ -186,12 +204,14 @@ void func_001ABE18(ppu_context* ctx)
         for (uint32_t i = 0; i < 64; i++) { const uint32_t* k = s_train.key[i], at = t + i * LESSON; if (!k[0]) continue; n++;
             copy_lesson(ctx, at + L_HEAD, 0x60, k[0], 0); copy_lesson(ctx, at + L_TIMES, 0x60, k[1], 0); copy_lesson(ctx, at + L_NAME, 0x60, k[2], 0); copy_lesson(ctx, at + L_SAYS, 0x100, k[3], k[4]); }
         fprintf(stderr, "[prompts] training: %d lessons with the new words\n", n); fflush(stderr); }
-    func_001ABE18_lifted(ctx);
+    func_001ABE18_lifted(ctx); lessons_keep_size(ctx, t);
 }
 
+void tm_detail_install(void);      /* tm_detail.cpp */
+void tm_bomb_lock_install(void);   /* tm_bomb_lock.cpp */
 void tm_game_pages_hook(void)      /* from the movies' first step on the game's thread: by then the loader has registered the game's functions */
 {
-    static bool done; if (done) return; done = true; tm_lobby_hook();
+    static bool done; if (done) return; done = true; tm_lobby_hook(); tm_detail_install(); tm_bomb_lock_install();
     s_fill = ppu_lookup_function(CONTROLS_FILL); s_open = ppu_lookup_function(DISPLAY_OPEN);
     if (s_fill) ppu_register_function(CONTROLS_FILL, fill);
     if (s_open) ppu_register_function(DISPLAY_OPEN, open_display);

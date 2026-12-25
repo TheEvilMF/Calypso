@@ -37,6 +37,7 @@ public sealed class Settings
         new("mblur", VKind.Bool, true),
         new("dblur", VKind.Bool, true),
         new("glow", VKind.Int, 100, 0, 200),
+        new("farDetail", VKind.Bool, false),
         new("fov", VKind.Int, 100, 80, 130, Step: 5),
         new("monitor", VKind.Int, 0, 0, 16),
         new("monitorName", VKind.Text, ""),
@@ -160,6 +161,7 @@ public sealed class Settings
     public bool DistanceBlur => (bool)Value("dblur")!;
     /// <summary>Percent; 100 = as the game asks.</summary>
     public int Glow => (int)Value("glow")!;
+    public bool FarDetail => (bool)Value("farDetail")!;
     public int Fov => (int)Value("fov")!;
     /// <summary>0 = the primary display; n = the n-th display Windows lists. Only for files without a <see cref="MonitorName"/>.</summary>
     public int Monitor => (int)Value("monitor")!;

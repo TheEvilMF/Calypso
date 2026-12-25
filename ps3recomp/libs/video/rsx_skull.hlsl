@@ -90,14 +90,14 @@ Bone skull_point(uint i, bool bits)
 Bone vs_skull(uint i : SV_VertexID) { return skull_point(i, false); }
 Bone vs_bit(uint i : SV_VertexID) { return skull_point(i, true); }
 float ggx(float3 n, float3 v, float3 l, float r) { float3 h = normalize(v + l); float a = r * r, nh = saturate(dot(n, h)), nv = saturate(dot(n, v)) + 1e-3, nl = saturate(dot(n, l)), d = nh * nh * (a * a - 1) + 1, k = a * 0.5; return a * a / (3.14159 * d * d) * nl / (4 * (nv * (1 - k) + k) * (nl * (1 - k) + k)) * (0.04 + 0.96 * pow(1 - saturate(dot(v, h)), 5)); }
-float4 ps_skull(Bone i) : SV_Target
+float4 raw_skull(Bone i)
 {
     const float4 c = COL.Sample(cl, i.u), t = NRM.Sample(cl, i.u), m = MAT.Sample(cl, i.u); const float3x3 M = float3x3(i.m0, i.m1, i.m2); const float3 nw = normalize(mul(t.xyz * 2 - 1, M)); float3 n = nw; const float ao = t.w, glow = c.w * c.w; const bool whole = i.k.y < 0.5;
     const float3 e = eye.xyz - i.w, v = normalize(e); const float away = length(e); const float3 q = whole ? to_own(i.w - at.xyz) / at.w : i.q;
     /* what is finer than its pictures: from the noise, for who is close */
     { const float3 g = mul(N.Sample(wr, i.q * 1.9).rgb + 0.6 * N.Sample(wr, i.q * 5.3 + 0.37).bgr - 0.8, M); n = normalize(n + (g - dot(g, n) * n) * 0.16 * (1 - ss(12, 60, away))); }
     /* charred: black in its hollows and beside its cracks, bone where it stands out; the farther away the harder, or it would be a cut-out */
-    const float far1 = ss(35, 90, away), out_ = ss(0.10, 0.62, m.b), open_ = pow(ao, lerp(2.0, 3.2, far1)) * lerp(0.45, 1, out_); const float3 alb = c.rgb * (1 - 0.70 * ss(0.02, 0.30, COL.SampleBias(cl, i.u, 3.5).a)) * lerp(0.10, 1.15, open_); const float rough = clamp(m.g, 0.18, 0.95);
+    const float far1 = ss(35, 90, away), out_ = ss(0.10, 0.62, m.b), open_ = pow(saturate(ao), lerp(2.0, 3.2, far1)) * lerp(0.45, 1, out_); const float3 alb = c.rgb * (1 - 0.70 * ss(0.02, 0.30, COL.SampleBias(cl, i.u, 3.5).a)) * lerp(0.10, 1.15, open_); const float rough = clamp(m.g, 0.18, 0.95);
     /* the sun, and the shade the skull throws on itself */
     float sh = 1; if (whole) { const float3 l = to_own(sun.xyz), no = to_own(nw); float x = 0.10; [loop] for (int k = 0; k < 7; k++) { const float d = dist(q + no * 0.06 + l * x); sh = min(sh, 6 * d / x); x += clamp(d, 0.08, 0.7); if (sh < 0.01 || x > 3.4) break; } sh = saturate(sh); }
     const float3 S = sunc.rgb * sunc.w * sh; const float3 stained = alb * float3(0.86, 0.33, 0.33);      /* of the light from outside it gives back red, or it would be yellow in the sun */
@@ -125,7 +125,7 @@ float jitter(float2 p) { const int2 i = (int2)p & 3; return (BAYER[i.y * 4 + i.x
 /* what burns: how much fuel is at place q of the skull; its bone all over, a little; the hollows of the eyes and of the mouth */
 float bone_fuel(float3 q) { return dist(q); }
 float2 hole_fuel(float3 q) { const float3 e = float3(abs(q.x), q.yz) - EYE; const float3 m = q - MOUTH; return float2((length((e + float3(0.02, 0.16, 0.02)) * float3(1, 0.70, 1.15)) - 0.095) * 1.45, length(m * float3(0.75, 0.6, 1)) - 0.22 - 0.25 * JAW); }      /* x: the eyes, a small hot point in a black hollow; y: the mouth */
-Out ps_flames(Flat a)
+Out raw_flames(Flat a)
 {
     Out o; o.c = 0; const float2 p = a.p.xy * pic.z; const float3 far_ = far_at(p); const float len = length(far_); const float3 v = far_ / len; const float end = len * share(Z.Load(int3(min(p, pic.xy - 1), 0))); o.z = end;
     const float S = at.w; if (S < 0.02) return o; const float3 rise = normalize(float3(0, 0, 1) * 10 - speed.xyz * 0.15), c = at.xyz + (float3(0, 0, 0.3) + rise * 1.1) * S - eye.xyz; const float R = ROUND * S, b = dot(c, v), dd = b * b - dot(c, c) + R * R; if (dd < 0) return o;
@@ -138,7 +138,7 @@ Out ps_flames(Flat a)
         if (all_ > 0.75) { t += max(dt, (all_ - 0.55) * S); continue; }
         /* tongues: the noise is drawn out along the way the fire goes, the fine of it bent by the coarse */
         const float4 n0 = N.SampleLevel(wr, flat * 0.21 + ro * (along * 0.085 - now * 0.34) + SEED * 7, 0); const float3 w = (n0.rgb - 0.5) * 0.30; const float4 n1 = N.SampleLevel(wr, flat * 0.46 + ro * (along * 0.20 - now * 0.62) + w, 0), n2 = N.SampleLevel(wr, flat * 1.15 + ro * (along * 0.50 - now * 1.15) + w * 1.6 + (n1.gbr - 0.5) * 0.25, 0);
-        const float n = n0.r * 0.36 + n1.r * 0.38 + n2.g * 0.26, sheet = pow(1 - abs(2 * n2.b - 1), 1.6), wide = 0.14 + 0.30 * n0.a;
+        const float n = n0.r * 0.36 + n1.r * 0.38 + n2.g * 0.26, sheet = pow(saturate(1 - abs(2 * n2.b - 1)), 1.6), wide = 0.14 + 0.30 * n0.a;
         const float bone = max(0.92 * ss(wide, -0.05, d0), max(0.86 * ss(wide * 1.3, -0.12, d1), max(0.70 * ss(wide * 1.4, -0.20, d2), 0.52 * ss(wide * 1.5, -0.28, d3)))), stir = (n1.g - 0.5) * 0.30 + (n2.r - 0.5) * 0.22, eyes = max(ss(0.22, -0.08, e0.x + stir), max(0.80 * ss(0.20, -0.10, e1.x + stir * 1.4), 0.55 * ss(0.18, -0.12, e2.x + stir * 1.7))), maw = max(ss(0.22, -0.08, e0.y + stir), max(0.86 * ss(0.20, -0.10, e1.y + stir * 1.4), 0.66 * ss(0.18, -0.12, e2.y + stir * 1.7))), hole = max(eyes, maw);
         float f = ss(0.94 - 0.70 * bone, 1.06 - 0.70 * bone, n) * (0.16 + 1.75 * sheet * sheet), g = ss(0.94 - 0.60 * hole, 1.08 - 0.62 * hole, n) * (0.25 + 1.30 * sheet) * (1 - 0.75 * exp(-dot(q - float3(0, 1.1, -0.46), q - float3(0, 1.1, -0.46)) * 7)); f *= front * lerp(0.02, 1, ss(0.10, 1.5, (end - t) / S));      /* before its face it is thin: the bone shows */
         const float hot = saturate(max(f * bone * 0.66, g * max(eyes * 0.95, maw * 0.36)));
@@ -147,12 +147,12 @@ Out ps_flames(Flat a)
     }
     o.c = float4(L * FIRE * saturate(S * 1.2), (1 - T) * 0.94); o.z = float2(end, near_); return o;
 }
-Out ps_empty(Flat a) { Out o; o.c = 0; const float2 p = a.p.xy * pic.z; o.z = length(far_at(p)) * share(Z.Load(int3(min(p, pic.xy - 1), 0))); return o; }
+Out raw_empty(Flat a) { Out o; o.c = 0; const float2 p = a.p.xy * pic.z; o.z = length(far_at(p)) * share(Z.Load(int3(min(p, pic.xy - 1), 0))); return o; }
 /* ---- the explosion: a ball of fire that bursts out, rolls, rises and goes out in dark smoke ---- */
 #define BALL_LIFE 2.6
 float ball_r() { return 17.5 * (1 - exp(-7 * BOOM)) + 1.8 * BOOM; }
 float3 ball_at() { const float r = ball_r(), h = at.z - FLOOR; float3 c = at.xyz; c.z = FLOOR + max(h, 0.62 * r) + 7.5 * BOOM * saturate(BOOM * 0.9); return c; }
-Out ps_ball(Flat a)
+Out raw_ball(Flat a)
 {
     Out o; o.c = 0; const float2 p = a.p.xy * pic.z; const float3 far_ = far_at(p); const float len = length(far_); const float3 v = far_ / len; const float end = len * share(Z.Load(int3(min(p, pic.xy - 1), 0))); o.z = end; if (BOOM < 0 || BOOM > BALL_LIFE) return o;
     const float T0 = BOOM, R = ball_r(), Rb = R * 1.25; const float3 c = ball_at() - eye.xyz; const float b = dot(c, v), dd = b * b - dot(c, c) + Rb * Rb; if (dd < 0) return o; const float h = sqrt(dd), t1 = min(b + h, end), t0 = max(b - h, 0.3); if (t1 <= t0) return o;
@@ -172,7 +172,7 @@ Out ps_ball(Flat a)
 }
 /* ---- the jet of the turbine: hard, narrow and white hot where it leaves, with the bright diamonds of a gas that is faster than sound, then it widens and rolls ---- */
 float jet_wide(float u) { return 1.12 + 3.3 * pow(ss(0.06, 1.05, u), 1.15); }
-Out ps_jet(Flat a)
+Out raw_jet(Flat a)
 {
     Out o; o.c = 0; const float2 p = a.p.xy * pic.z; const float3 far_ = far_at(p); const float len = length(far_); const float3 v = far_ / len; const float end = len * share(Z.Load(int3(min(p, pic.xy - 1), 0))); o.z = end; const float LL = jway.w * jmore.w; if (LL < 0.3) return o;
     const float3 n = jway.xyz, m = eye.xyz - jet.xyz; const float vn = dot(v, n), mn = dot(m, n); const float3 d = v - n * vn, k_ = m - n * mn; const float R = 5.6 + length(jbend.xyz) * LL * LL, A = max(dot(d, d), 1e-5), B = dot(d, k_), CC = dot(k_, k_) - R * R, D_ = B * B - A * CC; if (D_ < 0) return o;
@@ -204,7 +204,7 @@ Puff vs_puff(uint i : SV_VertexID, uint k : SV_InstanceID)
     const float3 e = P - eye.xyz; const float away = length(e); if (away < R * 0.6 + 1) return o; const float2 q = QUAD[i % 6]; const float3 s = normalize(cross(e, float3(0, 0, 1))), v = cross(s, e / away); const float w = r.x * TAU + eye.w * (r.y - 0.5) * 0.9; const float2 g = float2(q.x * 2 - 1, q.y);
     P += (s * g.x + v * g.y) * R; o.p = on_screen(P); o.u = rot(g, w); o.w = float2(away, R); o.k = float4(thick * ss(R * 0.6 + 2, R * 1.4 + 12, away), r.z + k * 0.31, red, orange); o.d = rot(float2(dot(sun.xyz, s), dot(sun.xyz, v)) * sun.w * sunc.w + float2(0, 0.6), w); o.d /= max(length(o.d), 1e-3); return o;
 }
-Out ps_puff(Puff i)
+Out raw_puff(Puff i)
 {
     Out o; const float2 px = i.p.xy * pic.z; const float3 far_ = far_at(px); const float end = length(far_) * share(Z.Load(int3(min(px, pic.xy - 1), 0))); o.z = end; const float r2 = dot(i.u, i.u); if (r2 >= 1) { o.c = 0; return o; } const float bulge = sqrt(1 - r2);
     const float3 w0 = float3(i.u * 0.26 + i.k.y, i.k.y * 0.7 + eye.w * 0.05); const float4 n = N.SampleLevel(wr, w0, 0); const float3 w1 = float3(i.u * 0.62 + i.k.y * 1.7 + (n.gb - 0.5) * 0.25, i.k.y + eye.w * 0.09), w2 = float3(i.u * 1.45 - i.k.y * 1.1 + (n.rg - 0.5) * 0.45, i.k.y + eye.w * 0.16); const float4 n1 = N.SampleLevel(wr, w1, 0), n2 = N.SampleLevel(wr, w2, 0); const float lump = n.r * 0.42 + n1.r * 0.36 + n2.g * 0.22, body = bulge + (lump - 0.60) * 2.0; const float a = saturate(body * 1.2) * ss(0, 0.45, 1 - r2) * i.k.x * saturate((end - i.w.x) / (i.w.y * 0.5) + 0.35);
@@ -212,7 +212,7 @@ Out ps_puff(Puff i)
     const float2 l = float2(i.d.x, i.d.y) * 0.16; const float lit_ = saturate(0.5 + (lump - (N.SampleLevel(wr, w0 + float3(l * 0.26, 0), 0).r * 0.42 + N.SampleLevel(wr, w1 + float3(l * 0.62, 0), 0).r * 0.36 + n2.g * 0.22)) * 4.0 + 0.30 * dot(i.u, i.d)); const float3 lit = i.c * (sunc.rgb * sunc.w * (0.10 + 0.62 * lit_) + lerp(dn.rgb, up.rgb, 0.35 + 0.6 * lit_) * 0.95) + i.c * (LIGHT * i.k.z * 2.2 + fire(0.5) * i.k.w * 1.6) * (0.5 + n1.r); o.c = float4(lit * a, a); return o;
 }
 /* the sixteen places a ray can begin at, together: each of the small picture's points takes the mean of the 4 x 4 round it that lie on the same surface */
-float4 ps_soft(Flat a) : SV_Target
+float4 raw_soft(Flat a)
 {
     const int2 p = (int2)a.p.xy; const float end = D.Load(int3(p, 0)).x; float4 s = 0; float W = 0;
     [unroll] for (int y = -2; y < 2; y++) [unroll] for (int x = -2; x < 2; x++) { const int2 q = clamp(p + int2(x, y), (int2)part.xy, (int2)part.zw - 1); const float w = 1 / (0.03 * end + 1e-3 + abs(D.Load(int3(q, 0)).x - end)); s += C.Load(int3(q, 0)) * w; W += w; } return s / W;
@@ -222,9 +222,9 @@ float4 small_at(float2 p, float end)
 {
     const float2 q = p / pic.z - 0.5, f = frac(q); const int2 b = (int2)floor(q); float4 s = 0; float W = 0; [unroll] for (int i = 0; i < 4; i++) { const int2 o = int2(i & 1, i >> 1), g = clamp(b + o, (int2)part.xy, (int2)part.zw - 1); const float w = (i & 1 ? f.x : 1 - f.x) * (i >> 1 ? f.y : 1 - f.y) / (0.02 * end + 1e-3 + abs(D.Load(int3(g, 0)).x - end)); s += C.Load(int3(g, 0)) * w; W += w; } return s / max(W, 1e-6);
 }
-float4 ps_over(Flat a) : SV_Target { const float4 s = small_at(a.p.xy, length(far_at(a.p.xy)) * share(Z.Load(int3(a.p.xy, 0)))); return s; }
+float4 raw_over(Flat a) { const float4 s = small_at(a.p.xy, length(far_at(a.p.xy)) * share(Z.Load(int3(a.p.xy, 0)))); return s; }
 /* the hot air round the jet and beyond its end: what stands behind it trembles. SC: a copy of this part of the scene */
-float4 ps_air(Flat a) : SV_Target
+float4 raw_air(Flat a)
 {
     const float2 p = a.p.xy; const float LL = jway.w * jmore.w; const float3 far_ = far_at(p), v = normalize(far_), n = jway.xyz, m = eye.xyz - jet.xyz; const float end = length(far_) * share(Z.Load(int3(p, 0))), b = dot(v, n), e = dot(m, n), t0 = clamp((b * e - dot(m, v)) / max(1 - b * b, 1e-3), 0, end), x = clamp(e + b * t0, 0, LL * 1.35); const float3 c = jet.xyz + n * x + jbend.xyz * x * x; const float t = clamp(dot(c - eye.xyz, v), 0, end); const float3 P = eye.xyz + v * t; const float3 q0 = P - c; const float r = length(float3(q0.xy, q0.z > 0 ? q0.z * 0.62 : q0.z)), wide = 1.9 + 4.4 * x / max(LL, 1);      /* it rises */
     const float s = exp(-r * r / (wide * wide) * 1.3) * ss(0, 2.5, x) * ss(LL * 1.36, LL * 0.9, x) * ss(0.2, 0.9, jmore.w) * ss(3, 10, t) * ss(0, 3, end - t); clip(s - 0.02);
@@ -235,7 +235,7 @@ float4 ps_air(Flat a) : SV_Target
 struct Lay { float4 c : SV_Target0; float4 k : SV_Target1; };
 float reach(float d, float R) { const float x = d / (R * R), y = saturate(1 - x * x); return y * y; }      /* nothing any more R feet away: skull_where of rsx_skull.h draws no further */
 float falls(float3 n, float3 a, float d, float wrap) { return saturate(dot(n, a) / sqrt(d) * (1 - wrap) + wrap); }
-Lay ps_light(Flat a_)
+Lay raw_light(Flat a_)
 {
     Lay o; o.c = 0; o.k = 1; const float z = Z.Load(int3(a_.p.xy, 0)); if (z > 0.99999) return o; const float3 far_ = far_at(a_.p.xy); const float len = length(far_), sz = share(z); const float3 P = eye.xyz + far_ * sz, v = -far_ / len; float3 add = 0, mul = 1, l = 0; float3 n;
     {   /* which way the surface looks: from its neighbours, those on the same surface */
@@ -253,7 +253,7 @@ Lay ps_light(Flat a_)
     }
     /* the caught car glows all over, its edges most, and light creeps over it */
     [branch] if (held.w > 0 && lash.w > 0) {
-        const float3 a = P - held.xyz; const float d = length(a * float3(1, 1, 1.25)), body = ss(held.w * 0.62, held.w * 0.46, d) * ss(0.15, 0.7, P.z - more.w) * (1 - ss(0.70, 0.88, n.z) * ss(0.5, -0.7, P.z - held.z)); [branch] if (body > 0) { const float nv = saturate(dot(n, v)), st = floor(eye.w * 20); const float3 j_ = hash3(st * 1.7) * 0.21; const float4 n1 = N.SampleLevel(wr, a * 0.050 + j_, 0), n2 = N.SampleLevel(wr, a * 0.105 - j_ + (n1.gbr - 0.5) * 0.10, 0); const float vein = (pow(1 - abs(2 * n1.r - 1), 22) * ss(0.42, 0.60, n2.g) + 0.7 * pow(1 - abs(2 * n2.r - 1), 26) * ss(0.45, 0.62, n1.g)), beat_ = 0.8 + 0.4 * hash(floor(eye.w * 20) + 3); l *= 1 - 0.55 * body; add += body * lash.w * beat_ * (RED * (0.006 + 0.55 * pow(1 - nv, 5)) + lerp(RED, PALE, 0.7) * vein * 1.6); l += LIGHT * 0.30 * body * lash.w * beat_; }      /* its own paint stays to be seen between them */
+        const float3 a = P - held.xyz; const float d = length(a * float3(1, 1, 1.25)), body = ss(held.w * 0.62, held.w * 0.46, d) * ss(0.15, 0.7, P.z - more.w) * (1 - ss(0.70, 0.88, n.z) * ss(0.5, -0.7, P.z - held.z)); [branch] if (body > 0) { const float nv = saturate(dot(n, v)), st = floor(eye.w * 20); const float3 j_ = hash3(st * 1.7) * 0.21; const float4 n1 = N.SampleLevel(wr, a * 0.050 + j_, 0), n2 = N.SampleLevel(wr, a * 0.105 - j_ + (n1.gbr - 0.5) * 0.10, 0); const float vein = (pow(saturate(1 - abs(2 * n1.r - 1)), 22) * ss(0.42, 0.60, n2.g) + 0.7 * pow(saturate(1 - abs(2 * n2.r - 1)), 26) * ss(0.45, 0.62, n1.g)), beat_ = 0.8 + 0.4 * hash(floor(eye.w * 20) + 3); l *= 1 - 0.55 * body; add += body * lash.w * beat_ * (RED * (0.006 + 0.55 * pow(1 - nv, 5)) + lerp(RED, PALE, 0.7) * vein * 1.6); l += LIGHT * 0.30 * body * lash.w * beat_; }      /* its own paint stays to be seen between them */
         l += LIGHT * lash.w * 34 * falls(n, -a, dot(a, a), 0.25) / (dot(a, a) + 14) * (1 - body) * reach(dot(a, a), 58);
         [branch] if (heldv.w + drag[0].w >= 0 && P.z - more.w < 2 && d < 90) {      /* where its wheels were dragged the road is torn and still hot */
             float hot = 0, dark = 0; const float n1 = N.SampleLevel(wr, float3(P.xy * 0.23, 0.6), 0).r; [loop] for (int k = 0; k < 23; k++) { const float4 A = drag[k], B = drag[k + 1]; if (B.w < 0) break; const float2 e = B.xy - A.xy, g = P.xy - A.xy; const float ll = max(dot(e, e), 1e-3), al = sqrt(ll), t = dot(g, e) / ll; if (t < -0.02 || t > 1.02 || abs(P.z - lerp(A.z, B.z, t)) > 0.8) continue; const float s_ = (g.y * e.x - g.x * e.y) / al, y = abs(s_) - 2.9; if (abs(y) > 0.8) continue;
@@ -338,7 +338,7 @@ Bolt vs_bolt(uint i : SV_VertexID, uint k : SV_InstanceID)
     const float3 whole_ = w.b - w.a; const float slim = glow_ ? 1 : lerp(0.30, 1, ss(0.10, 0.80, length(cross(whole_, v)) / max(length(whole_) * away, 1e-6)));      /* there its breaks are squeezed together: narrower, or they would be splinters */
     const float core = max(w.wide * thin * slim, px * (k == 1 ? 1.5 : 0.8)), wide = glow_ ? w.strip : max(w.strip * (0.4 + 0.6 * thin) * slim, core * 2.8); o.u = float3(q.y, w.lit * on * along_it * (w.dies > 0 ? 1 - t * t : 1) * (glow_ ? ss(1.5, 14, away) : clamp(w.wide * thin / core, 0.45, 1) * ss(1.5, 7, away)), core / wide); o.w = float2(away, t); o.k = glow_ ? 0 : 1; o.p = on_screen(P + s * q.y * wide); return o;
 }
-float4 ps_bolt(Bolt i) : SV_Target
+float4 raw_bolt(Bolt i)
 {
     const float behind = length(far_at(i.p.xy)) * share(Z.Load(int3(i.p.xy, 0))); const float3 near__ = i.k == 1 ? 0.6 : 0.1; const float soft = saturate((behind - i.w.x) * (i.k == 1 ? 3 : 0.5) + near__.x); float3 c;
     if (i.k == 3) { const float r = length(i.u.xz); const float2 q = float2(i.u.x, i.u.z > 0 ? i.u.z * 0.55 : i.u.z); const float d = dot(q, q); c = (CORE * 1.25 * exp(-d * 210) + PALE * 0.55 * exp(-d * 60) + RED * 0.42 * exp(-r * 7)) * ss(1, 0.6, r); }
@@ -354,9 +354,9 @@ Fan vs_fan(uint i : SV_VertexID)
 {
     Fan o; o.p = float4(0, 0, -2, 1); o.u = 0; o.w = 0; if (abs(sweep.x) < 2 || whip.w <= 0 || held.w > 0) return o; const float2 q = QUAD[i % 6]; const uint c = i / 6; const float u = (c % FANS + q.x) / FANS, a = -sweep.x * u * 0.11, r = (c / FANS + q.y * 0.5 + 0.5) / RADS; Arc w = whip_arc(); w.rough = 0; const float3 A = w.a, d = along(w, r, 99) - A; float3 P = A + float3(rot(d.xy, a), d.z); P.z = max(P.z, ground(P.xy) + 0.1); o.u = float2(u, r); o.w = length(P - eye.xyz); o.p = on_screen(P); return o;
 }
-float4 ps_fan(Fan i) : SV_Target
+float4 raw_fan(Fan i)
 {
-    const float behind = length(far_at(i.p.xy)) * share(Z.Load(int3(i.p.xy, 0))), soft = saturate((behind - i.w) * 0.7) * ss(3, 14, i.w); const float4 n = N.SampleLevel(wr, float3(i.u.y * 3.1, i.u.x * 0.10 + eye.w * 0.6, SEED), 0); return float4(RED * 0.42 * pow(1 - i.u.x, 2.5) * i.u.y * i.u.y * ss(1.0, 0.96, i.u.y) * (0.45 + 0.9 * n.b) * whip.w * soft, 0);
+    const float behind = length(far_at(i.p.xy)) * share(Z.Load(int3(i.p.xy, 0))), soft = saturate((behind - i.w) * 0.7) * ss(3, 14, i.w); const float4 n = N.SampleLevel(wr, float3(i.u.y * 3.1, i.u.x * 0.10 + eye.w * 0.6, SEED), 0); return float4(RED * 0.42 * pow(saturate(1 - i.u.x), 2.5) * i.u.y * i.u.y * ss(1.0, 0.96, i.u.y) * (0.45 + 0.9 * n.b) * whip.w * soft, 0);
 }
 /* ================================================================== sparks: each has its own birth and its own way, worked out from the time alone */
 struct Spark { float4 p : SV_Position; float2 u : U; float3 c : C; float w : W; };
@@ -383,7 +383,7 @@ Spark vs_spark(uint i : SV_VertexID, uint k : SV_InstanceID)
     const float3 e = P - eye.xyz; const float away = length(e), px = away * length(ry.xyz) / length(r0.xyz + rx.xyz * pic.x * 0.5 + ry.xyz * pic.y * 0.5), u = t / life, own_ = 0.35 + 1.3 * hash(k * 1.9 + 0.3), w = clamp(wide * own_, px * 0.9, px * max(1.2, pic.y * 0.0017)); float3 along_ = V * stretch * (0.6 + 0.8 * own_); const float al = length(along_); along_ *= clamp(al, w * 2, px * pic.y * 0.055) / max(al, 1e-3); const float3 side = normalize(cross(along_, e) + 1e-6);
     P -= along_ * (1 - q.x); P += side * q.y * w * (0.25 + 0.75 * q.x); o.p = on_screen(P); o.u = float2(q.x, q.y); o.w = away; o.c = (jet_ || (k >= SP_HELD && k % 3 != 0) ? fire(1 - 0.75 * u) * 2.2 : lerp(lerp(CORE * 3.4, PALE * 2.8, ss(0, 0.35, u)), RED * 1.6, ss(0.3, 0.9, u))) * bright * ss(1, 0.7, u) * min(1, wide * own_ / w + 0.15) * ss(3, 14, away) * (0.6 + 0.8 * hash(floor(eye.w * 30) + k)); return o;
 }
-float4 ps_spark(Spark i) : SV_Target { const float behind = length(far_at(i.p.xy)) * share(Z.Load(int3(i.p.xy, 0))); const float x = i.u.x * i.u.x * ss(1.0, 0.90, i.u.x), y = 1 - i.u.y * i.u.y; return float4(i.c * x * y * step(i.w - 0.3, behind), 0); }
+float4 raw_spark(Spark i) { const float behind = length(far_at(i.p.xy)) * share(Z.Load(int3(i.p.xy, 0))); const float x = i.u.x * i.u.x * ss(1.0, 0.90, i.u.x), y = 1 - i.u.y * i.u.y; return float4(i.c * x * y * step(i.w - 0.3, behind), 0); }
 /* ================================================================== the wave: a flat ring of light red over the ground */
 struct Ring { float4 p : SV_Position; float3 u : U; float w : W; };
 #define RINGS 96
@@ -391,12 +391,32 @@ Ring vs_ring(uint i : SV_VertexID)
 {
     Ring o; o.p = float4(0, 0, -2, 1); o.u = 0; o.w = 0; if (BOOM < 0 || BOOM > 1.6) return o; const float2 q = QUAD[i % 6]; const float a = (i / 6 + q.x) / RINGS * TAU, u = q.y * 0.5 + 0.5, R = ring_r(), r = max(R - lerp(min(R, 15), 0, u), 0); float3 P = float3(at.xy + float2(cos(a), sin(a)) * r, 0); P.z = ground(P.xy) + 0.35 + 0.25 * u; o.u = float3(u, a, R); o.w = length(P - eye.xyz); o.p = on_screen(P); return o;
 }
-float4 ps_ring(Ring i) : SV_Target
+float4 raw_ring(Ring i)
 {
     const float behind = length(far_at(i.p.xy)) * share(Z.Load(int3(i.p.xy, 0))), soft = saturate((behind - i.w) * 0.6 + 0.15) * ss(2, 9, i.w); const float2 c = float2(cos(i.u.y), sin(i.u.y)); const float4 n = N.SampleLevel(wr, float3(c * i.u.z * 0.030, i.u.x * 0.35 - BOOM * 0.9), 0), n1 = N.SampleLevel(wr, float3(c * 2.6, i.u.x * 0.16 - BOOM * 1.3), 0);
-    const float front = ss(1.0, 0.955, i.u.x) * exp(-(1 - i.u.x) * 9), tail = pow(i.u.x, 3) * (0.25 + 1.1 * ss(0.38, 0.75, n1.b * 0.6 + n.r * 0.4)), fade = exp(-BOOM * 2.3) * ss(1.6, 1.1, BOOM); return float4((CORE * 1.3 * front * front + RED * 1.5 * front + RED * 0.75 * tail * ss(1.0, 0.97, i.u.x)) * fade * soft, 0);
+    const float front = ss(1.0, 0.955, i.u.x) * exp(-(1 - i.u.x) * 9), tail = pow(saturate(i.u.x), 3) * (0.25 + 1.1 * ss(0.38, 0.75, n1.b * 0.6 + n.r * 0.4)), fade = exp(-BOOM * 2.3) * ss(1.6, 1.1, BOOM); return float4((CORE * 1.3 * front * front + RED * 1.5 * front + RED * 0.75 * tail * ss(1.0, 0.97, i.u.x)) * fade * soft, 0);
 }
 /* For upscalers: where something is drawn that no motion is known of, 0..1. */
-float4 ps_cover(Flat a) : SV_Target { return saturate(ps_over(a).a * 1.3); }
+float4 ps_cover(Flat a) : SV_Target { return saturate(raw_over(a).a * 1.3); }
 float4 ps_cover_bone(Bone i) : SV_Target { return i.p.z <= Z.Load(int3(i.p.xy, 0)) + 2e-6 ? 0.85 : 0; }
-float4 ps_cover_bolt(Bolt i) : SV_Target { return saturate(dot(ps_bolt(i).rgb / max(disp.rgb, 1e-3), 0.5)); }
+float4 ps_cover_bolt(Bolt i) : SV_Target { return saturate(dot(raw_bolt(i).rgb / max(disp.rgb, 1e-3), 0.5)); }
+
+/* ================================================================== what leaves for the scene
+ * One value that is no number, or without end, and the title's glow spreads it over half the picture as black blocks. The skull did that under Linux with Mesa: pow(1 - x, 2.5) with an x that the
+ * card had put a hair over 1 at the edge of a triangle (2026-12-25). Cards differ in that, so nothing leaves here that is not a number. By its bits: a compiler may take x != x for never. */
+float4 fit(float4 c) { const uint4 b = asuint(c) & 0x7FFFFFFFu; return clamp(float4(b.x < 0x7F800000u ? c.x : 0, b.y < 0x7F800000u ? c.y : 0, b.z < 0x7F800000u ? c.z : 0, b.w < 0x7F800000u ? c.w : 0), -30000, 30000); }
+float2 fit(float2 z) { const uint2 b = asuint(z) & 0x7FFFFFFFu; return clamp(float2(b.x < 0x7F800000u ? z.x : 0, b.y < 0x7F800000u ? z.y : 0), -65000, 65000); }      /* how far away something is */
+float4 ps_skull(Bone i) : SV_Target { return fit(raw_skull(i)); }
+Out ps_flames(Flat a) { Out o = raw_flames(a); o.c = fit(o.c); o.z = fit(o.z); return o; }
+Out ps_empty(Flat a) { Out o = raw_empty(a); o.c = fit(o.c); o.z = fit(o.z); return o; }
+Out ps_ball(Flat a) { Out o = raw_ball(a); o.c = fit(o.c); o.z = fit(o.z); return o; }
+Out ps_jet(Flat a) { Out o = raw_jet(a); o.c = fit(o.c); o.z = fit(o.z); return o; }
+Out ps_puff(Puff i) { Out o = raw_puff(i); o.c = fit(o.c); o.z = fit(o.z); return o; }
+float4 ps_soft(Flat a) : SV_Target { return fit(raw_soft(a)); }
+float4 ps_over(Flat a) : SV_Target { return fit(raw_over(a)); }
+float4 ps_air(Flat a) : SV_Target { return fit(raw_air(a)); }
+Lay ps_light(Flat a_) { Lay o = raw_light(a_); o.c = fit(o.c); o.k = fit(o.k); return o; }
+float4 ps_bolt(Bolt i) : SV_Target { return fit(raw_bolt(i)); }
+float4 ps_fan(Fan i) : SV_Target { return fit(raw_fan(i)); }
+float4 ps_spark(Spark i) : SV_Target { return fit(raw_spark(i)); }
+float4 ps_ring(Ring i) : SV_Target { return fit(raw_ring(i)); }

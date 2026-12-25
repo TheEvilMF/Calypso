@@ -120,6 +120,7 @@ void func_0035AE68(ppu_context* ctx)      /* (name of the set, number) -> UTF-16
         const uint32_t four = vm_read32(set); const bool trans = four == 0x7472616Eu && vm_read16(set + 4u) == 0x7300u, notrans = four == 0x6E6F7472u && vm_read32(set + 4u) == 0x616E7300u;
         if (trans || notrans) if (const uint32_t at = text_at(trans, id)) { ctx->gpr[3] = at; return; } }
     ORIGINAL(0035AE68);
+    if (id == 0x2D4Cu) tm_newcars_announcer(ctx);      /* "%ls was destroyed by %ls": asked for once a player at this PC in the moment somebody is destroyed (26AB10), right behind the announcer's own turn (2696D0) */
 }
 LIFTED(003D308C);
 void func_003D308C(ppu_context* ctx) { ORIGINAL(003D308C); for (uint32_t k = 0; k < TM_NEWCARS; k++) vm_write32(0x017BBA30u + 4u * own_row(k), text_at(false, tm_newcar_type(k) + 100u)); }      /* the table of the names */

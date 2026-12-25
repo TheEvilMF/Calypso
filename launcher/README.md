@@ -155,6 +155,7 @@ suits this PC (below), and a reset of them ends there.
   "mblur": true,
   "dblur": true,
   "glow": 100,
+  "farDetail": false,
   "fov": 100,
   "monitor": 0,
   "musicVolume": 0.5,
@@ -203,6 +204,7 @@ The `play.bat` column is the word that has the same effect (`play.bat hd sharp 3
 | `ao` | true/false (true) | - | false: `LD_TM_AO=0` (ambient occlusion off). |
 | `mblur` | true/false (true) | - | false: `LD_TM_MBLUR=0` (motion blur off). |
 | `dblur` | true/false (true) | - | false: `LD_TM_SOFT=0` (the blur in the distance off). |
+| `farDetail` | true/false (false) | - | true: `TM_DETAIL=1`: no rough far-away models; small things and effects are seen from further away. |
 | `fov` | 80..130 in fives (100) | - | not 100: `TM_FOV=<percent>`: how much of the arena the camera shows in a match. |
 | `glow` | 0..200 (100) | - | not 100: `LD_TM_GLOW=<percent>`. |
 | `monitorName` | a screen's own id, or empty (empty) | - | `PS3_MONITOR=<id>`: the screen the game is on; empty = the main one, and so is one that is not connected. The ids are `calypso_pc.exe describe`'s. |
@@ -253,7 +255,7 @@ for this PC" are in `twistedmetal\src\tm_presets.h`, once, for the game's own pa
 `calypso_pc.exe describe <id or size of the screen>` (`Paths.PcTool`, `Services\PcInfo.cs`): one JSON object with the card, the
 sets and the best one. Without that program there are no cards, and everything else works.
 
-The launcher-only game keys (`monitorName`, `refresh`, `windowSize`, `aniso`, `ao`, `mblur`, `dblur`, `glow`, `fov`, `fpsLimit`, `hdrPaper`, `hdrPeak`, `hdrDark`, `hdrMiddle`, `hdrHighlights`, `hdrColor`, the three of the HUD, the three of the performance display, `borders`) each equal setting that
+The launcher-only game keys (`monitorName`, `refresh`, `windowSize`, `aniso`, `ao`, `mblur`, `dblur`, `glow`, `farDetail`, `fov`, `fpsLimit`, `hdrPaper`, `hdrPeak`, `hdrDark`, `hdrMiddle`, `hdrHighlights`, `hdrColor`, the three of the HUD, the three of the performance display, `borders`) each equal setting that
 variable before running play.bat, which passes such variables on. Calypso owns them: the same variables in the
 player's own environment are removed (below), so Calypso's "off" and defaults are what the game gets.
 
@@ -290,7 +292,7 @@ TM_PC_TOOL=<calypso_pc.exe>          (`Paths.PcTool`: the guard of a refresh rat
 Removed from what the launcher passes on unless a choice sets them: the variables play.bat clears
 (`LD_ALLOW_TEARING LD_PRESENT_INTERVAL PS3_FULLSCREEN LD_SCALE LD_EVIL_HD LD_TEX_DUMP LD_HDR LD_FXAA`)
 and the ones Calypso's own settings decide (`LD_SHARPEN LD_FPS_LIMIT PS3_MONITOR LD_HDR_PAPER LD_HDR_PEAK LD_HDR_DARK LD_HDR_MIDDLE LD_HDR_HIGHLIGHTS LD_HDR_COLOR LD_ANISO LD_TM_AO LD_TM_MBLUR LD_TM_SOFT LD_TM_GLOW TM_BORDERS
-PS3_REFRESH PS3_REFRESH_KEPT PS3_WINDOW TM_PC_TOOL TM_HUD TM_PERF TM_PERF_CORNER TM_PERF_KEY`;
+PS3_REFRESH PS3_REFRESH_KEPT PS3_WINDOW TM_PC_TOOL TM_DETAIL TM_HUD TM_PERF TM_PERF_CORNER TM_PERF_KEY`;
 play.bat passes these on from its console, Calypso does not). Everything else in the launcher's own environment
 passes on to the game, as with play.bat, so for example `set TM_HAVOK_PPU=0` (no Calypso
 setting) before starting `Calypso.exe` works as it did before `play.bat`.

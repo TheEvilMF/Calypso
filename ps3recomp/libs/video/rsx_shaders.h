@@ -11,19 +11,22 @@
 static rsx_store g_ld_store;
 static INIT_ONCE g_ld_store_once = INIT_ONCE_STATIC_INIT;
 static volatile LONG g_ld_n_compiled, g_ld_n_kept;
+/* The folder of what is kept about shaders and the graphics card (made when missing); 0 = nothing is kept. */
+static int ld_store_dir(char* dir, size_t size)
+{
+    const char* const e = getenv("RSX_SHADER_CACHE_DIR"); if (getenv("RSX_NO_SHADER_DISK_CACHE")) return 0;
+    if (e && *e) { snprintf(dir, size, "%s", e); CreateDirectoryA(dir, NULL); return 1; }
+    /* beside the program, not in the current directory: every start has to find the same one */
+    char exe[RSX_STORE_PATH - 64]; DWORD n = GetModuleFileNameA(NULL, exe, sizeof exe); while (n && exe[n - 1] != '\\' && exe[n - 1] != '/') n--;
+    snprintf(dir, size, "%.*scache", (int)n, exe); CreateDirectoryA(dir, NULL);
+    snprintf(dir, size, "%.*scache\\rsx_shader_cache_v2", (int)n, exe); CreateDirectoryA(dir, NULL);
+    return 1;
+}
 static BOOL CALLBACK ld_store_first(PINIT_ONCE once, PVOID unused, PVOID* unused2)
 {
     (void)once; (void)unused; (void)unused2;
-    char dir[RSX_STORE_PATH - 32] = "", path[RSX_STORE_PATH] = ""; const char* const e = getenv("RSX_SHADER_CACHE_DIR");
-    if (!getenv("RSX_NO_SHADER_DISK_CACHE")) {
-        if (e && *e) { snprintf(dir, sizeof dir, "%s", e); CreateDirectoryA(dir, NULL); }
-        else {      /* beside the program, not in the current directory: every start has to find the same one */
-            char exe[RSX_STORE_PATH - 64]; DWORD n = GetModuleFileNameA(NULL, exe, sizeof exe); while (n && exe[n - 1] != '\\' && exe[n - 1] != '/') n--;
-            snprintf(dir, sizeof dir, "%.*scache", (int)n, exe); CreateDirectoryA(dir, NULL);
-            snprintf(dir, sizeof dir, "%.*scache\\rsx_shader_cache_v2", (int)n, exe); CreateDirectoryA(dir, NULL);
-        }
-        snprintf(path, sizeof path, "%s\\shaders.store", dir);
-    }
+    char dir[RSX_STORE_PATH - 32], path[RSX_STORE_PATH] = "";
+    if (ld_store_dir(dir, sizeof dir)) snprintf(path, sizeof path, "%s\\shaders.store", dir);
     LARGE_INTEGER f, t0, t1; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
     const int ok = rsx_store_open(&g_ld_store, path);
     QueryPerformanceCounter(&t1);

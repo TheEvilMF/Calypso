@@ -103,15 +103,16 @@ static class Program
     static int Open(bool devTools, string? shotDir, bool updated)
     {
         // one launcher at a time: a second start brings the open one forward (--shot runs are left alone)
-        Mutex? one = null;
+        OneLauncher? one = null;
         if (shotDir == null)
         {
-            one = new Mutex(true, OneName, out var mine);
-            if (!mine)
+            one = OneLauncher.Take();
+            if (one == null) Log.Write("already open: bringing that window forward");
+            // (Linux: the other one may be just starting, just closing, or an update may be put in place: it answers in a moment, or it is gone and this one opens)
+            for (var t = System.Diagnostics.Stopwatch.StartNew(); one == null; Thread.Sleep(300), one = OneLauncher.Take())
             {
-                Log.Write("already open: bringing that window forward");
-                WinHost.ActivateExisting();
-                return 0;
+                if (WinHost.ActivateExisting() || !Os.Linux) return 0;
+                if (t.Elapsed.TotalSeconds > 60) { Log.Write("the open one does not answer"); if (!updated) WinHost.ShowError("Calypso is open already, but it does not answer. Restart the PC, then start it again."); return 0; }
             }
         }
 

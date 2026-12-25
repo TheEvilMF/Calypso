@@ -1,7 +1,7 @@
 # Credits
 
 *Twisted Metal* (2012) was made by Eat Sleep Play and published by Sony Computer Entertainment. You play it from your own
-disc. The models of the three new cars are in the download, not in this source.
+disc. The models of the four new cars are in the download, not in this source.
 
 ## What Calypso stands on
 
@@ -29,8 +29,11 @@ Both folders hold our changed copies, not the originals.
 
 ## Parts that only the download has
 
-Real-ESRGAN and ncnn (Evil HD), NVIDIA DLSS, AMD FSR, Intel XeSS, Python, PyCryptodome, Rust, LLVM, .NET, WebView2 and the
+Real-ESRGAN and ncnn (Evil HD), AMD FSR, Intel XeSS, Python, PyCryptodome, Rust, LLVM, .NET, WebView2 and the
 Visual C++ runtime. The download carries the licence of each in its folder `licenses`.
+
+The Linux version also carries Wine (Proton's), DXVK, vkd3d-proton, Electron with Chromium and FFmpeg, the Barlow letters and the
+AppImage runtime. Who made them, where their source code is and under which licence they are: `tools/linux/Linux-parts.txt`.
 
 ## Thank you
 

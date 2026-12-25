@@ -1,0 +1,41 @@
+#!/bin/sh
+# Calypso.AppImage starts here. What it carries cannot be written to, and Calypso updates itself: so its own files lie in the player's folder (~/.local/share/calypso) and the AppImage puts them there
+# (the first time, and when it is the newer one); then the launcher of that folder runs, with the Wine and the window's engine that lie in here.
+#   --check      what this PC has for it and what is missing        --repair    looks through every file once more, puts the missing ones back
+#   --menu       Calypso in the desktop's menu        --no-menu  out of it again
+here=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+# Without FUSE (--appimage-extract-and-run) all of this lies unpacked in /tmp, 1.7 GB, often in memory. The runtime says it takes that away and does not (20251108): done here, when nothing runs out of it any more.
+case "$here" in */appimage_extracted_*) if [ -z "$CALYPSO_UNPACKED" ]; then
+  CALYPSO_UNPACKED=1 "$here/AppRun" "$@"; end=$?
+  for p in /proc/[0-9]*; do [ "$p" = "/proc/$$" ] && continue; case "$(readlink "$p/exe" 2>/dev/null) $(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)" in *"$here"/*) exit $end ;; esac; done
+  # (every start unpacks to the same name: it is another one's from here on, an update opens the next one in this moment)
+  mv "$here" "$here.gone$$" 2>/dev/null && rm -rf "$here.gone$$"; exit $end
+fi
+  # whatever starts the AppImage again, an update or the desktop's menu, has to do it in the same way
+  export APPIMAGE_EXTRACT_AND_RUN=1 ;;
+esac
+unset CALYPSO_UNPACKED
+# an update wants to know whether the new version was asked at all, or the AppImage could not even be opened (UpdateStep.cs)
+if [ -n "$CALYPSO_OPENED" ]; then : > "$CALYPSO_OPENED"; unset CALYPSO_OPENED; fi
+export CALYPSO_CARRIED="$here/usr/lib/calypso"
+export CALYPSO_START_FILE="${APPIMAGE:-$here/AppRun}"
+export CALYPSO_ROOT="${CALYPSO_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/calypso}"
+own="$CALYPSO_CARRIED/player/engine/linux/calypso"
+now="$CALYPSO_ROOT/engine/linux/calypso"
+menu="${XDG_DATA_HOME:-$HOME/.local/share}"
+case "$1" in
+  --check) [ -x "$now" ] || now=$own; exec "$now" --check ;;
+  --menu)
+    mkdir -p "$menu/applications" "$menu/icons/hicolor/256x256/apps" && cp "$here/usr/share/icons/hicolor/256x256/apps/calypso.png" "$menu/icons/hicolor/256x256/apps/" &&
+    # Exec: a quote, a dollar, a backquote and a backslash get a backslash before them (the rules of Exec), then every backslash gets one more (the rules of every line in such a file); a percent sign stands twice
+    file=$(printf '%s' "$CALYPSO_START_FILE" | sed 's/[\\"$`]/\\&/g; s/\\/\\\\/g; s/%/%%/g') && { grep -v '^Exec=' "$here/calypso.desktop"; printf 'Exec=%s"%s"\n' "${APPIMAGE_EXTRACT_AND_RUN:+env APPIMAGE_EXTRACT_AND_RUN=1 }" "$file"; } > "$menu/applications/calypso.desktop" && echo "Calypso is in the menu."
+    exit ;;
+  --no-menu) rm -f "$menu/applications/calypso.desktop" "$menu/icons/hicolor/256x256/apps/calypso.png"; exit ;;
+esac
+if [ "$(id -u)" = 0 ] && [ "$CALYPSO_AS_ROOT" != 1 ]; then echo "Calypso: not as root, please. Start it as yourself." >&2; exit 1; fi
+# Where that folder really lies: a player may have linked it (or his home) to another drive, and a program names its own folder without links, so an update would not know its own place (UpdateStep.cs)
+mkdir -p "$CALYPSO_ROOT" 2>/dev/null; real=$(cd "$CALYPSO_ROOT" 2>/dev/null && pwd -P)
+if [ -n "$real" ]; then CALYPSO_ROOT=$real; now="$CALYPSO_ROOT/engine/linux/calypso"; fi
+if [ "$1" = --repair ]; then shift; "$own" --repair || exit; else "$own" --seed || exit; fi
+[ -x "$now" ] || chmod 755 "$now"
+exec "$now" "$@"

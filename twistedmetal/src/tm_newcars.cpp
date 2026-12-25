@@ -82,7 +82,8 @@ void on_path(const char* guest, char* host, size_t cap)      /* asked for one of
 {
     if (!strncmp(guest, "/dev_bdvd/", 10) || !strncmp(guest, "/dev_hdd0/game/", 15) || !strncmp(guest, "/app_home/", 10))
         if (const char* u = strstr(guest, "/USRDIR/"))
-            if (const auto it = s_files.find(key_of(u + 8)); it != s_files.end()) {
+            if (std::string key = key_of(u + 8), ours; tm_newcars_announcer_file(key, ours)) { if (const auto it = s_files.find(ours); it != s_files.end()) snprintf(host, cap, "%s", it->second.c_str()); }
+            else if (const auto it = s_files.find(key); it != s_files.end()) {
                 std::error_code ec; bool there = false; try { there = fs::exists(fs::path(host), ec); } catch (...) {}
                 if (!there) snprintf(host, cap, "%s", it->second.c_str());
                 static int said; if (said++ < 40) { fprintf(stderr, "[newcars] %s from %s\n", u + 8, host); fflush(stderr); } }
@@ -148,6 +149,9 @@ void find_files(bool test)
         fprintf(stderr, "[newcars] %s: %zu files\n", s_cars[k].file, g.files.size()); }
 }
 
+}   // namespace
+bool tm_newcar_file(const std::string& key) { return s_files.count(key) != 0; }      /* the list is made once at the start */
+namespace {
 /* ---- tests: other cars than the chosen ones ---- */
 const char *s_me, *s_bots; struct { uint32_t was, now; } s_put[16];
 /* the letter for place i of a line of letters; @<file>: of what stands in the file at this moment (only letters count, so any editor will do) */
@@ -205,7 +209,7 @@ void tm_newcars_install(void)
 void tm_newcars_pictures(unsigned (*add)(const char* dir)) { for (const std::string& d : s_large) fprintf(stderr, "[newcars] %u large pictures in %s\n", add(d.c_str()), d.c_str()); }
 void tm_newcars_frame(void)
 {
-    static bool once; if (!once) { once = true; balance();
+    static bool once; if (!once) { once = true; balance(); tm_newcars_sound_hook();
         for (const TmNewCar& c : s_cars) for (uint32_t i = 0; i < 32; i++) { const size_t f = strlen(c.file); if (i < 16) vm_write8(TM_NC_FILES + 0x10u * c.k + i, i < f ? (uint8_t)c.file[i] : 0);
             size_t l = 0; while (c.name[l]) l++; vm_write8(TM_NC_NAMES + 0x20u * c.k + i, i < l ? (uint8_t)c.name[i] : 0); } }
     /* Car 916 has a real row in the program, 16: "not in the menu of the quick return" (46B460; 18EAF4 sets it at the start) and how many of a room may have him (16 = as many as like). */

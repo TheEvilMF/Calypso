@@ -1,0 +1,21 @@
+CALYPSO FOR LINUX
+
+You need: your own disc of Twisted Metal (2012) as files or as an ISO, a processor of 2013 or newer with AVX2, a graphics card with Vulkan 1.3 (NVIDIA: driver 595 or newer; AMD and Intel: a new Mesa), about 40 GB free.
+
+1. Make Calypso-x86_64.AppImage a program: right click, Properties, Permissions, "executable". Or: chmod +x Calypso-x86_64.AppImage
+2. Start it. The first start unpacks Calypso into ~/.local/share/calypso and prepares its Windows part. That takes a minute.
+3. PLAY leads you through the setup.
+
+It does not open?
+  ./Calypso-x86_64.AppImage --check                      says what is missing on this PC
+  ./Calypso-x86_64.AppImage --appimage-extract-and-run   for a system without FUSE
+  ./Calypso-x86_64.AppImage --repair                     looks through all of its files and makes its Windows part anew
+
+  ./Calypso-x86_64.AppImage --menu                       puts Calypso into your menu
+
+DualSense: the adaptive triggers and the touchpad need leave to open the controller. With Steam on the PC you have it. Without: engine/linux/70-calypso-controllers.rules in Calypso's folder says how.
+Steam Deck: in Desktop Mode add Calypso-x86_64.AppImage to Steam ("Add a Non-Steam Game"), then play it in Gaming Mode. No compatibility tool: Calypso brings its own.
+HDR: a Steam Deck OLED, or a Wayland desktop with HDR switched on (KDE Plasma 6, GNOME 48).
+
+Your saves, designs, mods and settings lie in ~/.local/share/calypso. Updates come by themselves, as on Windows, and never touch them.
+To remove Calypso: Calypso-x86_64.AppImage --no-menu, then delete the AppImage, ~/.local/share/calypso and ~/.cache/calypso.

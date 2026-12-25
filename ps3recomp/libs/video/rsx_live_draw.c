@@ -94,6 +94,8 @@ void rsx_live_draw_hdr_field(int kind, float x0, float y0, float x1, float y1) {
 int  rsx_live_draw_screen_hdr(rsx_screen_hdr* s) { memset(s, 0, sizeof *s); return 0; }
 void rsx_live_draw_scene(const rsx_scene_window* w) { (void)w; }
 int  rsx_live_draw_in_match(void) { return 0; }
+void rsx_live_draw_front_end(int there) { (void)there; }
+void rsx_live_draw_rush(int view, float how) { (void)view; (void)how; }
 void rsx_live_draw_small_picture(void) {}
 void rsx_live_draw_small_picture_not(void) {}
 void rsx_live_draw_small_picture_forget(void) {}
@@ -662,6 +664,7 @@ typedef struct {
     u32 primitive, vertices, target, zslot;
     u32 clip_x, clip_y, clip_w, clip_h;
     u32 srv_ring_used, sampler_ring_used, cb_used, vb_used;
+    u32 nth;                            /* its number among all draws of that list, ours too (ld_any_note); ~0 = not known, or it was not drawn */
 } ld_recent_draw;
 
 static ld_recent_draw g_ld_recent_draws[LD_RECENT_DRAW_CAP];
@@ -922,11 +925,27 @@ static void ld_dump_recent_draws(u64 most)
         if (draw->serial == serial) ld_say_draw(draw);
     }
 }
-/* The draws round place `at` (0 = the first, 0xFFFFFFFF = the last) of the command list `submit`: the card stopped in that one. The renderer's own passes
- * (shadows, bloom, the window) are not in the history and count in the list, so the draw meant can be a few places further up. */
+static u32 ld_any_of(u32 list);                              /* how many draws the recorder has noted of a list; 0 = none, or it is off */
+static int ld_replay_on(void);
+static const char* ld_any_pass(u32 list, u32 nth);           /* which of our own passes one of them was */
+/* The draws round place `at` (0 = the first, 0xFFFFFFFF = the last) of the command list `submit`: the card stopped in that one. */
 static void ld_dump_draws_of(u64 submit, u32 at)
 {
-    const u64 all = g_ld_recent_draw_total, first = all > LD_RECENT_DRAW_CAP ? all - LD_RECENT_DRAW_CAP + 1u : 1u; u32 n = 0, said = 0;
+    const u64 all = g_ld_recent_draw_total, first = all > LD_RECENT_DRAW_CAP ? all - LD_RECENT_DRAW_CAP + 1u : 1u; u32 n = 0, said = 0; const u32 of = ld_any_of((u32)submit);
+    if (of) {      /* every draw has its number, the title's and those of our own passes */
+        if (at == 0xFFFFFFFFu) at = of - 1u;
+        for (u64 serial = first; serial <= all; serial++) { const ld_recent_draw* d = &g_ld_recent_draws[(serial - 1u) & (LD_RECENT_DRAW_CAP - 1u)]; n += d->serial == serial && d->submit == submit && d->nth != ~0u; }
+        for (u32 k = at > 12u ? at - 12u : 0; k < of && k <= at + 3u; k++) {
+            const ld_recent_draw* d = NULL;
+            for (u64 serial = first; serial <= all && !d; serial++) { const ld_recent_draw* e = &g_ld_recent_draws[(serial - 1u) & (LD_RECENT_DRAW_CAP - 1u)]; if (e->serial == serial && e->submit == submit && e->nth == k) d = e; }
+            fprintf(stderr, "[dred] draw %u of the list%s: ", k, k == at ? " (*)" : "");
+            if (d) { fprintf(stderr, "the title's, "); ld_say_draw(d); } else fprintf(stderr, "our own, %s\n", ld_any_pass((u32)submit, k));
+        }
+        fprintf(stderr, "[dred] list %llu: %u draws in it, %u of them the title's\n", (unsigned long long)submit, of, n);
+        return;
+    }
+    if (ld_replay_on()) { fprintf(stderr, "[dred] list %llu: no draw in it (the picture copied into the window, for one), or it is too long ago\n", (unsigned long long)submit); return; }
+    /* without the recorder (LD_REPLAY_THREAD=0) only the title's are known: ours count in the list, so the draw meant can be a few places further up */
     if (at == 0xFFFFFFFFu) {
         for (u64 serial = first; serial <= all; serial++) { const ld_recent_draw* draw = &g_ld_recent_draws[(serial - 1u) & (LD_RECENT_DRAW_CAP - 1u)]; n += draw->serial == serial && draw->submit == submit; }
         at = n ? n - 1u : 0; n = 0;
@@ -964,31 +983,7 @@ static const char* ld_dred_op_name(D3D12_AUTO_BREADCRUMB_OP op)
     }
 }
 
-/* LD_CAREFUL: for a card that stops answering. Players with AMD cards of one family (RX 6600, RX 6650 XT) were thrown out with DEVICE_HUNG; what
- * their driver trips over is not known, and there is no such card here. Each word goes round one thing that ordinary games seldom do, by a way that
- * is in this program anyway; the picture stays the same but for "counts", the speed does not. One evening of each tells which it is.
- *   bounds  the depth bounds test is made by the pixel programs, not by the card (LD_DEPTH_BOUNDS=2)
- *   counts  no occlusion queries: every lamp and the sun count as fully seen, so a lens flare shines through walls
- *   waits   a frame is one list and is waited for (LD_SUBMIT_DRAWS=0, LD_PRESENT_NOWAIT=0)
- *   states  a picture goes back to "target" right behind each draw that reads it (LD_OPT_OFF=23)
- *   record  Windows' record of the commands is off (DRED): then a crash log says less, so it is not part of "all"
- *   all     the first four */
-enum { LC_BOUNDS = 1, LC_COUNTS = 2, LC_WAITS = 4, LC_STATES = 8, LC_RECORD = 16 };
-static u32 ld_careful(void)
-{
-    static int v = -1;
-    if (v < 0) {
-        static const char* const word[] = { "bounds", "counts", "waits", "states", "record" };
-        const char* e = getenv("LD_CAREFUL"); u32 m = 0;
-        if (e && strstr(e, "all")) m = LC_BOUNDS | LC_COUNTS | LC_WAITS | LC_STATES;
-        for (u32 i = 0; e && i < 5u; i++) if (strstr(e, word[i])) m |= 1u << i;
-        v = (int)m;
-        fprintf(stderr, "[careful] LD_CAREFUL=%s:", e ? e : "");
-        for (u32 i = 0; i < 5u; i++) if (m >> i & 1u) fprintf(stderr, " %s", word[i]);
-        fprintf(stderr, "%s (for a card that stops answering: all, or some of bounds,counts,waits,states,record)\n", m ? "" : " nothing");
-    }
-    return (u32)v;
-}
+#include "rsx_careful.h"      /* a card that stops answering: LD_CAREFUL, and what is remembered about it */
 
 static void ld_enable_dred(void)
 {
@@ -1087,9 +1082,11 @@ static void ld_say_card_memory(void)
     if (a && SUCCEEDED(a->lpVtbl->QueryVideoMemoryInfo(a, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &own)) && SUCCEEDED(a->lpVtbl->QueryVideoMemoryInfo(a, 0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &shared)))
         fprintf(stderr, "[queue] the card's memory: %llu of %llu MB, shared %llu of %llu MB\n", own.CurrentUsage >> 20, own.Budget >> 20, shared.CurrentUsage >> 20, shared.Budget >> 20);
 }
+static void ld_say_tables(u64 fault);                       /* at the end of this file: where our tables lie on the card */
 static void ld_dump_dred(const char* where, HRESULT trigger_hr)
 {
     if (g_ld_dred_dumped++ || !g.dev) return;
+    fprintf(stderr, "[dred] the card: %s\n", g_rsx_card.text);
     ld_drain_info_queue(where); ld_ck_sum(where, 1);
     ld_dump_recent_draws(32u);
     const HRESULT removed = g.dev->lpVtbl->GetDeviceRemovedReason(g.dev);
@@ -1119,7 +1116,7 @@ static void ld_dump_dred(const char* where, HRESULT trigger_hr)
     if (SUCCEEDED(hr) && !breadcrumbs.pHeadAutoBreadcrumbNode && getenv("LD_FAIL_DEVICE")) {      /* a device taken away on purpose leaves no record: one made up, to try what tells it */
         static D3D12_AUTO_BREADCRUMB_OP ops[130]; static UINT32 last[3] = { 130, 70, 0 }; static D3D12_DRED_BREADCRUMB_CONTEXT word; static WCHAR name[24]; static D3D12_AUTO_BREADCRUMB_NODE1 made[3]; char c[24];
         for (int i = 0; i < 130; i++) ops[i] = i == 0 ? D3D12_AUTO_BREADCRUMB_OP_SETMARKER : i % 40 == 1 ? D3D12_AUTO_BREADCRUMB_OP_RESOURCEBARRIER : i == 60 ? D3D12_AUTO_BREADCRUMB_OP_DISPATCH : D3D12_AUTO_BREADCRUMB_OP_DRAWINDEXEDINSTANCED;
-        for (int n = snprintf(c, sizeof c, "list %llu", (unsigned long long)(g_ld_mark.at ? g_ld_mark.at[0] : g.fence_value)); n >= 0; n--) name[n] = (WCHAR)c[n];
+        for (int n = snprintf(c, sizeof c, "list %llu", (unsigned long long)(g_ld_mark.at && g_ld_mark.at[0] > 1u ? g_ld_mark.at[0] - 1u : g.fence_value)); n >= 0; n--) name[n] = (WCHAR)c[n];      /* the one before the window's: it has draws */
         word.pContextString = name;
         for (int i = 0; i < 3; i++) { made[i].pCommandListDebugNameW = L"made up"; made[i].BreadcrumbCount = 130; made[i].pLastBreadcrumbValue = &last[i]; made[i].pCommandHistory = ops; made[i].pNext = i < 2 ? &made[i + 1] : NULL; made[i].BreadcrumbContextsCount = i == 1; made[i].pBreadcrumbContexts = i == 1 ? &word : NULL; }
         breadcrumbs.pHeadAutoBreadcrumbNode = made;
@@ -1142,10 +1139,15 @@ static void ld_dump_dred(const char* where, HRESULT trigger_hr)
 
     D3D12_DRED_PAGE_FAULT_OUTPUT1 fault = {0};
     hr = dred->lpVtbl->GetPageFaultAllocationOutput1(dred, &fault);
+    if (!fault.PageFaultVA && getenv("LD_FAIL_DEVICE")) { hr = S_OK; fault.PageFaultVA = 0x200000000ull; }      /* made up as well */
     fprintf(stderr,
             "[dred] page-fault hr=0x%08lX va=0x%016llX\n",
             (unsigned long)hr,
             (unsigned long long)fault.PageFaultVA);
+    if (SUCCEEDED(hr) && g_rsx_card.vendor == 0x1002u && fault.PageFaultVA >> 32 == 2u)      /* from what AMD has published and others have reported, not tried here */
+        fprintf(stderr, "[dred] on an AMD card a shader gets the place of its table (its pictures, or root numbers the driver keeps in memory) as a number below 4 GB, and 0x2 is put before it: here that number was 0x%08X%s\n",
+                (u32)fault.PageFaultVA, (u32)fault.PageFaultVA ? ", a place where no table is (any more)" : ", so a draw ran whose table was never given to the card (unless one of our tables lies there, see the next lines)");
+    ld_say_tables(SUCCEEDED(hr) ? fault.PageFaultVA : 0);
     if (SUCCEEDED(hr)) {
         const D3D12_DRED_ALLOCATION_NODE1* lists[2] = {
             fault.pHeadExistingAllocationNode,
@@ -1612,6 +1614,7 @@ typedef struct {
     u32 depth_clip;
 } render_state_t;
 enum { LD_DB_NONE = 0, LD_DB_CARD = 1, LD_DB_PROGRAM = 2 };
+static inline int ld_opt(int id);      /* further down */
 static u32 g_ld_db;               /* who makes the depth bounds test here (ld_depth_bounds_init) */
 #define LD_KEY_DEPTH_CLIP 0x10u   /* never a value of depth_bounds: both go into the key only when set */
 #define LD_RS_KEY_BYTES(rs) \
@@ -1784,7 +1787,7 @@ static void decode_render_state(render_state_t* rs)
           else rs->cull_face = rs->cull_face == 0x0404 ? 0x0405 : rs->cull_face == 0x0405 ? 0x0404 : rs->cull_face;
       } }
     /* Needs a bound depth buffer: the test reads the stored depth. */
-    rs->depth_bounds = g.depth && (rsx_dsp_reg(&g.rsx, M_DEPTH_BOUNDS_TEST_ENABLE) & 1) ? g_ld_db : LD_DB_NONE;
+    rs->depth_bounds = !(g.depth && (rsx_dsp_reg(&g.rsx, M_DEPTH_BOUNDS_TEST_ENABLE) & 1)) ? LD_DB_NONE : g_ld_db == LD_DB_CARD && !ld_opt(28) ? LD_DB_PROGRAM : g_ld_db;
     rs->depth_clip = ld_depth_clip() ? LD_KEY_DEPTH_CLIP : 0u;
     rs->stencil_enable    = rsx_dsp_reg(&g.rsx, M_STENCIL_TEST_ENABLE) & 1;
     rs->stencil_two_sided = rsx_dsp_reg(&g.rsx, M_TWO_SIDED_STENCIL) & 1;
@@ -2117,6 +2120,16 @@ static D3D12_GPU_DESCRIPTOR_HANDLE srv_table_make(const u32 slots[SRV_TABLE_SIZE
     D3D12_GPU_DESCRIPTOR_HANDLE h;
     g.srv_heap->lpVtbl->GetGPUDescriptorHandleForHeapStart(g.srv_heap, &h);
     h.ptr += (u64)base * g.srv_step;
+    return h;
+}
+/* Sixteen white pictures: for a table of the root signature which the draw in hand has no use for. One for each turn of the ring, so it takes a place there once. */
+static D3D12_GPU_DESCRIPTOR_HANDLE srv_table_white(void)
+{
+    static D3D12_GPU_DESCRIPTOR_HANDLE h; static ID3D12DescriptorHeap* heap; static u32 epoch;
+    if (!h.ptr || heap != g.srv_heap || epoch != g_srv_ring_epoch) {
+        u32 slots[SRV_TABLE_SIZE]; for (u32 i = 0; i < SRV_TABLE_SIZE; i++) slots[i] = SRV_WHITE;
+        h = srv_table(slots); heap = g.srv_heap; epoch = g_srv_ring_epoch;
+    }
     return h;
 }
 static int depth_snapshot_descriptors(
@@ -2476,7 +2489,7 @@ static LONGLONG g_dprof_frame[16];       /* this frame's sink_end_impl sections 
 extern unsigned long long g_gcm_reports_zpass, g_gcm_reports_other, g_gcm_report_cpu_reads;   /* cellGcmSys.c */
 static unsigned long long g_meas_reports_at_frame;
 /* In-run A/B for renderer optimizations (Phase 1B, 2026-12-19). Optimization <id> is on while
- * bit <id> of g_ld_opt_mask is set (defaults: LD_OPT_DEFAULT_MASK). LD_AB=<id>[:<seconds>]
+ * bit <id> of g_ld_opt_mask is set (defaults: LD_OPT_DEFAULT_MASK). LD_AB=<id>[:<seconds>], or several in turn: LD_AB=25,26,25+26:4,
  * switches that one off and on every <seconds> (default 5) at a present and writes a
  * PS3_FT_AB_PHASE instant, so a paused scene measures both sides on the same frames
  * (tools\ab_split.py). LD_OPT_OFF=<id>,<id>.. turns ids off for a whole run.
@@ -2498,13 +2511,16 @@ static unsigned long long g_meas_reports_at_frame;
  *  19  a shadow map is copied for its readers only as far as it changed (zdepth_snapshot)
  *  20  NVIDIA Reflex is told the screen's rate when V-Sync is on and there is no cap (rsx_reflex.h)
  *  23  a picture stays readable until it is drawn into again (rsx_card.h)
+ *  25  lists go to the card early (LD_SUBMIT_DRAWS); 26  a present does not wait for the card. Both off = LD_CAREFUL=waits, for LD_AB: what that costs
+ *  27  root arguments are set again behind every pipeline (rsx_numbers.h, LD_ROOT_AGAIN)
+ *  28  the card makes the depth bounds test (off = LD_CAREFUL=bounds: the pixel programs do)
  *  24  (off) a light whose body is hidden is left out by the card: draws under 0x1E98 = 02 with SetPredication (rsx_zpass.c). Off
  *      until a drive has shown how many are hidden (end of the [rsx-query] line): the card has to finish each count before it goes
  *      on, 0.13 ms a frame for 24 lights (RTX card, tests/test_rsx_zpass.c); with cheap or mostly visible lights that is a loss */
 #define LD_OPT_DEFAULT_MASK ((1u << 1) | (1u << 3) | (1u << 4) | (1u << 6) | (1u << 8) | (1u << 10) | (1u << 11) | (1u << 12) | (1u << 13) | \
-                             (1u << 14) | (1u << 15) | (1u << 16) | (1u << 17) | (1u << 18) | (1u << 19) | (1u << 20) | (1u << 21) | (1u << 22) | (1u << 23))
+                             (1u << 14) | (1u << 15) | (1u << 16) | (1u << 17) | (1u << 18) | (1u << 19) | (1u << 20) | (1u << 21) | (1u << 22) | (1u << 23) | (1u << 25) | (1u << 26) | (1u << 27) | (1u << 28))
 volatile u32 g_ld_opt_mask = LD_OPT_DEFAULT_MASK;
-static int g_ld_ab_id = -2, g_ld_ab_phase = 1;
+static int g_ld_ab_id = -2 /* -1: no such test */, g_ld_ab_phase = 1; static u32 g_ld_ab_item[8], g_ld_ab_n, g_ld_ab_at;      /* an item: the bits that go off together */
 static double g_ld_ab_sec = 5.0;
 static void ld_ab_init(void)
 {
@@ -2518,11 +2534,17 @@ static void ld_ab_init(void)
     for (const char* q = o; q && *q; ) { const int id = atoi(q); if (id >= 0 && id < 32) mask &= ~(1u << id);
                                          q = strchr(q, ','); if (q) q++; }
     const char* e = getenv("LD_AB");
-    if (e) { g_ld_ab_id = atoi(e); const char* c = strchr(e, ':'); if (c) g_ld_ab_sec = atof(c + 1); if (g_ld_ab_sec <= 0.5) g_ld_ab_sec = 5.0;
-             if (g_ld_ab_id < 0 || g_ld_ab_id >= 32) g_ld_ab_id = -1; else mask |= 1u << g_ld_ab_id; }
+    if (e) {
+        for (const char* q = e; *q >= '0' && *q <= '9' && g_ld_ab_n < 8u;) {
+            u32 m = 0; char* to; do { const long id = strtol(q, &to, 10); if (id < 32) m |= 1u << id; q = to + (*to == '+'); } while (*to == '+');
+            if (m) { g_ld_ab_item[g_ld_ab_n++] = m; mask |= m; } if (*q == ',') q++;
+        }
+        const char* c = strchr(e, ':'); if (c) g_ld_ab_sec = atof(c + 1); if (g_ld_ab_sec <= 0.5) g_ld_ab_sec = 5.0;
+        g_ld_ab_id = g_ld_ab_n ? 0 : -1;
+    }
     g_ld_opt_mask = mask;
     fprintf(stderr, "[ab] optimizations on: mask 0x%08X%s", mask, g_ld_ab_id >= 0 ? "" : "\n");
-    if (g_ld_ab_id >= 0) fprintf(stderr, "; optimization %d switched every %.1f s\n", g_ld_ab_id, g_ld_ab_sec);
+    if (g_ld_ab_id >= 0) fprintf(stderr, "; LD_AB=%s: switched every %.1f s\n", e, g_ld_ab_sec);
 }
 static inline int ld_opt(int id) { return (int)((g_ld_opt_mask >> id) & 1u); }
 static void ld_ab_tick(LONGLONG now, LONGLONG freq)
@@ -2533,9 +2555,12 @@ static void ld_ab_tick(LONGLONG now, LONGLONG freq)
     if (!last) last = now;
     if ((double)(now - last) / (double)freq < g_ld_ab_sec) return;
     last = now;
+    const u32 m = g_ld_ab_item[g_ld_ab_at]; u32 id = 0; while (!(m >> id & 1u)) id++;
     g_ld_ab_phase ^= 1;
-    if (g_ld_ab_phase) g_ld_opt_mask |= 1u << g_ld_ab_id; else g_ld_opt_mask &= ~(1u << g_ld_ab_id);
-    if (PS3_FT_ON()) { const uint64_t t = ps3_ft_now(); ps3_ft_span(PS3_FT_AB_PHASE, 0, (uint32_t)g_ld_ab_id, (uint32_t)g_ld_ab_phase, t, t); }
+    if (g_ld_ab_phase) g_ld_opt_mask |= m; else g_ld_opt_mask &= ~m;
+    if (g_ld_ab_sec >= 5.0) fprintf(stderr, "[ab] frame %u: 0x%X %s\n", g_ld_frames, m, g_ld_ab_phase ? "on" : "off");      /* long ones are there to be looked at */
+    if (PS3_FT_ON()) { const uint64_t t = ps3_ft_now(); ps3_ft_span(PS3_FT_AB_PHASE, 0, m & (m - 1u) ? 0x80000000u | m : id, (uint32_t)g_ld_ab_phase, t, t); }      /* several bits: as they are, with the top one set */
+    if (g_ld_ab_phase) g_ld_ab_at = (g_ld_ab_at + 1u) % g_ld_ab_n;
 }
 /* LD_FETCHLOG=<file>: why draws were fetched the ordinary way instead of from a cached vertex span: a line per frame (draws by
  * reason, vertices, times), and the draws themselves for a frame with 500 of them or more, one frame every 4 s at most. */
@@ -2878,6 +2903,27 @@ static inline void rp_end(u32 size)
 #define RP_REC(op, payload) const u32 rp_sz_ = (u32)(sizeof(rp_hdr) + (payload)); u8* p = rp_begin(op, rp_sz_)
 #define RP_DONE() rp_end(rp_sz_)
 
+/* Every draw that is recorded, with its pipeline, by its list and its number in it: Windows' record of a list that stopped counts them the same way (ld_dump_draws_of). */
+static struct { u32 list, nth; ID3D12PipelineState* pso; } g_ld_any[LD_RECENT_DRAW_CAP];
+static u32 g_ld_any_n, g_ld_any_list, g_ld_any_nth; static ID3D12PipelineState* g_ld_any_pso;
+static inline u32 ld_any_next(void)      /* the number that the next draw of the list being recorded gets */
+{
+    const u32 list = (u32)g.fence_value + 1u; if (list != g_ld_any_list) { g_ld_any_list = list; g_ld_any_nth = 0; }
+    return g_ld_any_nth;
+}
+static inline void ld_any_note(void)
+{
+    const u32 n = ld_any_next(), at = g_ld_any_n++ & (LD_RECENT_DRAW_CAP - 1u); g_ld_any[at].list = g_ld_any_list; g_ld_any[at].nth = n; g_ld_any[at].pso = g_ld_any_pso; g_ld_any_nth = n + 1u;
+}
+static const char* ld_pass_name(const ID3D12PipelineState* p);      /* at the end of this file; NULL = none of those with a name */
+static void rc_take_list(ID3D12GraphicsCommandList* l);             /* rsx_root_check.h, tests only */
+static u32 ld_any_of(u32 list) { u32 n = 0; for (u32 i = 0; i < LD_RECENT_DRAW_CAP; i++) if (g_ld_any[i].list == list && g_ld_any[i].pso && g_ld_any[i].nth >= n) n = g_ld_any[i].nth + 1u; return n; }
+static const char* ld_any_pass(u32 list, u32 nth)
+{
+    for (u32 i = 0; i < LD_RECENT_DRAW_CAP; i++) if (g_ld_any[i].list == list && g_ld_any[i].nth == nth && g_ld_any[i].pso) { const char* const s = ld_pass_name(g_ld_any[i].pso); return s ? s : "one without a name here (the window, HDR, the upscaler, Evil HD)"; }
+    return "not noted";
+}
+
 static HRESULT STDMETHODCALLTYPE rp_QueryInterface(ID3D12GraphicsCommandList1* t, REFIID riid, void** o) { (void)riid; *o = t; return S_OK; }
 static ULONG STDMETHODCALLTYPE rp_AddRef(ID3D12GraphicsCommandList1* t) { (void)t; return 1; }
 static ULONG STDMETHODCALLTYPE rp_Release(ID3D12GraphicsCommandList1* t) { (void)t; return 1; }
@@ -2897,7 +2943,7 @@ static void STDMETHODCALLTYPE rp_SetGraphicsRootDescriptorTable(ID3D12GraphicsCo
 static void STDMETHODCALLTYPE rp_SetComputeRootDescriptorTable(ID3D12GraphicsCommandList1* t, UINT i, D3D12_GPU_DESCRIPTOR_HANDLE h)
 { (void)t; RP_REC(RP_CROOT_TABLE, 16); memcpy(p, &i, 4); memcpy(p + 8, &h, 8); RP_DONE(); }
 static void STDMETHODCALLTYPE rp_SetPipelineState(ID3D12GraphicsCommandList1* t, ID3D12PipelineState* s)
-{ (void)t; RP_REC(RP_PSO, sizeof s); memcpy(p, &s, sizeof s); RP_DONE(); }
+{ (void)t; g_ld_any_pso = s; RP_REC(RP_PSO, sizeof s); memcpy(p, &s, sizeof s); RP_DONE(); }
 static void STDMETHODCALLTYPE rp_SetDescriptorHeaps(ID3D12GraphicsCommandList1* t, UINT n, ID3D12DescriptorHeap* const* hs)
 { (void)t; RP_REC(RP_HEAPS, 8 + n * sizeof(void*)); memcpy(p, &n, 4); memcpy(p + 8, hs, n * sizeof(void*)); RP_DONE(); }
 static void STDMETHODCALLTYPE rp_SetGraphicsRootSignature(ID3D12GraphicsCommandList1* t, ID3D12RootSignature* s)
@@ -2917,9 +2963,9 @@ static void STDMETHODCALLTYPE rp_OMSetRenderTargets(ID3D12GraphicsCommandList1* 
 static void STDMETHODCALLTYPE rp_IASetPrimitiveTopology(ID3D12GraphicsCommandList1* t, D3D12_PRIMITIVE_TOPOLOGY tp)
 { (void)t; RP_REC(RP_TOPOLOGY, 4); memcpy(p, &tp, 4); RP_DONE(); }
 static void STDMETHODCALLTYPE rp_DrawInstanced(ID3D12GraphicsCommandList1* t, UINT a, UINT b, UINT c, UINT d)
-{ (void)t; RP_REC(RP_DRAW, 16); u32 v[4] = { a, b, c, d }; memcpy(p, v, 16); RP_DONE(); }
+{ (void)t; ld_any_note(); RP_REC(RP_DRAW, 16); u32 v[4] = { a, b, c, d }; memcpy(p, v, 16); RP_DONE(); }
 static void STDMETHODCALLTYPE rp_DrawIndexedInstanced(ID3D12GraphicsCommandList1* t, UINT a, UINT b, UINT c, INT d, UINT e)
-{ (void)t; RP_REC(RP_DRAW_INDEXED, 20); u32 v[5] = { a, b, c, (u32)d, e }; memcpy(p, v, 20); RP_DONE(); }
+{ (void)t; ld_any_note(); RP_REC(RP_DRAW_INDEXED, 20); u32 v[5] = { a, b, c, (u32)d, e }; memcpy(p, v, 20); RP_DONE(); }
 static void STDMETHODCALLTYPE rp_Dispatch(ID3D12GraphicsCommandList1* t, UINT x, UINT y, UINT z)
 { (void)t; RP_REC(RP_DISPATCH, 12); u32 v[3] = { x, y, z }; memcpy(p, v, 12); RP_DONE(); }
 static void STDMETHODCALLTYPE rp_SetGraphicsRoot32BitConstants(ID3D12GraphicsCommandList1* t, UINT i, UINT n, const void* src, UINT off)
@@ -3077,9 +3123,10 @@ static void ld_device_gone(const char* where, HRESULT hr)       /* does not come
 {
     fprintf(stderr, "[d3d-fail] %s hr=0x%08lX frame=%u: the graphics device is gone, removed=0x%08lX\n", where, (unsigned long)hr, g_ld_frames,
             (unsigned long)g.dev->lpVtbl->GetDeviceRemovedReason(g.dev));
+    const int noted = ld_careful_lost(g.dev->lpVtbl->GetDeviceRemovedReason(g.dev));      /* first of all: the rest asks a driver that is in trouble */
     ld_dump_dred(where, hr);
     g.ready = 0;
-    ps3_stop("The graphics card stopped answering.", "Your progress is saved. Start the game again.");
+    ps3_stop("The graphics card stopped answering.", noted ? "Your progress is saved. The next start runs in a careful mode for your graphics card; it can be slower." : "Your progress is saved. Start the game again.");
 }
 static void ld_failed(const char* where, HRESULT hr)            /* comes back when the device is still there */
 {
@@ -3191,7 +3238,11 @@ static DWORD WINAPI ld_replay_thread(LPVOID arg)
             case RP_VBS: { u32 st, n; memcpy(&st, p, 4); memcpy(&n, p + 4, 4); L->lpVtbl->IASetVertexBuffers(L, st, n, n ? (const D3D12_VERTEX_BUFFER_VIEW*)(p + 8) : NULL); break; }
             case RP_IB: { u32 has; memcpy(&has, p, 4); L->lpVtbl->IASetIndexBuffer(L, has ? (const D3D12_INDEX_BUFFER_VIEW*)(p + 8) : NULL); break; }
             case RP_DEPTH_BOUNDS: { float a, b; memcpy(&a, p, 4); memcpy(&b, p + 4, 4); if (g_rp.real1) g_rp.real1->lpVtbl->OMSetDepthBounds(g_rp.real1, a, b); break; }
-            case RP_RESET: { ID3D12CommandAllocator* a; memcpy(&a, p, sizeof a); L = g_rp.real; const HRESULT hr = L->lpVtbl->Reset(L, a, NULL);
+            case RP_RESET: { ID3D12CommandAllocator* a; memcpy(&a, p, sizeof a); L = g_rp.real;
+                /* The card is through with everything recorded into it. Emptied here and not by the render thread: the list hangs on its last allocator until this
+                 * Reset, and neither of the two is made for two threads at once. (Not emptied: the list is recorded behind what lies in it.) */
+                const HRESULT ha = a->lpVtbl->Reset(a), hr = L->lpVtbl->Reset(L, a, NULL); static u32 said; rc_take_list((ID3D12GraphicsCommandList*)L);
+                if (FAILED(ha) && PS3_LOG_FIRST(said, 8)) fprintf(stderr, "[replay] allocator Reset hr=0x%08lX\n", (unsigned long)ha);
                 if (FAILED(hr)) fprintf(stderr, "[replay] list Reset hr=0x%08lX\n", (unsigned long)hr); else ld_list_name((ID3D12GraphicsCommandList*)L, ran + 1u); break; }
             case RP_EXEC: { u64 v; memcpy(&v, p, 8); ran = v;
                 ld_list_end((ID3D12GraphicsCommandList*)L, v); const u32 ql = ql_begin(QL_LIST, v);
@@ -3315,7 +3366,8 @@ static void ld_zpass_close(void)    /* before a list is closed: the counts of it
  * (rsx_zpass_report). 0xFFFF, "all of it is to be seen", when this engine does not draw. */
 u32 rsx_live_draw_zpass_report(volatile u32* slot, u32 ea)
 {
-    if (!g.ready || (ld_careful() & LC_COUNTS)) return 0xFFFFu;
+    if (!g.ready) return 0xFFFFu;
+    if (ld_careful() & LC_COUNTS) return 0;      /* nothing of it is seen: no lens flare, instead of one that shines through walls */
     return rsx_zpass_report(slot, ea, g.fence_value + 1u, g.fence->lpVtbl->GetCompletedValue(g.fence), g.rsx.seen[0x17C8u >> 2]);
 }
 
@@ -3381,7 +3433,7 @@ static void ld_flush_impl(ld_flush_reason reason)
         ld_tp_release(g.retired_textures[i]);
     g.n_retired_textures = 0;
     ld_flush_released_previous();                  /* everything submitted has run: the frame before too */
-    g.alloc->lpVtbl->Reset(g.alloc);
+    if (!ld_replay_on()) g.alloc->lpVtbl->Reset(g.alloc);       /* else the replay thread does (RP_RESET) */
     g.list->lpVtbl->Reset(g.list, g.alloc, NULL);
     if (!ld_replay_on()) ld_list_name(g.list, g.fence_value + 1u);
     ld_replay_apply_pending();
@@ -3432,13 +3484,13 @@ static int ld_submit_every(void)
     static int n = -1;
     if (n < 0) {
         const char* e = getenv("LD_SUBMIT_DRAWS");
-        n = e && !(ld_careful() & LC_WAITS) ? atoi(e) : 0;
+        n = e && !(ld_careful() & (LC_WAITS | LC_LISTS)) ? atoi(e) : 0;
         if (n < 0) n = 0;
         fprintf(stderr, "[submit] LD_SUBMIT_DRAWS=%d: %s\n", n,
                 n ? "recorded commands go to the GPU every that many draws, without waiting"
                   : "commands reach the GPU only at a waiting flush (legacy)");
     }
-    return n;
+    return ld_opt(25) ? n : 0;
 }
 
 static void ld_submit_nowait(void)
@@ -3466,7 +3518,7 @@ static void ld_submit_nowait(void)
         if (s_submit_fence[i] <= completed) pick = i;
     }
     if (pick == LD_SUBMIT_ALLOCATORS) { s_submit_skipped++; return; }   /* GPU is behind: keep recording */
-    if (FAILED(s_submit_alloc[pick]->lpVtbl->Reset(s_submit_alloc[pick]))) { s_submit_skipped++; return; }
+    if (!ld_replay_on() && FAILED(s_submit_alloc[pick]->lpVtbl->Reset(s_submit_alloc[pick]))) { s_submit_skipped++; return; }      /* else the replay thread does (RP_RESET) */
     ld_zpass_close();
     s_submit_fence[s_submit_current] = ld_run_list();
     s_submit_current = pick;
@@ -3485,7 +3537,8 @@ static void ld_submit_nowait(void)
 /* Right before the first command that writes into the window's buffer. Its list cannot start before the picture shown until now has
  * left that buffer, and with it waited whatever was drawn since the last cut: 0 to 127 draws, or the rest of the frame when no
  * allocator was free. The frame's own passes go to the GPU in front of it. */
-static void ld_submit_before_window(void) { if (ld_opt(13)) ld_submit_nowait(); }
+static void ld_tm_lum_back(void);
+static void ld_submit_before_window(void) { ld_tm_lum_back(); if (ld_opt(13)) ld_submit_nowait(); }
 
 /* Presenting without waiting for the GPU (LD_PRESENT_NOWAIT, default 1).
  *
@@ -3566,12 +3619,15 @@ static void ld_flush_released_previous(void)
     g_alt.prev_fence = 0;
 }
 #define LD_SWAP_PTR(T, a, b) do { T t_ = (a); (a) = (b); (b) = t_; } while (0)
+static void rc_frame(void);         /* rsx_root_check.h, tests only */
 /* The flush of a present. */
 static void ld_flush_present(void)
 {
+    ld_tm_lum_back();
+    rc_frame();
     ld_gp_frame();
     ld_ring_note(1);
-    if (!g_alt.ok) { ld_flush(LD_FLUSH_PRESENT); ld_rings_grow(); return; }
+    if (!g_alt.ok || !ld_opt(26)) { ld_flush(LD_FLUSH_PRESENT); ld_rings_grow(); return; }
     /* the frame before this one: its ring set is the one about to be used again */
     { LD_HITCH_BEGIN(); ld_wait_fence(g_alt.prev_fence); LD_HITCH_END(LH_FLUSH); }
     rsx_zpass_collect(g_alt.prev_fence);
@@ -3617,6 +3673,8 @@ static void ld_flush_present(void)
                         "%u places free, %llu empty heaps released), %llu with a heap of their own\n",
                 g_tp.placed, live, g_tp.reused, g_tp.split, g_tp.n_free, g_tp.heaps_released, g_tp.committed); }
 }
+
+#include "rsx_numbers.h"      /* the numbers of our own passes; every root argument behind its pipeline */
 
 /* Public wrapper for the RSX SET_REFERENCE / sync fence: block until the GPU
  * has finished all queued draws (mirrors RPCS3 nv406e::set_reference's sync(),
@@ -7387,9 +7445,7 @@ static int ld_filter_root_sig(void)
     range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     range.NumDescriptors = 1;
     D3D12_ROOT_PARAMETER p[2] = {0};
-    p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    p[0].Constants.Num32BitValues = LD_FILTER_CONSTS;
-    p[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    ld_numbers_param(&p[0], 0, LD_FILTER_CONSTS, D3D12_SHADER_VISIBILITY_ALL);
     p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     p[1].DescriptorTable.NumDescriptorRanges = 1;
     p[1].DescriptorTable.pDescriptorRanges = &range;
@@ -7480,7 +7536,7 @@ static int ld_scaled_blit(u32 si, float sx, float sy, float sw, float sh,
     for (u32 i = 0; i < SRV_TABLE_SIZE; i++) slots[i] = SRV_WHITE;
     slots[0] = SRV_SURFACE_BASE + si;
     const D3D12_GPU_DESCRIPTOR_HANDLE table = srv_table(slots);
-    if (!table.ptr) return 0;
+    if (!table.ptr || !ld_numbers_ready()) return 0;
 
     D3D12_RESOURCE_BARRIER b = {0};
     b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -7497,9 +7553,9 @@ static int ld_scaled_blit(u32 si, float sx, float sy, float sw, float sh,
     g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps);
     g.list->lpVtbl->SetPipelineState(g.list, pso);
     g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_sblit_rs);
-    const float r[4] = { sx / (float)s->w, sy / (float)s->h,
-                         (sx + sw) / (float)s->w, (sy + sh) / (float)s->h };
-    g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 0, 4, r, 0);
+    const float r[LD_FILTER_CONSTS] = { sx / (float)s->w, sy / (float)s->h,
+                                        (sx + sw) / (float)s->w, (sy + sh) / (float)s->h };
+    const int told = ld_numbers_set(0, r, LD_FILTER_CONSTS);
     g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, table);
     const u32 dq = LD_SQ(d);                       /* the rect is the guest's; the target may be larger */
     const float da = LD_KA(dq), df = LD_KV(dq);
@@ -7508,7 +7564,7 @@ static int ld_scaled_blit(u32 si, float sx, float sy, float sw, float sh,
     g.list->lpVtbl->RSSetViewports(g.list, 1, &vp);
     g.list->lpVtbl->RSSetScissorRects(g.list, 1, &sc);
     g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
+    if (told) g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
 
     b.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     b.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -7614,11 +7670,12 @@ static struct {
     ID3D12DescriptorHeap* rtv; UINT rtv_step;
     ID3D12DescriptorHeap* srv; UINT srv_step; u32 srv_used, srv_half; u64 srv_fence[2];      /* the last list that reads each half */
     ID3D12Resource* mtx; u8* mtx_map; u32 mtx_slot;     /* per-frame copies of the title's matrix table, one for each view */
+    u8 ao_had[4096]; u32 ao_at, ao_there;               /* the ambient table in it: a copy of what stands there, and in which of its two places */
     D3D12_GPU_VIRTUAL_ADDRESS cbv; u32 cbv_step;         /* bound as b1 by tmfx_draw when not 0; + cbv_step for each further view */
     u8 kind[6];                                          /* TMFX_SRV_* of the next draw's inputs */
     u32 views; float view[4][4];                         /* ld_tm_post: the players' views, x y w h as parts of the picture; 0 = none, tmfx_draw covers the target */
     int rows;                                            /* the next draw's constants: 48 for each view (0: the same for all) */
-    ID3D12Resource* lum_rb[4]; u32 lum_frame[4], lum_views[4], lum_i; UINT lum_pitch;   /* read-back of the 4x16 luminance tiles */
+    ID3D12Resource* lum_rb[4]; u32 lum_frame[4], lum_views[4], lum_i, lum_new; UINT lum_pitch;   /* read-back of the 4x16 luminance tiles; lum_new: they are made, of so many views, and not copied yet */
     ID3D12PipelineState* two; D3D12_CPU_DESCRIPTOR_HANDLE second;         /* for the next draw: this pipeline, which writes a second picture */
     ID3D12PipelineState *step[TMFX_NPSO + 1], *step_two; float of_ab; u32 q, out; DXGI_FORMAT final_fmt;   /* those passes that depend on the scene's size, for any size (ld_tm_step_psos); size of A / that of the scene, not 0: they are in use; the sizes of FULL0, FULL1, VEL and of the finished picture (LD_SQ) */
 } tmfx = { .refuse = LONG_MIN };
@@ -7658,13 +7715,15 @@ static const char g_tmfx_hlsl[] =
     "    float kk = clamp(m - k[4].y, 0.0, k[4].z);\n"
     "    bright = e * (kk / m); keep = e - bright;\n"
     "}\n"
+    /* a value that is no number, or without end, stays the pixel it is: the glow would make a black block of half the picture out of it */
+    "float3 fit(float3 c) { uint3 b = asuint(c) & 0x7FFFFFFFu; return float3(b.x < 0x7F800000u ? c.x : 0.0, b.y < 0x7F800000u ? c.y : 0.0, b.z < 0x7F800000u ? c.z : 0.0); }\n"
     "float4 ps_bright(V i) : SV_Target {\n"
     "    float2 b = floor(min(i.p.xy, vb(float2(640.0 * GW, 352.0)).zw)) * 2.0 * SS; float3 s = 0.0;\n"
     "#if BRIGHT_RULE\n"                                                  /* every pixel under this one, so that a light as small as one glows wherever it stands */
-    "    for (int y = 0; y < DN; y++) for (int x = 0; x < DN; x++) { float3 keep, br; split(scene(b + float2(x, y) + 0.5), keep, br); s += br; }\n"
+    "    for (int y = 0; y < DN; y++) for (int x = 0; x < DN; x++) { float3 keep, br; split(fit(scene(b + float2(x, y) + 0.5)), keep, br); s += br; }\n"
     "    return float4(s * (0.25 / (DN * DN)), 1.0);\n"
     "#else\n"
-    "    for (int j = 0; j < 4; j++) { float3 keep, br; split(scene(b + float2(j & 1, j >> 1) * SS + 0.5), keep, br); s += br; }\n"
+    "    for (int j = 0; j < 4; j++) { float3 keep, br; split(fit(scene(b + float2(j & 1, j >> 1) * SS + 0.5)), keep, br); s += br; }\n"
     "    return float4(s * (1.0 / 16.0), 1.0);\n"
     "#endif\n"
     "}\n"
@@ -8098,9 +8157,7 @@ static int ld_tm_post_pipelines(DXGI_FORMAT final_fmt)
     range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     range.NumDescriptors = 6;
     D3D12_ROOT_PARAMETER rp[3] = {0};
-    rp[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    rp[0].Constants.Num32BitValues = 48;
-    rp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    ld_numbers_param(&rp[0], 0, 48, D3D12_SHADER_VISIBILITY_PIXEL);
     rp[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     rp[1].DescriptorTable.NumDescriptorRanges = 1;
     rp[1].DescriptorTable.pDescriptorRanges = &range;
@@ -8196,6 +8253,7 @@ static int ld_tm_post_make(DXGI_FORMAT final_fmt)
         tmfx.pipes = 1;
     }
     if (ld_fail_first("LD_FAIL_TMPOST", &tmfx.refuse)) return 0;      /* to try it: refused n times */
+    if (!ld_numbers_ready()) return 0;
     D3D12_DESCRIPTOR_HEAP_DESC hd = {0};
     hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV; hd.NumDescriptors = TMFX_NT;
     if (FAILED(g.dev->lpVtbl->CreateDescriptorHeap(g.dev, &hd, &IID_ID3D12DescriptorHeap, (void**)&tmfx.rtv))) return 0;
@@ -8247,7 +8305,7 @@ static int ld_tm_post_init(DXGI_FORMAT final_fmt)
     }
     for (int i = 0; i < TMFX_NT; i++) TMFX_DROP(tmfx.t[i]);           /* nothing was drawn with them yet */
     for (int i = 0; i < 4; i++) TMFX_DROP(tmfx.lum_rb[i]);
-    TMFX_DROP(tmfx.mtx); tmfx.mtx_map = NULL; TMFX_DROP(tmfx.rtv); TMFX_DROP(tmfx.srv);
+    TMFX_DROP(tmfx.mtx); tmfx.mtx_map = NULL; tmfx.ao_there = 0; TMFX_DROP(tmfx.rtv); TMFX_DROP(tmfx.srv);
     if (ld_again_failed(&tmfx.again, 1000u) <= 3u) fprintf(stderr, "[tm-gpufx] the finishing passes could not be made, tried again in %s\n", tmfx.again.n == 1u ? "1 s" : tmfx.again.n == 2u ? "4 s" : "16 s");
     return 0;
 }
@@ -8331,7 +8389,8 @@ static u32 tmfx_srv_rooms(u32 n)
         tmfx.srv_fence[tmfx.srv_half] = g.fence_value + 1u;             /* the list being recorded */
         tmfx.srv_half ^= 1u;
         if (tmfx.srv_fence[tmfx.srv_half] > g.fence_value) ld_submit_nowait();      /* that one reads both; nothing of the pass in hand is bound yet */
-        if (tmfx.srv_fence[tmfx.srv_half] <= g.fence_value) ld_wait_fence(tmfx.srv_fence[tmfx.srv_half]);
+        if (tmfx.srv_fence[tmfx.srv_half] > g.fence_value) ld_flush(LD_FLUSH_DESCRIPTOR_RING);      /* no allocator was free, it is still being recorded */
+        else ld_wait_fence(tmfx.srv_fence[tmfx.srv_half]);
         tmfx.srv_used = tmfx.srv_half * half;
     }
     const u32 at = tmfx.srv_used; tmfx.srv_used += n;
@@ -8370,7 +8429,6 @@ static void tmfx_draw(int pso, D3D12_CPU_DESCRIPTOR_HANDLE rtv, u32 w, u32 h, ID
     const int step = tmfx.of_ab > 0.0f && tmfx.step[pso];
     g.list->lpVtbl->SetPipelineState(g.list, tmfx.two ? step ? tmfx.step_two : tmfx.two : step ? tmfx.step[pso] : tmfx.pso[pso]);
     g.list->lpVtbl->SetGraphicsRootSignature(g.list, tmfx.rs);
-    g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, gh);
     D3D12_VIEWPORT vp = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
     g.list->lpVtbl->RSSetViewports(g.list, 1, &vp);
     g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -8381,13 +8439,14 @@ static void tmfx_draw(int pso, D3D12_CPU_DESCRIPTOR_HANDLE rtv, u32 w, u32 h, ID
         float k[48]; memcpy(k, c + (tmfx.rows ? v * 48u : 0u), sizeof k); memcpy(k + 44, r, 4u * sizeof(float));
         if (step) { k[40] = LD_KV(tmfx.q); k[41] = (float)((LD_SV(tmfx.q) * 2u + 3u) / 4u); k[42] = tmfx.of_ab; }
         k[43] = (float)LD_SA(tmfx.out) / 160.0f;
-        g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 0, 48, k, 0);
+        const int told = ld_numbers_set(0, k, 48);
+        if (!v) g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, gh);
         g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 2,
             tmfx.cbv ? tmfx.cbv + v * tmfx.cbv_step : tmfx.mtx->lpVtbl->GetGPUVirtualAddress(tmfx.mtx));
         D3D12_RECT sc = { (LONG)(r[0] * w + 0.5f), (LONG)(r[1] * h + 0.5f), (LONG)((r[0] + r[2]) * w + 0.5f), (LONG)((r[1] + r[3]) * h + 0.5f) };
         if (pso == TMFX_LUM) { sc.left = 0; sc.top = 16 * v / views; sc.right = 4; sc.bottom = 16 * (v + 1u) / views; }     /* its share of the 64 numbers */
         g.list->lpVtbl->RSSetScissorRects(g.list, 1, &sc);
-        g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
+        if (told) g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
     }
     tmfx.rows = 0;
 }
@@ -8399,6 +8458,24 @@ static void tmfx_state(ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESO
     b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     b.Transition.StateBefore = from; b.Transition.StateAfter = to;
     g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
+}
+/* The brightness of the picture that has just been finished goes where the CPU can read it: the last thing in the list with the picture's passes. Until 1.1.3
+ * this copy stood in the middle of the finishing chain, and the two times that a Radeon could tell where it had stopped it was one and four passes behind it. */
+static void ld_tm_lum_back(void)
+{
+    const u32 nv = tmfx.lum_new, wi = tmfx.lum_i & 3u;
+    if (!nv || !g.ready) return;
+    tmfx.lum_new = 0;
+    if (!tmfx.t[TF_LUM] || !tmfx.lum_rb[wi]) return;
+    D3D12_RESOURCE_DESC td; tmfx.t[TF_LUM]->lpVtbl->GetDesc(tmfx.t[TF_LUM], &td);
+    D3D12_TEXTURE_COPY_LOCATION to = {0}, from = {0};
+    to.pResource = tmfx.lum_rb[wi]; to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    g.dev->lpVtbl->GetCopyableFootprints(g.dev, &td, 0, 1, 0, &to.PlacedFootprint, NULL, NULL, NULL);
+    from.pResource = tmfx.t[TF_LUM]; from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    tmfx_state(tmfx.t[TF_LUM], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    g.list->lpVtbl->CopyTextureRegion(g.list, &to, 0, 0, 0, &from, NULL);
+    tmfx_state(tmfx.t[TF_LUM], D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    tmfx.lum_frame[wi] = g_ld_frames + 1u; tmfx.lum_views[wi] = nv; tmfx.lum_i++;
 }
 /* The buffer for the lights of surface `slot` (its size); 0 = there is none, the lights are drawn one by one. */
 static int ld_acc_ready(u32 slot)
@@ -8548,7 +8625,7 @@ static int ld_tm_post(void)
     tmfx.of_ab = 0.0f; tmfx.views = 0; tmfx.rows = 0;                     /* tmfx_draw is also used for the lights (ld_acc_resolve), over the whole picture */
     return done;
 }
-static int ev_watch(void); static float ev_blur_less(void); static ID3D12Resource* g_evr_ao; static int evl_lays_particles(void); static void ev_post(int stage, ID3D12Resource* t);      /* rsx_evil.h */
+static int ev_watch(void); static float ev_blur_less(void); static volatile float g_ld_rush[4]; static ID3D12Resource* g_evr_ao; static int evl_lays_particles(void); static void ev_post(int stage, ID3D12Resource* t);      /* rsx_evil.h */
 enum { EV_OPAQUE_ = 3, EV_SCENE_ = 4 };
 static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
 {
@@ -8642,9 +8719,12 @@ static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
     }
     if (ao_on && dh_ok) {
         /* the sample table is part of the executable (0x00F4A520, 4096 bytes, big-endian words) */
-        u8* td = tmfx.mtx_map + TMFX_AO_TABLE;
         const u8* ts = vm_base + g_tmpa.ao_table;
-        for (u32 q = 0; q < 4096u; q += 4u) { td[q] = ts[q + 3]; td[q + 1] = ts[q + 2]; td[q + 2] = ts[q + 1]; td[q + 3] = ts[q]; }
+        if (!tmfx.ao_there || memcmp(tmfx.ao_had, ts, 4096u)) {      /* never where the card may be reading: the picture before is still on its way */
+            tmfx.ao_at = tmfx.ao_there ? tmfx.ao_at ^ 4096u : 0u; tmfx.ao_there = 1; memcpy(tmfx.ao_had, ts, 4096u);
+            u8* td = tmfx.mtx_map + TMFX_AO_TABLE + tmfx.ao_at;
+            for (u32 q = 0; q < 4096u; q += 4u) { td[q] = ts[q + 3]; td[q + 1] = ts[q + 2]; td[q + 2] = ts[q + 1]; td[q + 3] = ts[q]; }
+        }
         float ac[4][48] = {0}; int there = 1;
         for (u32 v = 0; v < nv; v++) {
             const u32 pb = g_tmpa.blk2 + v * 0x20u;
@@ -8652,7 +8732,7 @@ static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
             there &= ac[v][0] > 0.0f && ac[v][1] > 0.0f;
         }
         if (there) {
-            tmfx.cbv = tmfx.mtx->lpVtbl->GetGPUVirtualAddress(tmfx.mtx) + TMFX_AO_TABLE;
+            tmfx.cbv = tmfx.mtx->lpVtbl->GetGPUVirtualAddress(tmfx.mtx) + TMFX_AO_TABLE + tmfx.ao_at;
             tmfx.rows = 1; tmfx_pass(TMFX_AO, TF_AO0, tmfx.t[TF_DH], ac[0]);
             tmfx.cbv = 0;
             float bc2[48] = {0};
@@ -8698,7 +8778,9 @@ static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
                                           ray_tr[q] = ld_tm_be_float(pb + 0x30u + q * 4u); k[16 + q] = ld_tm_be_float(pb + 0x40u + q * 4u); }
             k[0] = ld_tm_be_float(pb + 0x50u); k[1] = ld_tm_be_float(pb + 0x54u);
             k[2] = ld_tm_be_float(pb + 0x58u); k[3] = ld_tm_be_float(pb + 0x5Cu);
-            if (mb_rule) { k[26] = k[3]; k[2] *= mb_time * mb_reach; k[3] = ld_tm_be_float(pb + 0x60u) * mb_reach; }
+            if (mb_rule) { k[26] = k[3]; k[2] *= mb_time * mb_reach; k[3] = ld_tm_be_float(pb + 0x60u) * mb_reach;
+                /* Evil HD makes the blur shorter (ev_blur_less); a driver with turbo gets the title's whole one back, or the road stays sharp and he does not feel that he is faster (the owner and players, 12-25) */
+                const float less = evil ? ev_blur_less() : 0.0f; if (less > 0.0f) { const float back = 1.0f + g_ld_rush[v & 3u] * (1.0f / (1.0f - less) - 1.0f); k[2] *= back; k[3] *= back; k[26] *= back; } }
             const float x = view[v].x / (float)view[v].w, y = view[v].y / (float)view[v].h;      /* where the view begins, in views */
             for (int q = 0; q < 3; q++) { k[8 + q] = ray_tr[q] - ray_tl[q]; k[12 + q] = ray_bl[q] - ray_tl[q]; k[4 + q] = ray_tl[q] - x * k[8 + q] - y * k[12 + q]; }
             const float vw = view[v].w * ((float)LD_SA(SSc) / 160.0f);      /* in square pixels */
@@ -8789,19 +8871,9 @@ static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
                 lc[v][4] = (float)view[v].x * wide; lc[v][5] = (float)view[v].y;
             }
             tmfx.rows = 1; tmfx_pass(TMFX_LUM, TF_LUM, light, lc[0]);
-            const u32 wi = tmfx.lum_i & 3u;
-            D3D12_RESOURCE_DESC td; tmfx.t[TF_LUM]->lpVtbl->GetDesc(tmfx.t[TF_LUM], &td);
-            D3D12_TEXTURE_COPY_LOCATION dl = {0}, sl2 = {0};
-            dl.pResource = tmfx.lum_rb[wi]; dl.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            g.dev->lpVtbl->GetCopyableFootprints(g.dev, &td, 0, 1, 0, &dl.PlacedFootprint, NULL, NULL, NULL);
-            sl2.pResource = tmfx.t[TF_LUM]; sl2.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            tmfx_state(tmfx.t[TF_LUM], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            g.list->lpVtbl->CopyTextureRegion(g.list, &dl, 0, 0, 0, &sl2, NULL);
-            tmfx_state(tmfx.t[TF_LUM], D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            tmfx.lum_frame[wi] = g_ld_frames + 1u; tmfx.lum_views[wi] = nv;
-            tmfx.lum_i++;
-            /* the buffer filled three frames ago has been executed by now; a late one only repeats older values */
-            const u32 ri = tmfx.lum_i & 3u;
+            tmfx.lum_new = nv;                          /* to the buffer lum_i, behind the picture's last pass (ld_tm_lum_back) */
+            /* the one filled three pictures ago: the card is through with it */
+            const u32 ri = (tmfx.lum_i + 1u) & 3u;
             if (tmfx.lum_frame[ri] && tmfx.lum_views[ri] == nv) {
                 u8* m = NULL; D3D12_RANGE rr = { 0, (SIZE_T)tmfx.lum_pitch * 15u + 16u };
                 if (SUCCEEDED(tmfx.lum_rb[ri]->lpVtbl->Map(tmfx.lum_rb[ri], 0, &rr, (void**)&m)) && m) {
@@ -8897,9 +8969,10 @@ static void ld_ups_call(void (*f)(ID3D12GraphicsCommandList* l, const void* data
 {
     if (ld_replay_on()) { RP_REC(RP_CALL, 8 + bytes); memcpy(p, &f, sizeof f); memcpy(p + 8, data, bytes); RP_DONE(); } else f(g.list, data);
 }
+static D3D12_GPU_VIRTUAL_ADDRESS ld_ups_numbers(const void* p, uint32_t n) { return ld_numbers_in_root() ? 1u : ld_numbers(p, n); }      /* 1: in the root signature */
 static void ld_ups_present(void)
 {
-    const ups_host_t h = { g.dev, vm_base, ld_ups_unbind, ld_ups_mark, retire_texture, ld_replay_drain, g.queue, ld_ups_call, ld_tm_cover_pso };
+    const ups_host_t h = { g.dev, vm_base, ld_ups_unbind, ld_ups_mark, retire_texture, ld_replay_drain, g.queue, ld_ups_call, ld_ups_numbers, ld_numbers_param, ld_tm_cover_pso };
     ld_step_phase(0);                            /* a scene without a copy-back */
     ld_across_follow();
     ups_present(&h, g_ld_frames, rsx_live_draw_tm_gpufx() ? ld_scale_out() : 0u, tmfx.up);
@@ -9076,7 +9149,7 @@ static void ld_overlay_draw(u32 bbi)
     if (!ld_overlay_there(1)) return;
     u32 slots[SRV_TABLE_SIZE]; for (u32 i = 0; i < SRV_TABLE_SIZE; i++) slots[i] = SRV_WHITE;
     slots[0] = SRV_LAYER_BASE + RSX_LAYER_PAGE;
-    const D3D12_GPU_DESCRIPTOR_HANDLE table = srv_table(slots); if (!table.ptr) return;
+    const D3D12_GPU_DESCRIPTOR_HANDLE table = srv_table(slots); if (!table.ptr || !ld_numbers_ready()) return;
     D3D12_RESOURCE_BARRIER b = {0}; b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     b.Transition.pResource = g.backbuf[bbi]; b.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT; b.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
     g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
@@ -9084,12 +9157,13 @@ static void ld_overlay_draw(u32 bbi)
     g.list->lpVtbl->OMSetRenderTargets(g.list, 1, &rtv, FALSE, NULL);
     ID3D12DescriptorHeap* heaps[] = { g.srv_heap, g.smp_heap }; g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps);
     g.list->lpVtbl->SetPipelineState(g.list, g_ovl_gpu.pso); g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_sblit_rs);
+    static const float none[LD_FILTER_CONSTS] = { 0.0f }; const int told = ld_numbers_set(0, none, LD_FILTER_CONSTS);      /* its shaders ask for none: every place of a root signature gets something all the same */
     g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, table);
     D3D12_VIEWPORT vp = { 0.0f, 0.0f, (float)g.bb_w, (float)g.bb_h, 0.0f, 1.0f }; const D3D12_RECT sc = { 0, 0, (LONG)g.bb_w, (LONG)g.bb_h };
     if (g_ovl_gpu.own_size) { vp.TopLeftX = (float)g_ovl_gpu.x; vp.TopLeftY = (float)g_ovl_gpu.y; vp.Width = (float)g_ovl_gpu.w; vp.Height = (float)g_ovl_gpu.h; }
     g.list->lpVtbl->RSSetViewports(g.list, 1, &vp); g.list->lpVtbl->RSSetScissorRects(g.list, 1, &sc);
     g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0); g_ovl_gpu.drawn = g_ovl_gpu.serial;
+    if (told) { g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0); g_ovl_gpu.drawn = g_ovl_gpu.serial; }
     b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET; b.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
     g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
 }
@@ -9117,6 +9191,7 @@ static int ld_filter_target(int i, u32 w, u32 h)
     if (g_flt.t[i]) retire_texture(g_flt.t[i]);
     g_flt.t[i] = t; g_flt.w[i] = w; g_flt.h[i] = h;
     D3D12_CPU_DESCRIPTOR_HANDLE rtv; g_flt.rtv->lpVtbl->GetCPUDescriptorHandleForHeapStart(g_flt.rtv, &rtv); rtv.ptr += (size_t)i * g.rtv_step;
+    ld_replay_drain();                                  /* a recorded pass may still name the old view */
     g.dev->lpVtbl->CreateRenderTargetView(g.dev, t, NULL, rtv);
     srv_write(SRV_FILTER_BASE + (u32)i, t);
     return 1;
@@ -9130,7 +9205,7 @@ static int ld_filter_pass(int kind, u32 srv_slot, int i, u32 bbi, u32 x, u32 y, 
     for (u32 k = 0; k < SRV_TABLE_SIZE; k++) slots[k] = SRV_WHITE;
     slots[0] = srv_slot;
     const D3D12_GPU_DESCRIPTOR_HANDLE table = srv_table(slots);
-    if (!table.ptr) return 0;
+    if (!table.ptr || !ld_numbers_ready()) return 0;
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtv_handle(bbi);   /* [0, LD_SWAP_BUFFERS) = backbuffers */
     D3D12_RESOURCE_BARRIER b = {0};
     if (i >= 0) {
@@ -9146,7 +9221,7 @@ static int ld_filter_pass(int kind, u32 srv_slot, int i, u32 bbi, u32 x, u32 y, 
     g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps);
     g.list->lpVtbl->SetPipelineState(g.list, pso);
     g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_sblit_rs);
-    g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 0, LD_FILTER_CONSTS, c, 0);
+    const int told = ld_numbers_set(0, c, LD_FILTER_CONSTS);
     g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, table);
     if (i == -1 && (w != g.bb_w || h != g.bb_h)) {
         const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -9157,7 +9232,7 @@ static int ld_filter_pass(int kind, u32 srv_slot, int i, u32 bbi, u32 x, u32 y, 
     g.list->lpVtbl->RSSetViewports(g.list, 1, &vp);
     g.list->lpVtbl->RSSetScissorRects(g.list, 1, &sc);
     g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
+    if (told) g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
     if (i >= 0) {
         b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET; b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
@@ -10007,6 +10082,7 @@ static HRESULT ld_create_pso_depth_bounds(
     return g.dev2->lpVtbl->CreatePipelineState(
         g.dev2, &sd, &IID_ID3D12PipelineState, (void**)out);
 }
+#include "rsx_root_check.h"      /* tests only: LD_ROOT_CHECK */
 
 /* LD_DEPTH_BOUNDS (default on): NV4097 depth bounds test.
  *
@@ -10539,7 +10615,10 @@ static u32 g_ld_topology_class = LD_TOPO_TRIANGLES;
  *         bit 5), which reaches this stage as t9.x
  * gs_sprite.x is 1 when POINT_SPRITE_CONTROL (0x1EE8) bit 0 is set and .y its
  * texture-coordinate mask (bits 8..17): those units get (0..1, 0..1, 0, 1)
- * across the quad, origin at the top left. */
+ * across the quad, origin at the top left.
+ * gs_sprite.z = 1: a point without a picture of its own is a disc of the square's area, so of the same light (ld_point_round). Twisted Metal's sparks -- bullets and
+ * missiles striking, wrecks sliding -- are points of 3 of the console's pixels at every distance: a dot there, a sharp square of 9 pixels at 3x, and far away nothing
+ * else is left of the effect (2026-12-24). No soft rim: these points write depth, so a faint rim takes the place of the sparks behind it; tried, the light of dense bursts changed by up to 6 percent. */
 static const char g_ld_point_gs_hlsl[] =
     "struct GSV {\n"
     "    float4 pos:SV_Position; float4 col0:COLOR0; float4 col1:COLOR1;\n"
@@ -10555,13 +10634,16 @@ static const char g_ld_point_gs_hlsl[] =
     "    float4 gs_point;\n"
     "    float4 gs_sprite;\n"
     "};\n"
-    "[maxvertexcount(4)]\n"
+    "[maxvertexcount(16)]\n"
     "void main(point GSV v[1], inout TriangleStream<GSV> s) {\n"
     "    float size = (gs_point.w != 0.0) ? v[0].t9.x : gs_point.z;\n"
     "    size = (size == size) ? size : 1.0;\n"
     "    size = min(max(size, 1.0), 64.0);\n"
     "    float2 h = gs_point.xy * size * v[0].pos.w;\n"
     "    uint mask = (gs_sprite.x != 0.0) ? (uint)gs_sprite.y : 0u;\n"
+    "    if (gs_sprite.z != 0.0 && mask == 0u) {\n"
+    "        for (int k = 0; k < 16; k++) { GSV o = v[0]; float a = (float)((k & 1) ? (k + 1) / 2 : 16 - k / 2) * 0.39269908; o.pos.xy += float2(cos(a), sin(a)) * 1.1429 * h; s.Append(o); }\n"
+    "        return; }\n"
     "    static const float2 corner[4] = { float2(-1, 1), float2(1, 1), float2(-1, -1), float2(1, -1) };\n"
     "    for (int i = 0; i < 4; i++) {\n"
     "        GSV o = v[0];\n"
@@ -10575,6 +10657,11 @@ static const char g_ld_point_gs_hlsl[] =
     "        s.Append(o);\n"
     "    }\n"
     "}\n";
+/* gs_sprite.z. The square stays for a point that is not blended (depth and shadow passes) and in the console's own picture (1x, neither Evil HD nor an upscaler). */
+static float ld_point_round(u32 target)
+{
+    return (rsx_dsp_reg(&g.rsx, 0x310u) & 1u) && (LD_SQ(&g.surfaces[target]) > 4u || ev_on() || g_ups_on) ? ev_live("part.round", 1.0f) : 0.0f;
+}
 static ID3DBlob* ld_point_gs_blob(void)
 {
     static ID3DBlob* blob;
@@ -10768,7 +10855,7 @@ static ID3D12PipelineState* pso_made(const ld_vs_recipe* v, const ld_ps_recipe* 
     ld_text_name vn, pn; D3D12_GRAPHICS_PIPELINE_STATE_DESC pd; D3D12_INPUT_ELEMENT_DESC il[16];
     if (!ld_name_get('V', v, sizeof *v, &vn) || !ld_name_get('P', p, sizeof *p, &pn)) return NULL;
     const u32 n = ld_pso_describe(&pd, il, rs, masked_layout, packed_offsets);
-    return pso_share_get(pso_disk_key_of(vn.hash, vn.length, pn.hash, pn.length, g_ld_topology_class, il, n, &pd) ^ (rs->depth_bounds && g.dev2 ? PSO_SHARE_DB : 0ull));
+    return pso_share_get(pso_disk_key_of(vn.hash, vn.length, pn.hash, pn.length, g_ld_topology_class, il, n, &pd) ^ (rs->depth_bounds == LD_DB_CARD ? PSO_SHARE_DB : 0ull));
 }
 static void ld_prepare_note(const ld_vs_recipe* v, const ld_ps_recipe* p, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* pd, const D3D12_INPUT_ELEMENT_DESC* il, u32 n_in, u32 topo, int bounds, u64 key);      /* rsx_prepare.h */
 static volatile LONG g_ld_fail_pso = LONG_MIN;          /* LD_FAIL_PSO (ld_fail_first) */
@@ -10970,7 +11057,7 @@ static ID3D12PipelineState* build_pso_impl(
     const LONGLONG create_begin = ld_profile_qpc();
 #endif
     HRESULT hr = E_FAIL; int bounds = 0;
-    if (rs->depth_bounds && g.dev2) {
+    if (rs->depth_bounds == LD_DB_CARD) {
         hr = ld_create_pso_depth_bounds(&pd, &pso);
         static u32 stream_logs = 0;
         if (PS3_LOG_FIRST(stream_logs, 4))
@@ -11055,6 +11142,8 @@ static ID3DBlob* pso_async_shader(const char* hlsl, u32 len, const char* name, c
  * title's jobs in the very moment a new effect came up. A pass the render thread itself waits for gets them all, and is next. */
 static u32 g_ld_played_frame;
 int  rsx_live_draw_played(void) { return g_ld_played_frame && g_ld_frames - g_ld_played_frame < 30u; }      /* somebody drives, now: not a menu, not a match that loads */
+void rsx_live_draw_front_end(int there) { g_ld_front_end = there; }
+void rsx_live_draw_rush(int view, float how) { if (view >= 0 && view < 4) g_ld_rush[view] = how < 0.0f ? 0.0f : how > 1.0f ? 1.0f : how; }
 void rsx_live_draw_playing(void) { if (g_ld_frames - g_ld_played_frame >= 30u) g_ld_played_since = g_ld_frames; g_ld_played_frame = g_ld_frames; }
 static int pso_async_held(void)
 {
@@ -11162,7 +11251,7 @@ static ID3D12PipelineState* pso_async_submit(u64 key, const char* vs_hlsl, const
     if (g_pa.n_live >= PSO_ASYNC_LIVE) return NULL;
     pso_async_job* j = (pso_async_job*)calloc(1, sizeof *j);
     if (!j) return NULL;
-    j->key = key; j->depth_bounds = rs->depth_bounds && g.dev2;
+    j->key = key; j->depth_bounds = rs->depth_bounds == LD_DB_CARD;
     if (vr) { j->vr = *vr; j->pr = *pr; j->note = 1; }
     j->vs_length = (u32)strlen(vs_hlsl); j->ps_length = (u32)strlen(ps_hlsl);
     j->vs_hlsl = (char*)malloc((size_t)j->vs_length + 1u); j->ps_hlsl = (char*)malloc((size_t)j->ps_length + 1u);
@@ -12449,7 +12538,7 @@ static ID3D12PipelineState* get_pso_impl(
             pso = pso_made(&vr, &pr, &rs, masked_layout, packed_payload);
         }
         /* lines and points too, except in the depth-bounds form, which has no place for their geometry shader */
-        if (!pso && !failed && pso_async_on() && (g_ld_topology_class == LD_TOPO_TRIANGLES || !(rs.depth_bounds && g.dev2)))
+        if (!pso && !failed && pso_async_on() && (g_ld_topology_class == LD_TOPO_TRIANGLES || rs.depth_bounds != LD_DB_CARD))
             pso = pso_async_submit(key, vs_hlsl, ps_hlsl, &rs, masked_layout, packed_payload, by_recipe ? &vr : NULL, &pr, &pending);
         if (!pso && pending > 0 && pso_async_must_wait(&rs)) pso = pso_async_wait(key, &pending);
         if (!pso && pending > 0) { g_pa.skipped++; return NULL; }      /* this draw is left out; the key is not in the table yet */
@@ -17882,7 +17971,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
         else
             g_ld_vtex_unsupported++;
     }
-    const u32 required_srv_tables = 1u + (vtex_mask != 0) + (g_ld_step_q != 0);      /* the last: ld_late_depth */
+    const u32 required_srv_tables = 2u + (vtex_mask != 0) + (g_ld_step_q != 0);      /* its pictures and the white ones (srv_table_white); those of its vertices; ld_late_depth */
     if (g.srv_ring_used + required_srv_tables > SRV_RING_TABLES ||
         (sampler_table_needs_flush(smp_slots) && !ld_smp_next_heap())) {
         /* Every descriptor referenced by the old command list is consumed
@@ -17894,6 +17983,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
         g.srv_ring_used = 0; g_srv_ring_epoch++;
         g.smp_ring_used = 0;
     }
+    const D3D12_GPU_DESCRIPTOR_HANDLE white_table = srv_table_white();
 
     D3D12_RESOURCE_BARRIER bar = {0};
     bar.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -17972,11 +18062,13 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
     if (g_gp.on) { const u32 by = ld_gp_program(g.surfaces[target].offset); ld_gp_mark((by ? by : g.surfaces[target].offset & 0x0FFFFFF0u) | (rsx_dsp_reg(&g.rsx, 0x0310u) & 1u) | (have_dsv && (rsx_dsp_reg(&g.rsx, 0x0A70u) & 1u) ? 2u : 0u)); }
     ID3D12DescriptorHeap* heaps[] = {g.srv_heap, g.smp_heap};
     if (bs_fresh) g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps);
-    const D3D12_GPU_DESCRIPTOR_HANDLE table = srv_table(slots);
-    const D3D12_GPU_DESCRIPTOR_HANDLE stbl = sampler_table(smp_slots);
-    D3D12_GPU_DESCRIPTOR_HANDLE vtex_table = {0};
-    if (vtex_mask)
-        vtex_table = srv_table(vtex_slots);
+    D3D12_GPU_DESCRIPTOR_HANDLE table = srv_table(slots), stbl = sampler_table(smp_slots), vtex_table = vtex_mask ? srv_table(vtex_slots) : white_table;
+    if (!table.ptr || !stbl.ptr || !vtex_table.ptr) {          /* cannot be (the room was asked for above). A white thing in one frame, then: a Radeon does not live through a table at 0 */
+        static u32 said; if (PS3_LOG_FIRST(said, 8)) fprintf(stderr, "[tables] frame %u: no room for a draw's table (%u of pictures, %u of samplers in use)\n", g_ld_frames, g.srv_ring_used, g.smp_ring_used);
+        if (!table.ptr) table = white_table;
+        if (!vtex_table.ptr) vtex_table = white_table;
+        if (!stbl.ptr) g.smp_heap->lpVtbl->GetGPUDescriptorHandleForHeapStart(g.smp_heap, &stbl);
+    }
     /* Only the recent-draw record reads this (a hash of ~130 bytes on every draw):
      * LD_RECENT_DRAW_SIG=1 fills it in. */
     u64 descriptor_signature = 0;
@@ -18112,11 +18204,13 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
         const float row[8] = {
             gsx, 1.0f / Hv, size_px,
             (rsx_dsp_reg(&g.rsx, 0x1FF4u) & 0x20u) ? 1.0f : 0.0f,
-            (float)(sprite & 1u), (float)((sprite >> 8) & 0x3FFu), 0.0f, 0.0f };
+            (float)(sprite & 1u), (float)((sprite >> 8) & 0x3FFu), ld_point_round(target), 0.0f };
         memcpy(cbdst + 514 * 16, row, sizeof(row));
     }
 
     dprof_mark(DP_VSCB);
+    /* all: every place of the root signature is set, behind a new pipeline too, although D3D12 would keep them (rsx_numbers.h says why) */
+    const int all = bs_fresh || (g_bs.pso != pso && ld_root_again());
     if (bs_fresh || g_bs.pso != pso) { g.list->lpVtbl->SetPipelineState(g.list, pso); g_bs.pso = pso; }
     if (bs_fresh) g.list->lpVtbl->SetGraphicsRootSignature(g.list, g.rootsig_x);
     {
@@ -18129,11 +18223,11 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
         if (ps_cb_of != g.ps_cb) { ps_cb_of = g.ps_cb; ps_cb_base = g.ps_cb ? g.ps_cb->lpVtbl->GetGPUVirtualAddress(g.ps_cb) : 0; }
         g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 0, cb_base + g.cb_used);
         const UINT64 at = ps_cb_base + ps_cb_offset;
-        if (bs_fresh || g_bs.ps_cb != at + 1u) { g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 4, at); g_bs.ps_cb = at + 1u; }
+        if (all || g_bs.ps_cb != at + 1u) { g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 4, at); g_bs.ps_cb = at + 1u; }
     }
-    if (bs_fresh || g_bs.table != table.ptr + 1u) { g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, table); g_bs.table = table.ptr + 1u; }
-    if (bs_fresh || g_bs.stbl != stbl.ptr + 1u) { g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 2, stbl); g_bs.stbl = stbl.ptr + 1u; }
-    if (vtex_mask && (bs_fresh || g_bs.vtex_table != vtex_table.ptr + 1u)) {
+    if (all || g_bs.table != table.ptr + 1u) { g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, table); g_bs.table = table.ptr + 1u; }
+    if (all || g_bs.stbl != stbl.ptr + 1u) { g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 2, stbl); g_bs.stbl = stbl.ptr + 1u; }
+    if (all || (vtex_mask && g_bs.vtex_table != vtex_table.ptr + 1u)) {
         g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 3, vtex_table); g_bs.vtex_table = vtex_table.ptr + 1u;
     }
     g.cb_used += CB_BLOCK_ALIGNED;
@@ -18185,6 +18279,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
     }
     {
         u32 sref = rsx_dsp_reg(&g.rsx, M_STENCIL_FUNC_REF) & 0xFFu;
+        if (sref >> 1 && ev_on() && !(rsx_dsp_reg(&g.rsx, 0x0220u) & 0x1Fu)) rl_mark();      /* Evil HD: a car or a loose thing in the depth-only pass, no stones on it later (rsx_evil_relief.h) */
         if (g_ups_on) sref = ups_number(&g.rsx, sref, g_ld_current_pso.valid ? g_ld_current_pso.vp_hash : 0u, vp_reads);
         const int have = !bs_fresh && g_bs.have_dyn;
         if (!have || memcmp(&g_bs.vp, &dvp, sizeof dvp)) { g.list->lpVtbl->RSSetViewports(g.list, 1, &dvp); g_bs.vp = dvp; }
@@ -18262,6 +18357,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
         draw->sampler_ring_used = g.smp_ring_used;
         draw->cb_used = g.cb_used;
         draw->vb_used = g.vb_used;
+        draw->nth = ~0u;
     }
     dprof_mark(DP_STATE);
     const u32 counted = (rsx_dsp_reg(&g.rsx, 0x17CCu) & 1u) && !(ld_careful() & LC_COUNTS)      /* NV4097_SET_ZPASS_PIXEL_COUNT_ENABLE */
@@ -18283,12 +18379,13 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
     }
     int evs_done = 0;
     if (g_evs.draw) {      /* Evil HD: a thing that throws a shadow is kept for the lamps, a lamp comes with its shadow (rsx_evil_shadows.h) */
-        evs_site e = {0}; e.cb = g.cb->lpVtbl->GetGPUVirtualAddress(g.cb) + g.cb_used - CB_BLOCK_ALIGNED; e.ps_cb = g.ps_cb->lpVtbl->GetGPUVirtualAddress(g.ps_cb) + ps_cb_offset; e.table = table; e.stbl = stbl; e.vtex = vtex_table; e.vtex_on = vtex_mask != 0;
+        evs_site e = {0}; e.cb = g.cb->lpVtbl->GetGPUVirtualAddress(g.cb) + g.cb_used - CB_BLOCK_ALIGNED; e.ps_cb = g.ps_cb->lpVtbl->GetGPUVirtualAddress(g.ps_cb) + ps_cb_offset; e.table = table; e.stbl = stbl; e.vtex = vtex_table; e.smp = g.smp_heap;
         e.vb = vbv; e.ib = ibv; e.indexed = indexed; e.n = n_tri; e.base = i16_direct ? (INT)i16_base - (INT)gr->lo : 0; e.first = arr_direct ? arr_first - gr->lo : 0u; e.n_rtv = n_mrt; e.rtv[0] = rtv; for (u32 r = 1; r < n_mrt; r++) e.rtv[r] = rtv_handle(LD_SWAP_BUFFERS + mrt[r]); e.dsv = dsv;
         e.depth = current_zslot && g.zdepths[current_zslot - 1u].snapshot_valid ? SRV_ZDEPTH_BASE + current_zslot - 1u : 0u; e.vp = dvp; e.sc = sc; e.number = g_bs.stencil_ref; e.reads = vp_reads; e.step = vertex_stride / 4u; e.n_at = uploaded_vertices;
         if (gc_hit) { e.at = (const float*)gc_vb_at(gce->vb_off); e.at_key = gce->key ^ ((u64)gce->vb_off << 32) ^ 1u; } else if (dc.range_mode) { e.at = (const float*)gc_vb_at(gr->vb_off); e.at_key = gr->key ^ ((u64)gr->vb_off << 32) ^ ((u64)gr->fill_frame << 8) ^ 2u; e.from = used_lo; e.n_at = used_hi; } else e.at = cv_away ? NULL : (const float*)vertex_data;
         evs_done = have_dsv && evs_take(&e);
     }
+    if (!evs_done && ld_replay_on()) g_ld_recent_draws[(g_ld_recent_draw_total - 1u) & (LD_RECENT_DRAW_CAP - 1u)].nth = ld_any_next();
     if (evs_done) { }
     else if (indexed) {
         g.list->lpVtbl->IASetIndexBuffer(g.list, &ibv);
@@ -18733,7 +18830,8 @@ static int ld_make_device(IDXGIFactory4** factory)
             (void**)&g_ld_profile.adapter);
     }
 #endif
-    ld_ck_open();
+    ld_careful_open();
+    ld_ck_open(); rc_open_device();
     D3D12_COMMAND_QUEUE_DESC qd = {0};
     g.dev->lpVtbl->CreateCommandQueue(g.dev, &qd, &IID_ID3D12CommandQueue, (void**)&g.queue);
     g.dev->lpVtbl->CreateCommandAllocator(g.dev, D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -21518,6 +21616,30 @@ void rsx_live_draw_shutdown(void)
         dc.compact_capacity = 0;
     }
     if (dc.cuts) { free(dc.cuts); dc.cuts = NULL; dc.cap_cuts = 0; }
+}
+
+/* Where our tables lie on the card: a page fault inside one of them is another fault than one at none of them. */
+static void ld_say_tables(u64 fault)
+{
+    const struct { const char* name; ID3D12DescriptorHeap* heap; } all[] = { { "pictures", g.srv_heap }, { "samplers", g.smp_heap }, { "pictures, second set", g_alt.srv_heap }, { "samplers, second set", g_alt.smp_heap }, { "the finishing chain's pictures", tmfx.srv } };
+    for (u32 i = 0; i < sizeof all / sizeof *all; i++) {
+        if (!all[i].heap) continue;
+        D3D12_DESCRIPTOR_HEAP_DESC d; D3D12_GPU_DESCRIPTOR_HANDLE at; all[i].heap->lpVtbl->GetDesc(all[i].heap, &d); all[i].heap->lpVtbl->GetGPUDescriptorHandleForHeapStart(all[i].heap, &at);
+        const u64 end = at.ptr + (u64)d.NumDescriptors * g.dev->lpVtbl->GetDescriptorHandleIncrementSize(g.dev, d.Type);
+        fprintf(stderr, "[dred] our tables, %s: 0x%llX to 0x%llX%s\n", all[i].name, (unsigned long long)at.ptr, (unsigned long long)end, fault >= at.ptr && fault < end ? " <- the page fault lies in it" : "");
+    }
+}
+/* Which of our own passes a pipeline belongs to, for the log of a crash and for LD_ROOT_CHECK; NULL = not one of these. */
+static const char* ld_pass_name(const ID3D12PipelineState* p)
+{
+    static char s[32]; if (!p) return NULL;
+    for (int i = 0; i < TMFX_NPSO; i++) if (p == tmfx.pso[i] || p == tmfx.step[i]) return g_tmfx_entry[i];
+    if (p == tmfx.pso[TMFX_FINAL_HDR]) return "ps_final (HDR)"; if (p == tmfx.two || p == tmfx.step_two) return "ps_comp_cover";
+    for (int i = 0; i < STORM_PSOS; i++) if (p == g_storm.pso[i]) { snprintf(s, sizeof s, "storm %d", i); return s; }
+    for (int i = 0; i < SKD_PSOS; i++) if (p == g_skull.pso[i]) { snprintf(s, sizeof s, "skull %d", i); return s; }
+    for (int i = 0; i < 4; i++) if (p == g_sblit_pso[i].pso) return "ld_scaled_blit";
+    for (int i = 0; i < 3; i++) if (p == g_lay_pipe.pso[i]) return "window layers"; else if (p == g_perf.pso[i]) return "performance display";
+    return p == g_ovl_gpu.pso ? "overlay" : p == g_late.pso ? "late depth" : NULL;
 }
 
 #endif /* _WIN32 */

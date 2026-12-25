@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Calypso
+GenericName=Twisted Metal
+Comment=Play Twisted Metal (2012) from your own disc
+Exec=calypso
+Icon=calypso
+Categories=Game;ActionGame;
+Keywords=twisted;metal;cars;
+StartupWMClass=calypso
+Terminal=false

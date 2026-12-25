@@ -1,0 +1,9 @@
+WINE
+
+Copyright (c) 1993-2026 the Wine project authors. Who they are: the file AUTHORS of its source.
+
+Wine is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The license itself: LGPL-2.1.txt.
+
+This one is Valve's, of Proton 11.0-3: https://github.com/ValveSoftware/wine, commit 957ac7cfa4f533fe995b3cccdddf9646b25f16f0 (it stands in the program itself: "wine-proton-11.0-957ac7cfa4f").
+Built by the scripts of https://github.com/Kron4ek/Wine-Builds, release proton-11.0-3, file wine-proton-11.0-3-amd64-wow64.tar.xz. Its builder, Kron4ek, makes a small change to the source first, so that it can be built (fix-proton-compilation-and-version-output.patch, in the same scripts); Calypso changes nothing in it. Its folders "include" and "share/man" are left out.
+The libraries of others in it: Wine-parts.txt.

@@ -12,6 +12,9 @@ static class LinuxStart
     /// <summary>What the AppImage carries: usr/lib/calypso in it (player/, runtime/, window/). Null: started without one.</summary>
     public static string? Carried { get; } = Environment.GetEnvironmentVariable("CALYPSO_CARRIED") is { Length: > 0 } c && Directory.Exists(c) ? c : null;
 
+    /// <summary>The version of the AppImage itself (an update brings his folder further than that).</summary>
+    public static string? CarriedVersion => Carried is { } c ? (string?)Release(Path.Combine(c, "player"))?["version"] : null;
+
     public static int? Take(string[] args) => args.Contains("--check") ? Check() : args.Contains("--seed") || args.Contains("--repair") ? Seed(args.Contains("--repair")) : args is ["--music", var dir] ? Players.Test(dir) : null;
 
     // ---------------- the player's folder ----------------
@@ -24,7 +27,17 @@ static class LinuxStart
         if (Carried is not { } c || Release(Path.Combine(c, "player")) is not { } news) { Console.Error.WriteLine("Calypso: nothing to unpack here"); return 1; }
         var from = Path.Combine(c, "player"); var to = Paths.Root; var had = Release(to); var v = (string?)news["version"];
         if (had != null && !repair && !UpdateList.Newer(v!, (string?)had["version"])) return 0;
-        using var one = new Mutex(true, Program.OneName, out var mine); if (!mine) return 0;                                   // it is open: the next start
+        const string own = " Its folder has to belong to you, on a drive that can be written to.";
+        try { Directory.CreateDirectory(to); var probe = Path.Combine(to, "calypso-" + Environment.ProcessId + ".tmp"); File.WriteAllText(probe, "x"); File.Delete(probe); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Host.WinHost.ShowError(Os.FullDisc(e) ? "Calypso cannot work in " + to + ": the drive is full." : "Calypso cannot write in " + to + "." + own); return 1; }
+        var one = OneLauncher.Take();
+        for (var t = Stopwatch.StartNew(); one == null; Thread.Sleep(300), one = OneLauncher.Take())
+        {
+            if (repair) { Host.WinHost.ShowError("Calypso is open. Close it, then start it with --repair once more."); return 1; }
+            if (Host.WinHost.ActivateExisting()) return 0;                                                                     // it is open: the next start (and this one goes to its window)
+            if (t.Elapsed.TotalMinutes > 10) { Host.WinHost.ShowError("Calypso is being put in place by another start, and that one does not come to an end. Restart the PC, then start it again."); return 1; }
+        }
+        using var held = one; had = Release(to); if (had != null && !repair && !UpdateList.Newer(v!, (string?)had["version"])) return 0;      // two starts at the same moment: the other one has done it
         if (had != null && !repair && File.Exists(Path.Combine(to, "calypso-update", "journal.json"))) return 0;               // an update is not over yet: UpdateStep first
         var files = news["files"]!.AsObject(); var old = had?["files"] as JsonObject; var todo = new List<(string Name, long Bytes)>();
         foreach (var (n, w) in files)
@@ -34,8 +47,8 @@ static class LinuxStart
             if (f.Exists && f.Length == z && (repair ? Updater.Sha(f.FullName) == sha : old?[n] is JsonArray o && (string?)o[1] == sha)) continue;
             todo.Add((n, z));
         }
-        long all = todo.Sum(t => t.Bytes), done = 0; Directory.CreateDirectory(to);
-        if (Os.Drive(to).AvailableFreeSpace < all + (200L << 20)) { Host.WinHost.ShowError("Calypso needs " + (all / 1_000_000 + 200) + " MB in " + to + ". There is not so much room."); return 1; }
+        long all = todo.Sum(t => t.Bytes), done = 0; if (repair) Wine.Forget(); int more = 200 + (Wine.Whole ? 0 : Wine.Megabytes);             // (Wine's folder comes right after this)
+        if (Os.Drive(to).AvailableFreeSpace < all + ((long)more << 20)) { Host.WinHost.ShowError("Calypso needs " + ((all >> 20) + more) + " MB in " + to + " before the game itself (17 GB). There is not so much room."); return 1; }
         Log.Write("unpacking Calypso " + v + ": " + todo.Count + " files, " + all + " bytes"); Process? bar = null;
         try { if (Desk.Which("zenity") is { } z && all > 50 << 20) bar = Process.Start(new ProcessStartInfo(z) { RedirectStandardInput = true, RedirectStandardError = true, ArgumentList = { "--progress", "--title=Calypso", "--text=Calypso " + v + " is being unpacked.", "--auto-close", "--no-cancel" } }); } catch (Exception) { }
         try
@@ -99,6 +112,7 @@ static class LinuxStart
         var glibc = Marshal.PtrToStringAnsi(gnu_get_libc_version()) ?? "0"; L(Version.TryParse(glibc, out var gv) && gv >= new Version(2, 31) ? '+' : '-', "glibc", glibc + " (2.31 or newer)");
         L(Wine.Runtime != null ? '+' : Wine.Loader != null ? '.' : '-', "Wine", Wine.Loader is { } w ? Wine.Id + " (" + w + ")" : "not there");
         if (Wine.Runtime is { } r) foreach (var (d, f) in new[] { ("dxvk/x64", "d3d11.dll"), ("vkd3d/x64", "d3d12.dll"), ("fonts", "page.txt") }) L(File.Exists(Path.Combine(r, d, f)) ? '+' : d is "fonts" ? '.' : '-', "  " + d, File.Exists(Path.Combine(r, d, f)) ? f : f + " is missing");
+        if (Wine.Loader != null) { if (!Wine.Any) L('.', "Windows part", "is made at the first start"); else if (!Wine.Whole) L('.', "Windows part", "was not finished, or is of another version: the next start makes it anew"); else { var yes = Wine.Answers(); L(yes ? '+' : '-', "Windows part", yes ? "a program runs in it" : "no program runs in it: start Calypso once with --repair"); } }
         var cards = Cards(); if (cards == null) L('-', "Vulkan", "no libvulkan.so.1");
         else { if (cards.Count == 0) L('-', "Vulkan", "no graphics card"); foreach (var c in cards) L(c.Software ? '.' : c.Api >= 0x403000 ? '+' : '-', "graphics", c.Name + ", Vulkan " + V(c.Api) + (c.Vendor == 0x10DE ? ", driver " + (c.Driver >> 22) + "." + ((c.Driver >> 14) & 0xFF) + " (595 or newer)" : c.Vendor is 0x1002 or 0x8086 ? ", Mesa " + V(c.Driver) + (c.Vendor == 0x1002 ? " (26.1 or newer is best)" : "") : "")); if (cards.Count > 0 && cards.All(c => c.Software)) L('-', "graphics", "only a processor that plays the card: far too slow"); }
         L(Host.WinHost.RuntimeVersion() is { } e ? '+' : '-', "window", Host.WinHost.RuntimeVersion() ?? "no engine, no browser");

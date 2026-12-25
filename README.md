@@ -15,7 +15,7 @@
   <a href="https://github.com/TheEvilMF/Calypso/releases/latest"><img src="art/button-download.webp" width="520" alt="Download Calypso. Free, for Windows 10 and 11."></a>
 </p>
 
-<p align="center"><b>Calypso turns your own PS3 disc of <i>Twisted Metal</i> (2012) into a Windows game.</b><br>No console, no emulator.</p>
+<p align="center"><b>Calypso turns your own PS3 disc of <i>Twisted Metal</i> (2012) into a PC game, for Windows and Linux.</b><br>No console, no emulator.</p>
 
 <a name="need"></a>
 <p align="center"><img src="art/sign-need.webp" width="100%" alt="What you need"></p>
@@ -41,7 +41,7 @@
 
 <table>
 <tr><td width="76" align="center"><img src="art/step-1.webp" width="52" alt="1"></td>
-<td><b>Download it.</b> Press the red button. On the page that opens, under <b>Assets</b>, click <b>Calypso-Setup.exe</b>.<br><sub>About 365 MB. Or <a href="https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-Setup.exe">straight to the file</a>.</sub></td></tr>
+<td><b>Download it.</b> Press the red button. On the page that opens, under <b>Assets</b>, click <b>Calypso-Setup.exe</b>.<br><sub>About 450 MB. Or <a href="https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-Setup.exe">straight to the file</a>.</sub></td></tr>
 <tr><td align="center"><img src="art/step-2.webp" width="52" alt="2"></td>
 <td><b>Open the file.</b> Windows shows a blue box. Click <b>More info</b>, then <b>Run anyway</b>.<br><sub>Calypso is not signed, because that costs money every year. So Windows cannot say who made it. The whole source is on this page.</sub></td></tr>
 <tr><td align="center"><img src="art/step-3.webp" width="52" alt="3"></td>
@@ -53,6 +53,20 @@
 <tr><td align="center"><img src="art/step-6.webp" width="52" alt="6"></td>
 <td><b>Press PLAY.</b> That was all.</td></tr>
 </table>
+
+<a name="linux"></a>
+### Linux and Steam Deck
+
+This is the first version for Linux. We could only try it without a real graphics card, so we do not know yet how it runs on yours. [Tell us](https://github.com/TheEvilMF/Calypso/issues), please, also when it works.
+
+1. **Download** [Calypso-x86_64.AppImage](https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-x86_64.AppImage), about 680 MB. On a Steam Deck switch to Desktop Mode first: STEAM button, Power, Switch to Desktop.
+2. **Allow it to run.** Right click on the file, Properties, Permissions, and switch on the line about running it as a program.
+3. **Double-click it.** The first start takes about a minute until you see the window.
+4. **Press PLAY** and show it your disc. Then press **SET UP THE GAME**.
+5. **Press PLAY** again when it says *Ready to play*.
+6. **Steam Deck:** add the file to Steam in Desktop Mode (Games, Add a Non-Steam Game), then start it in Gaming Mode. Do not choose a compatibility tool.
+
+You need the same disc, about 40 GB of room during the setup, and a graphics card with Vulkan 1.3. NVIDIA: driver 595 or newer. AMD and Intel: a system with all its updates. It does not start? [What to do, and everything else about Linux](docs/LINUX.md).
 
 <p align="center"><img src="art/line-burning.webp" width="100%" alt=""></p>
 
@@ -99,7 +113,7 @@
 
 - Story, challenges, split screen and online, with the official update 1.06
 - Story for two players on one screen, too
-- Bots drive the four new cars as well
+- Bots drive the four new cars as well, and the announcer calls them out when you destroy them
 
 **Paint shop**
 
@@ -123,6 +137,7 @@
 - HDR, with a calibration in four short steps
 - AMD FSR, Intel XeSS, anti-aliasing, field of view, shadows, ambient occlusion, texture filtering
 - V-Sync, a frame cap, G-Sync and FreeSync, and NVIDIA's low latency
+- Far Detail: buildings, most cars and effects look better from far away, if your PC has the speed for it
 - Four ready settings, from a PC without a graphics card of its own up to 4K
 
 **Controls**
@@ -142,7 +157,7 @@
 - Mods for playing offline: put them in the folder `mods`, the `README.txt` in there tells how (songs only in the game's own format, `.xvag`)
 
 > [!NOTE]
-> Calypso was made on a PC with an NVIDIA card, and people play it on AMD cards, too. A few of them get the message that the graphics card stopped responding. We are working on it. If it happens to you, please [tell us](https://github.com/TheEvilMF/Calypso/issues) and add your logs.
+> Calypso was made on a PC with an NVIDIA card, and people play it on AMD cards, too. A few of them get the message that the graphics card stopped responding. We have not found the cause yet. Calypso plays it safer on AMD cards, and after such a stop it starts in a careful mode by itself, which can be slower. To go back to full speed, close Calypso and delete the file `careful.txt` in the folder `cache`, `shaders` where Calypso is installed. If it happens to you, please [tell us](https://github.com/TheEvilMF/Calypso/issues) and add your logs.
 
 <a name="broken"></a>
 <p align="center"><img src="art/sign-broken.webp" width="100%" alt="When it breaks"></p>

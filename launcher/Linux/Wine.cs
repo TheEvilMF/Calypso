@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 
 namespace Calypso;
 
@@ -30,7 +32,6 @@ static class Wine
     static ProcessStartInfo Program(string wine) { var p = new ProcessStartInfo(Front.Length > 0 ? Front[0] : wine); foreach (var a in Front.Skip(1)) p.ArgumentList.Add(a); if (Front.Length > 0) p.ArgumentList.Add(wine); return p; }
     static string? Server => Loader is { } l && File.Exists(Path.Combine(Path.GetDirectoryName(l)!, "wineserver")) ? Path.Combine(Path.GetDirectoryName(l)!, "wineserver") : null;
     public static string Prefix { get; } = Environment.GetEnvironmentVariable("CALYPSO_PREFIX") is { Length: > 0 } p ? p : Path.Combine(Paths.Root, "wine");
-    static string System32 => Path.Combine(Prefix, "drive_c", "windows", "system32");
     public static string Id { get { try { return File.ReadAllText(Path.Combine(Runtime!, "id.txt")).Trim(); } catch (Exception) { return Loader ?? "none"; } } }
 
     /// <summary>The font of our pages is one of Windows' (Bahnschrift). A free one of the same build stands for it, in the launcher and in the game.</summary>
@@ -52,7 +53,7 @@ static class Wine
     static void Vars(IDictionary<string, string?> e)
     {
         void Set(string k, string v) { if (!e.TryGetValue(k, out var had) || string.IsNullOrEmpty(had)) e[k] = v; }      // (who sets one himself knows why)
-        e["WINEPREFIX"] = Prefix;
+        e["WINEPREFIX"] = making ? New : Prefix;
         // no questions about Mono and Gecko, no entries in his menu; Direct3D by DXVK and vkd3d-proton
         Set("WINEDLLOVERRIDES", "mscoree,mshtml=;winemenubuilder.exe=d;d3d10core,d3d11,d3d12,d3d12core,dxgi=n,b");
         Set("WINEDEBUG", "-all"); Set("DXVK_LOG_LEVEL", "none"); Set("DXVK_LOG_PATH", "none"); Set("VKD3D_DEBUG", "none"); Set("VKD3D_SHADER_DEBUG", "none");
@@ -72,26 +73,85 @@ static class Wine
         Ready(); var p = Program(Loader ?? throw new IOException("no Wine")); p.ArgumentList.Add(Os.Arg(exe)); Vars(p.Environment); return p;
     }
 
-    /// <summary>Wine's Windows folder is made (the first time, and once more for another runtime: 10 to 20 seconds). Any thread; whoever comes second waits.</summary>
+    /// <summary>Wine's Windows folder is there and whole. Made the first time, and anew for another runtime (10 to 20 seconds). Any thread; whoever comes second waits. An IOException has a sentence for the player.</summary>
     public static void Ready()
     {
         lock (gate)
         {
-            if (ready || Loader == null) return;
-            var stamp = Path.Combine(Prefix, "calypso.txt"); var want = Id + "\n" + Recipe;
-            try { if (File.ReadAllText(stamp) == want) { ready = true; return; } } catch (Exception) { }
-            Log.Write("Wine: making its folder " + Prefix + " for " + Id); var t = Stopwatch.StartNew(); making = true; Directory.CreateDirectory(Prefix);
-            int code = Run(180, "wineboot", "-u"); if (Server is { } s) RunPlain(s, 60, "-w");
-            if (!Directory.Exists(System32)) { Log.Write("Wine: its folder was not made (" + code + ")"); throw new IOException("Wine could not make its folder " + Prefix); }
-            if (Runtime is { } r)
-                foreach (var from in new[] { Path.Combine(r, "dxvk", "x64"), Path.Combine(r, "vkd3d", "x64"), Path.Combine(r, "film", "x86_64-windows"), Path.Combine(r, "extra") })
-                    if (Directory.Exists(from)) foreach (var f in Directory.GetFiles(from, "*.dll")) { var to = Path.Combine(System32, Path.GetFileName(f)); File.Delete(to); File.Copy(f, to); File.SetUnixFileMode(to, (UnixFileMode)0b110_100_100); }      // (deleted first: Wine's own are links into its folder)
-            if (PageFont != null) { var fonts = Path.Combine(Prefix, "drive_c", "windows", "Fonts"); Directory.CreateDirectory(fonts); foreach (var f in Directory.GetFiles(Path.Combine(Runtime!, "fonts"), "*.ttf")) File.Copy(f, Path.Combine(fonts, Path.GetFileName(f)), true); }
-            var reg = Path.Combine(Prefix, "calypso.reg"); File.WriteAllText(reg, Registry(), new System.Text.UnicodeEncoding(false, true)); Run(60, "regedit", "/S", Os.Arg(reg)); if (Server is { } s2) RunPlain(s2, 60, "-w");
-            File.WriteAllText(stamp, want); ready = true; Log.Write("Wine: ready after " + (t.ElapsedMilliseconds / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s");
+            if (ready || Loader == null) return; if (Whole) { ready = true; return; }
+            if (failed != null && Environment.TickCount64 - failedAt < 10000) throw new IOException(failed);             // (several ask one after the other: not half a minute for each)
+            try { Make(); ready = true; failed = null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Log.Write("Wine: its folder was not made: " + e.Message); failed = Os.FullDisc(e) ? NoRoom : e is Said ? e.Message : "It could not be made in " + Prefix + ". Start the AppImage once more with --repair."; failedAt = Environment.TickCount64;
+                if (!leaving) Clear(New); throw new IOException(failed);
+            }
+            finally { making = false; }
         }
     }
-    const string Recipe = "3";                               // another number: every player's folder is gone through once more
+    static string? failed; static long failedAt; static volatile bool leaving;
+    sealed class Said(string text) : IOException(text);
+    static string NoRoom => "Calypso needs " + Megabytes + " MB in " + Paths.Root + " for it. There is not so much room.";
+    /// <summary>What Wine's folder takes, with some air.</summary>
+    public const int Megabytes = 800;
+
+    static string Stamp => Path.Combine(Prefix, "calypso.txt");
+    static string New => Prefix + ".new";
+    /// <summary>The folder was finished, for this runtime and by this recipe.</summary>
+    public static bool Whole { get { try { return File.ReadAllText(Stamp) == Id + "\n" + Recipe; } catch (Exception) { return false; } } }
+    /// <summary>Some folder is there, finished or not.</summary>
+    public static bool Any => Directory.Exists(Prefix);
+
+    /// <summary>It is made beside its place under another name, always from nothing, and gets its name when a Windows program has run in it: whatever cuts this off (the window closed, a crash, the power), what has the name is whole.
+    /// (Until 24 December 2026 the next start went on with what was there: Wine takes a folder with half of its files for a finished one, and no program ran in it.)</summary>
+    static void Make()
+    {
+        Log.Write("Wine: making its folder " + Prefix + " for " + Id); var t = Stopwatch.StartNew(); Clear(Prefix, look: true);
+        // a launcher that was ended from outside has left its Wine at work in there: that goes first
+        if (Server is { } old) { if (Any) RunPlain(old, 10, "-k"); making = true; if (Directory.Exists(New)) RunPlain(old, 10, "-k"); }
+        Clear(New);
+        if (Os.Drive(Paths.Root).AvailableFreeSpace < (long)Megabytes << 20 && Directory.Exists(Paths.Root)) throw new Said(NoRoom);
+        Directory.CreateDirectory(New); making = true; int code = Run(180, "wineboot", "-u"); if (Server is { } s) RunPlain(s, 60, "-w");
+        var system = Path.Combine(New, "drive_c", "windows", "system32"); if (!Directory.Exists(system)) throw new IOException("wineboot ended with " + code);
+        if (Runtime is { } r)
+            foreach (var from in new[] { Path.Combine(r, "dxvk", "x64"), Path.Combine(r, "vkd3d", "x64"), Path.Combine(r, "film", "x86_64-windows"), Path.Combine(r, "extra") })
+                if (Directory.Exists(from)) foreach (var f in Directory.GetFiles(from, "*.dll")) { var to = Path.Combine(system, Path.GetFileName(f)); File.Delete(to); File.Copy(f, to); File.SetUnixFileMode(to, (UnixFileMode)0b110_100_100); }      // (deleted first: Wine's own are links into its folder)
+        if (PageFont != null) { var fonts = Path.Combine(New, "drive_c", "windows", "Fonts"); Directory.CreateDirectory(fonts); foreach (var f in Directory.GetFiles(Path.Combine(Runtime!, "fonts"), "*.ttf")) File.Copy(f, Path.Combine(fonts, Path.GetFileName(f)), true); }
+        var reg = Path.Combine(New, "calypso.reg"); File.WriteAllText(reg, Registry(), new System.Text.UnicodeEncoding(false, true)); Run(60, "regedit", "/S", Os.Arg(reg));
+        if (!Answered()) throw new IOException("no Windows program runs in it (wineboot ended with " + code + ")");
+        if (Server is { } s2) RunPlain(s2, 60, "-w"); if (leaving) throw new IOException("Calypso was closed meanwhile");
+        File.WriteAllText(Path.Combine(New, "calypso.txt"), Id + "\n" + Recipe); using (var all = File.OpenHandle(reg)) syncfs(all);      // down to the drive, and only then the name
+        making = false; Clear(Prefix); Directory.Move(New, Prefix); Log.Write("Wine: ready after " + (t.ElapsedMilliseconds / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s");
+    }
+    [DllImport("libc")] static extern int syncfs(SafeFileHandle any);
+
+    /// <summary>Takes such a folder away. In it are links to "/" and to the player's own folders: a link goes, what it leads to stays. A folder that is none of ours (CALYPSO_PREFIX names it) is left alone; look: only that is asked.</summary>
+    static void Clear(string dir, bool look = false)
+    {
+        if (!Directory.Exists(dir)) return;
+        if (Environment.GetEnvironmentVariable("CALYPSO_PREFIX") is { Length: > 0 } && dir == Prefix && !File.Exists(Path.Combine(dir, "calypso.txt")) && Directory.EnumerateFileSystemEntries(dir).Any()) throw new Said("The folder " + dir + " (CALYPSO_PREFIX) belongs to something else. Name an empty one.");
+        if (look) return; var links = Path.Combine(dir, "dosdevices"); if (Directory.Exists(links)) foreach (var f in Directory.EnumerateFileSystemEntries(links).ToList()) File.Delete(f);
+        Directory.Delete(dir, true);
+    }
+    /// <summary>--repair: the next start makes it anew.</summary>
+    public static void Forget()
+    {
+        if (Loader == null) return; if (Any && Server is { } s) RunPlain(s, 10, "-k");
+        try { Clear(Prefix, look: true); File.Delete(Stamp); Clear(Prefix); Clear(New); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("Wine: " + e.Message); }
+    }
+
+    const string Answer = "it answers";
+    /// <summary>Does a Windows program run in the finished folder? (The setup's Python, with the parts of Windows that our programs ask for; without a kit Wine's own command line.)</summary>
+    public static bool Answers() { lock (gate) return Loader != null && Whole && Answered(); }
+    static bool Answered()
+    {
+        var python = Path.Combine(Paths.Root, "engine", "kit", "python", "python.exe"); if (!File.Exists(python)) python = Path.Combine(LinuxStart.Carried ?? "/", "player", "engine", "kit", "python", "python.exe");
+        var p = Program(Loader!); foreach (var a in File.Exists(python) ? new[] { Os.Arg(python), "-I", "-c", "import ctypes\nfor d in ('vcruntime140', 'msvcp140', 'd3dcompiler_47', 'dxgi', 'd3d12'): ctypes.WinDLL(d)\nprint('" + Answer + "')" } : ["cmd", "/c", "echo " + Answer]) p.ArgumentList.Add(a);
+        Vars(p.Environment); var said = new System.Text.StringBuilder(); int code = Wait(p, 60, said); if (said.ToString().Contains(Answer)) return true;
+        Log.Write("Wine: a program in its folder does not answer (" + code + "): " + said.ToString().Trim()); return false;
+    }
+
+    const string Recipe = "4";                               // another number: every player's folder is made anew
 
     static string Registry()
     {
@@ -109,18 +169,19 @@ static class Wine
 
     static int Run(int seconds, params string[] args) { var p = Program(Loader!); foreach (var a in args) p.ArgumentList.Add(a); Vars(p.Environment); return Wait(p, seconds); }
     static void RunPlain(string program, int seconds, params string[] args) { var p = new ProcessStartInfo(program, args); Vars(p.Environment); Wait(p, seconds); }
-    static int Wait(ProcessStartInfo p, int seconds)
+    static int Wait(ProcessStartInfo p, int seconds, System.Text.StringBuilder? said = null)
     {
+        if (leaving && making && !p.ArgumentList.Contains("-k")) return -1;
         try
         {
-            p.RedirectStandardOutput = p.RedirectStandardError = p.RedirectStandardInput = true; using var q = Process.Start(p)!; q.StandardInput.Close(); _ = q.StandardOutput.ReadToEndAsync(); _ = q.StandardError.ReadToEndAsync();
-            if (q.WaitForExit(seconds * 1000)) return q.ExitCode; q.Kill(); return -1;
+            p.RedirectStandardOutput = p.RedirectStandardError = p.RedirectStandardInput = true; using var q = Process.Start(p)!; q.StandardInput.Close(); var text = q.StandardOutput.ReadToEndAsync(); _ = q.StandardError.ReadToEndAsync();
+            if (q.WaitForExit(seconds * 1000)) { if (said != null && text.Wait(3000)) said.Append(text.Result); return q.ExitCode; } q.Kill(); return -1;
         }
         catch (Exception e) { Log.Write("Wine: " + e.Message); return -1; }
     }
 
     /// <summary>The launcher ends: what Wine keeps running for a while goes first, or the AppImage's folder could not be let go.</summary>
-    public static void Leave() { if (Server is { } s && LinuxStart.Carried != null) if (ready) RunPlain(s, 6, "-w"); else if (making) RunPlain(s, 6, "-k"); }      // (-k: he closed it while the folder was being made; the next start begins it anew)
+    public static void Leave() { if (Server is { } s && LinuxStart.Carried != null) if (making) { leaving = true; RunPlain(s, 6, "-k"); } else if (ready) RunPlain(s, 6, "-w"); }      // (-k: he closed it while the folder was being made; the next start begins it anew)
 
     // ---------------- the game, and what works after it (GameLauncher.cs) ----------------
     static readonly ConcurrentDictionary<nint, Process> started = new(); static readonly ConcurrentDictionary<nint, string> outputs = new(); static int lastStarted;

@@ -46,6 +46,8 @@ static struct {
     char live[8192]; u32 live_frame;
     struct { u32 tag; char say[48]; } name[64]; u32 n_name;      /* of the passes, for the table of times */
 } g_ev = { .frame = ~0u, .live_frame = ~0u };
+static volatile float g_ld_rush[4];                     /* a player's view, 0..1: he drives with turbo (rsx_live_draw_rush) */
+static int g_ld_front_end;                               /* the menus with their cars are there: no match (rsx_live_draw_front_end) */
 int g_ev_replay;                                         /* the bench plays one frame over and over (tools/evil_bench) */
 u32 rsx_upscale_frame_argument(void);
 

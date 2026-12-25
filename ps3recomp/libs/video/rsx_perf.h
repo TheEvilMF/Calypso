@@ -106,12 +106,12 @@ static void perf_draw(void)      /* the back buffer is the target, the heaps are
                           (float)p->cols, (float)p->colw, (float)p->graph_h, (float)p->graph_rim, p->target_ms * 20.0f, p->top_ms * 20.0f, (float)late, 0.0f };
     const D3D12_VIEWPORT vp = { 0.0f, 0.0f, (float)g.bb_w, (float)g.bb_h, 0.0f, 1.0f };
     g.list->lpVtbl->SetPipelineState(g.list, g_perf.pso[g_ld_hdr]); g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_perf.rs);
-    g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 0, 12, c, 0);
+    const int told = ld_numbers_set(0, c, 12);
     g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 1, g_perf.blocks->lpVtbl->GetGPUVirtualAddress(g_perf.blocks) + at);
     g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 2, table);
     g.list->lpVtbl->RSSetViewports(g.list, 1, &vp);
     g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-    g.list->lpVtbl->DrawInstanced(g.list, 4, p->n, 0, 0);
+    if (told) g.list->lpVtbl->DrawInstanced(g.list, 4, p->n, 0, 0);
 }
 
 /* ---- what the helper thread calls ------------------------------------------------------------------------------ */
@@ -174,7 +174,7 @@ int rsx_live_draw_perf_open(void)
     if (!g_perf.rs) {
         D3D12_DESCRIPTOR_RANGE range = {0}; range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; range.NumDescriptors = 1;
         D3D12_ROOT_PARAMETER rp[3] = {0};
-        rp[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; rp[0].Constants.Num32BitValues = 12;
+        ld_numbers_param(&rp[0], 0, 12, D3D12_SHADER_VISIBILITY_ALL);
         rp[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV; rp[1].Descriptor.ShaderRegister = 1;
         rp[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; rp[2].DescriptorTable.NumDescriptorRanges = 1; rp[2].DescriptorTable.pDescriptorRanges = &range;
         rp[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;

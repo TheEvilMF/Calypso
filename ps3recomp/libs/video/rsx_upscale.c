@@ -172,7 +172,7 @@ static int make_all(void)
 {
     D3D12_DESCRIPTOR_RANGE r[2] = { { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, IN_N, 0, 0, 0 }, { D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 4, 0, IN_N } };
     D3D12_ROOT_PARAMETER p[3] = { { 0 } };
-    p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p[0].Constants.Num32BitValues = 48;
+    U.h.numbers_at(&p[0], 0, 48, D3D12_SHADER_VISIBILITY_PIXEL);
     p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[1].DescriptorTable.NumDescriptorRanges = 2; p[1].DescriptorTable.pDescriptorRanges = r;
     p[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV; p[2].Descriptor.ShaderRegister = 1;
     for (int i = 0; i < 3; i++) p[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
@@ -246,6 +246,7 @@ static void drop_pictures(void)
 /* One pass over the part r of a picture. What in[] names is readable by a pixel shader; the scene's depth buffer gives its depth at 2, its stencil at 6. */
 static void pass(ID3D12GraphicsCommandList* l, int p, D3D12_CPU_DESCRIPTOR_HANDLE rtv, const D3D12_RECT* r, uint32_t w, uint32_t h, ID3D12Resource* const in[IN_N], ID3D12Resource* sums, const float k[48], uint64_t cb)
 {
+    const D3D12_GPU_VIRTUAL_ADDRESS told = U.h.numbers(k, 48); if (!told) return;
     if (U.srv_at + IN_N + 1u > RING) U.srv_at = 0;
     D3D12_CPU_DESCRIPTOR_HANDLE c; D3D12_GPU_DESCRIPTOR_HANDLE g;
     ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(U.srv, &c); ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart(U.srv, &g);
@@ -264,7 +265,7 @@ static void pass(ID3D12GraphicsCommandList* l, int p, D3D12_CPU_DESCRIPTOR_HANDL
     ID3D12GraphicsCommandList_SetDescriptorHeaps(l, 1, &U.srv);
     ID3D12GraphicsCommandList_SetPipelineState(l, U.pso[p]);
     ID3D12GraphicsCommandList_SetGraphicsRootSignature(l, U.rs);
-    ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, 0, 48, k, 0);
+    if (told == 1u) ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, 0, 48, k, 0); else ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, 0, told);
     ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(l, 1, g);
     ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, 2, cb ? cb : ID3D12Resource_GetGPUVirtualAddress(U.cb));
     ID3D12GraphicsCommandList_RSSetViewports(l, 1, &vp); ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, r);

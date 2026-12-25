@@ -45,6 +45,8 @@ typedef struct {
     void (*drain)(void);                                    /* before a view in use is written again */
     ID3D12CommandQueue* queue;
     void (*call)(void (*f)(ID3D12GraphicsCommandList* l, const void* data), const void* data, uint32_t bytes);      /* f with the REAL command list and a copy of data, in its turn */
+    D3D12_GPU_VIRTUAL_ADDRESS (*numbers)(const void* p, uint32_t n);      /* n numbers of a pass for the list being recorded: where the card finds them; 0: nowhere, it is left out (rsx_numbers.h) */
+    void (*numbers_at)(D3D12_ROOT_PARAMETER* p, uint32_t reg, uint32_t n, D3D12_SHADER_VISIBILITY who);      /* their place in a root signature */
     ID3D12PipelineState* (*cover)(void);                    /* makes the pass that lays the particles over the scene and gives out their cover; our own thread */
 } ups_host_t;
 

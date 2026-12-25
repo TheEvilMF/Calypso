@@ -21,7 +21,7 @@ typedef struct {
 } evs_pipe;
 /* a draw of the title as the call site hands it over: everything that makes it again */
 typedef struct {
-    D3D12_GPU_VIRTUAL_ADDRESS cb, ps_cb; D3D12_GPU_DESCRIPTOR_HANDLE table, stbl, vtex; D3D12_VERTEX_BUFFER_VIEW vb; D3D12_INDEX_BUFFER_VIEW ib; u32 n; INT base; u32 first; int indexed, vtex_on;
+    D3D12_GPU_VIRTUAL_ADDRESS cb, ps_cb; D3D12_GPU_DESCRIPTOR_HANDLE table, stbl, vtex; ID3D12DescriptorHeap* smp; D3D12_VERTEX_BUFFER_VIEW vb; D3D12_INDEX_BUFFER_VIEW ib; u32 n; INT base; u32 first; int indexed;      /* smp: the heap stbl lies in, a frame may use several (ld_smp_next_heap) */
     D3D12_CPU_DESCRIPTOR_HANDLE rtv[4], dsv; u32 n_rtv, depth; D3D12_VIEWPORT vp; D3D12_RECT sc; u32 number; const u64* reads; const float* at; u32 from, n_at, step; u64 at_key;      /* at: its points as the card gets them, step numbers apart, from .. n_at - 1 are its own; at_key: what they are kept by, 0 = new in every frame */
 } evs_site;
 typedef struct { evs_site d; const evs_pipe* p; float c[3], o[3], r, ax[3][3], half[3]; u32 mesh; int boxed; } evs_thing;      /* c, r: a ball around it, from the eye; o: where its own middle lies; ax, half: its box; mesh: where its points lie */
@@ -74,9 +74,9 @@ static int evs_make(void)
     p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;                                                                     /* as the title's root signature (make_root_signature): 0 .. 4 */
     for (u32 i = 1; i < 4u; i++) { p[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[i].DescriptorTable.NumDescriptorRanges = 1; p[i].DescriptorTable.pDescriptorRanges = &r[i - 1u]; p[i].ShaderVisibility = i == 3u ? D3D12_SHADER_VISIBILITY_VERTEX : D3D12_SHADER_VISIBILITY_PIXEL; }
     p[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV; p[4].Descriptor.ShaderRegister = 1; p[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-    p[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p[5].Constants.ShaderRegister = 4; p[5].Constants.Num32BitValues = 20; p[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    ld_numbers_param(&p[5], 4, 20, D3D12_SHADER_VISIBILITY_VERTEX);
     p[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[6].DescriptorTable.NumDescriptorRanges = 1; p[6].DescriptorTable.pDescriptorRanges = &r[3]; p[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-    p[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p[7].Constants.ShaderRegister = 5; p[7].Constants.Num32BitValues = 32; p[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;      /* 0: 2, 1-3: 3, 4: 2, 5: 20, 6: 1, 7: 32 = 60 of 64 */
+    ld_numbers_param(&p[7], 5, 32, D3D12_SHADER_VISIBILITY_PIXEL);      /* 12 places in all; it was 60 of 64 with the numbers in it (rsx_numbers.h) */
     D3D12_STATIC_SAMPLER_DESC s[RSX_DSP_NUM_VERTEX_TEXTURES + 2] = {0};
     for (u32 i = 0; i < RSX_DSP_NUM_VERTEX_TEXTURES + 2u; i++) { const u32 k = i - RSX_DSP_NUM_VERTEX_TEXTURES; const int own = i >= RSX_DSP_NUM_VERTEX_TEXTURES;
         s[i].Filter = own && !k ? D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT : D3D12_FILTER_MIN_MAG_MIP_POINT; s[i].AddressU = s[i].AddressV = s[i].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP; s[i].MaxLOD = D3D12_FLOAT32_MAX; s[i].ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
@@ -207,10 +207,14 @@ static int evs_map(void)
     if (!(g_evs.map = evs_depth(face * 6u, face * EVS_SLOTS, 0))) return 0;
     ev_srv(srv_cpu_w(SRV_EVIL_SLOT), g_evs.map, 0); g_evs.state = D3D12_RESOURCE_STATE_DEPTH_WRITE; g_evs.face = face; return 1;
 }
-static void evs_play(const evs_site* d, ID3D12PipelineState* pso)      /* the draw with another pipeline; its root signature stands */
+static struct { ID3D12DescriptorHeap* smp; D3D12_GPU_VIRTUAL_ADDRESS from, lamp; D3D12_GPU_DESCRIPTOR_HANDLE maps; } g_evs_at;      /* the sampler heap that is bound; b4, b5, t32 of the draws below */
+static void evs_play(const evs_site* d, ID3D12PipelineState* pso)      /* the draw with another pipeline; its root signature stands, every place of it is set again */
 {
+    if (d->smp != g_evs_at.smp) { ID3D12DescriptorHeap* heaps[] = { g.srv_heap, d->smp }; g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps); g_evs_at.smp = d->smp; }
     g.list->lpVtbl->SetPipelineState(g.list, pso); g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 0, d->cb); g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 4, d->ps_cb);
-    g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, d->table); g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 2, d->stbl); if (d->vtex_on) g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 3, d->vtex);
+    g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, d->table); g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 2, d->stbl); g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 3, d->vtex);
+    if (!ld_numbers_in_root()) { g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 5, g_evs_at.from); g.list->lpVtbl->SetGraphicsRootConstantBufferView(g.list, 7, g_evs_at.lamp); }
+    g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 6, g_evs_at.maps);
     if (d->vb.StrideInBytes) g.list->lpVtbl->IASetVertexBuffers(g.list, 0, 1, &d->vb);
     if (d->indexed) { g.list->lpVtbl->IASetIndexBuffer(g.list, &d->ib); g.list->lpVtbl->DrawIndexedInstanced(g.list, d->n, 1, 0, d->base, 0); } else g.list->lpVtbl->DrawInstanced(g.list, d->n, 1, d->first, 0);
 }
@@ -225,7 +229,8 @@ static u32 evs_look(const u16* list, u32 n, const float at[3], const float r[3],
             float c[20]; for (u32 e = 0; e < 5u; e++) { const float none[3] = { 0, 0, 0 }, back[3] = { -at[0], -at[1], -at[2] }, *a = e == 0 ? inv : e == 1 ? inv + 3 : e == 2 ? none : e == 3 ? inv + 6 : back; const float x = a[0] * r[0] + a[1] * r[1] + a[2] * r[2], y = a[0] * u[0] + a[1] * u[1] + a[2] * u[2], w = a[0] * f[0] + a[1] * f[1] + a[2] * f[2];
                 c[e * 4] = x * kx; c[e * 4 + 1] = y * ky; c[e * 4 + 2] = q * w - (e == 4 ? q * near_ : 0.0f); c[e * 4 + 3] = w; }
             const D3D12_RECT sc = { (LONG)vp->TopLeftX, (LONG)vp->TopLeftY, (LONG)(vp->TopLeftX + vp->Width), (LONG)(vp->TopLeftY + vp->Height) };
-            g.list->lpVtbl->RSSetViewports(g.list, 1, vp); g.list->lpVtbl->RSSetScissorRects(g.list, 1, &sc); g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 5, 20, c, 0);
+            g.list->lpVtbl->RSSetViewports(g.list, 1, vp); g.list->lpVtbl->RSSetScissorRects(g.list, 1, &sc);
+            if (ld_numbers_in_root()) g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 5, 20, c, 0); else if (!(g_evs_at.from = g_evs_at.lamp = ld_numbers(c, 20))) return 0;      /* b5: nothing of these reads it */
         }
         evs_play(&t->d, t->p->pso); drawn++;
     }
@@ -242,7 +247,7 @@ static u32 evs_reach(u16 list[EVS_THINGS], const float at[3], float range, int a
 static void evs_say(u32 tag, const char* say) { if (g_gp.on <= 0) return; u32 i = 0; while (i < g_ev.n_name && g_ev.name[i].tag != tag) i++; if (i == g_ev.n_name && i < 64u) { g_ev.name[i].tag = tag; snprintf(g_ev.name[i].say, sizeof g_ev.name[i].say, "%s", say); g_ev.n_name++; } ld_gp_mark(tag); }
 static void evs_begin(D3D12_CPU_DESCRIPTOR_HANDLE h, u32 x, u32 y, u32 w, u32 hh)
 {
-    ID3D12DescriptorHeap* heaps[] = { g.srv_heap, g.smp_heap }; g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps); const D3D12_RECT whole = { (LONG)x, (LONG)y, (LONG)(x + w), (LONG)(y + hh) };
+    ID3D12DescriptorHeap* heaps[] = { g.srv_heap, g.smp_heap }; g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps); g_evs_at.smp = g.smp_heap; g_evs_at.maps = srv_table_white(); const D3D12_RECT whole = { (LONG)x, (LONG)y, (LONG)(x + w), (LONG)(y + hh) };
     g.list->lpVtbl->OMSetRenderTargets(g.list, 0, NULL, FALSE, &h); g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_evs.rs); g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST); g.list->lpVtbl->ClearDepthStencilView(g.list, h, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 1, &whole);
 }
 /* The car a lamp sits in or on (its number, 0 = none): a shield, an electric hit, the flash of a pickup shine out of the car's own middle. It is no shadow that the car then lays over all the road
@@ -295,10 +300,11 @@ static int evs_take_(const evs_site* s)
     const float worth = lum * size * size * (all ? 3.0f : 1.0f); t->worth = g_ev.cur && t->worth > worth ? t->worth : worth < .004f ? 0.0f : worth;
     if (!t->slot && t->worth > 0.0f) for (u32 i = 0; i < g_evs.slots && !t->slot; i++) if (g_evs.slot_of[i] < 0) { g_evs.slot_of[i] = (int)(t - g_evs.tr); t->slot = (int)i + 1; t->show = 0; }      /* a flash: at once when there is room */
     if (!t->slot || t->worth <= 0.0f) return 0;
-    if (!s->depth || g.srv_ring_used + 1u > SRV_RING_TABLES) return 0;
+    if (!s->depth || g.srv_ring_used + 1u > SRV_RING_TABLES || !ld_numbers_ready()) return 0;
     { const u32 b = ev_live("shadows.bearer", 1.0f) > 0.0f ? evs_bearer(at, t->bearer) : 0u; if (b != t->bearer) { t->bearer = b; t->show = 0; } }
     t->show += (1.0f - t->show) * (t->moves > 6 ? .5f : .12f); if (evs_replay()) t->show = 1.0f;
     float inv[9]; evs_from_clip(f->clip, inv); const float near_ = range > 45.0f ? range * .08f : range * .02f < .5f ? .5f : range * .02f;      /* a large one is a ball of fire or stands in a housing: what is inside it throws nothing */ const u32 slot = (u32)t->slot - 1u;
+    g_evs_at.smp = g.smp_heap;
     if (!evs_draw_map(slot, at, range, near_, all, t->bearer, inv)) { g.list->lpVtbl->OMSetRenderTargets(g.list, s->n_rtv, s->rtv, FALSE, &s->dsv); }
     /* the title's lamp again, with everything it had */
     evs_say(0xE000FF02u, "lamps with shadow");
@@ -306,7 +312,8 @@ static int evs_take_(const evs_site* s)
     const float n[32] = { inv[0], inv[1], inv[2], 0, inv[3], inv[4], inv[5], 0, inv[6], inv[7], inv[8], 0, f->rect[0], f->rect[1], f->rect[2], f->rect[3], f->nearfar[0], f->nearfar[1], t->show * ev_live("shadows.lampdark", .88f), light, at[0], at[1], at[2], near_, 0, (float)slot * F, F, aw, 1.0f / 1.03f, range / (range - near_), 0, ah };
     g.list->lpVtbl->OMSetRenderTargets(g.list, s->n_rtv, s->rtv, FALSE, &s->dsv); g.list->lpVtbl->RSSetViewports(g.list, 1, &s->vp); g.list->lpVtbl->RSSetScissorRects(g.list, 1, &s->sc); g.list->lpVtbl->OMSetStencilRef(g.list, g_bs.stencil_ref);
     g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_evs.rs); g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    u32 mine[SRV_TABLE_SIZE]; for (u32 i = 0; i < SRV_TABLE_SIZE; i++) mine[i] = i == 1u ? s->depth : SRV_EVIL_SLOT; g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 6, srv_table(mine)); g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 7, 32, n, 0);
+    u32 mine[SRV_TABLE_SIZE]; for (u32 i = 0; i < SRV_TABLE_SIZE; i++) mine[i] = i == 1u ? s->depth : SRV_EVIL_SLOT; g_evs_at.maps = srv_table(mine);
+    if (ld_numbers_in_root()) g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 7, 32, n, 0); else { g_evs_at.lamp = ld_numbers(n, 32); if (!g_evs_at.lamp) g_evs_at.lamp = g_num.va; g_evs_at.from = g_evs_at.lamp; }      /* b4: its own vertex program does not read it */
     evs_play(s, p->pso); g_evs.n_lamps++; g_ld_bind_epoch++; return 1;
 }
 static int evs_take(const evs_site* s) { const LONGLONG t = evs_now(); const int r = evs_take_(s); g_evs_ticks += evs_now() - t; return r; }

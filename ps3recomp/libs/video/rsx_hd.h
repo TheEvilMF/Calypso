@@ -24,6 +24,16 @@ static D3D12_RESOURCE_DESC hd_desc(const hd_picture* p)
     rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = p->lv[0].w; rd.Height = p->lv[0].h; rd.DepthOrArraySize = 1;
     rd.MipLevels = (u16)p->n; rd.Format = p->fmt; rd.SampleDesc.Count = 1; return rd;
 }
+/* Alpha 0 is 0 again. The pack's BC7 (mode 6, tools/evilhd) has one low bit for all four numbers of an end point: white with alpha 0 was written as 255 255 255 1.
+ * That is the whole empty part of the star flash and of the light streaks (D37F7FD6, 9B93203E), whose quads are drawn times a brightness over 1. Found by reading the pack, not
+ * by seeing it. An end point whose alpha is 0 but for that bit loses the bit (its colour is 1 of 255 less, where nothing of it is seen). In the players' packs too: nothing is made again. */
+static void hd_clear(u8* b, size_t bytes)
+{
+    for (u8* const e = b + bytes / 16u * 16u; b < e; b += 16) {
+        u64 v; memcpy(&v, b, 8); if ((v & 0x7Fu) != 0x40u) continue;
+        if (!(v >> 49 & 127u)) { v &= ~(1ull << 63); memcpy(b, &v, 8); }
+        if (!(v >> 56 & 127u)) b[8] &= 0xFEu; }
+}
 /* The file into an upload buffer of its own: with its mips a picture has up to 85 MB, more than the shared ring holds. */
 static int hd_read(const char* path, hd_picture* p)
 {
@@ -49,6 +59,7 @@ static int hd_read(const char* path, hd_picture* p)
     else if (!blocks && !dx10fmt && red == 0x00FF0000u) for (size_t q = 128; q + 3 < (size_t)len; q += 4) { const u8 b0 = buf[q]; buf[q] = buf[q + 2]; buf[q + 2] = b0; }
     if (blocks && ((ww | hh) & 3u)) { free(buf); return 0; }
     size_t off = dx10fmt ? 148u : 128u; UINT64 end = 0; u32 pitch;
+    if (dx10fmt == 98u) hd_clear(buf + 148, (size_t)len - 148u);
     for (u32 m = 0; m < mips; m++) {
         const u32 w = ww >> m ? ww >> m : 1u, h = hh >> m ? hh >> m : 1u;
         const tex_level_t l = { w, h, buf + off, blocks ? (w + 3u) / 4u * (u32)bb : w * 4u, blocks ? (h + 3u) / 4u : h };

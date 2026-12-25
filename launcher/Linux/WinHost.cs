@@ -106,7 +106,7 @@ public sealed class WinHost
         }
         else p.ArgumentList.Add(Address(to));
         if (kind is "electron" or "chromium" && !Sandbox()) p.ArgumentList.Add("--no-sandbox");
-        foreach (var k in new[] { "LD_LIBRARY_PATH", "LD_PRELOAD" }) p.Environment.Remove(k);
+        foreach (var k in p.Environment.Keys.Where(k => k is "LD_LIBRARY_PATH" or "LD_PRELOAD" || k.StartsWith("ELECTRON_", StringComparison.Ordinal) || k.StartsWith("NODE_", StringComparison.Ordinal)).ToList()) p.Environment.Remove(k);      // (of another program of his: ELECTRON_RUN_AS_NODE alone and no window comes)
         try
         {
             var w = Process.Start(p)!; window = w; Log.Write("window: " + kind + " " + e.Program + ", pid " + w.Id);
@@ -120,7 +120,8 @@ public sealed class WinHost
         catch (Exception x) { Log.Write("window: " + x); exitCode = 3; ShowError(NoWindow); closing = true; Invoke(() => { }); }
     }
 
-    /// <summary>The browser engines shut the page in with namespaces of their own; a system that forbids them (Ubuntu 24.04 to programs it does not know) would let none of them start. What is shown is our own page and nothing else.</summary>
+    /// <summary>The browser engines shut the page in with namespaces of their own; a system that forbids them (Ubuntu 24.04 to programs it does not know) would let none of them start: then without.
+    /// The page is ours, and it has no way to the system but the launcher's messages. The one thing of strangers it shows are the pictures of the mods the player has put in (preview.jpg, preview.png).</summary>
     static bool Sandbox()
     {
         static string Read(string f) { try { return File.ReadAllText(f).Trim(); } catch (Exception) { return ""; } }
@@ -189,7 +190,8 @@ public sealed class WinHost
     bool kept;
     bool Busy() => !Updater.Placing && (CloseGuard?.Invoke() != null || GameLauncher.IsRunning || GameLauncher.FindRunning() is not (0, 0));
 
-    static string RunFile => Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } d && Directory.Exists(d) ? d : Path.GetTempPath(), "calypso-" + getuid() + ".open");
+    static string RunFile => Path.Combine(Paths.Root, "launcher.open");      // beside launcher.lock: whoever finds the one locked finds the other
+    static bool silent;
     /// <summary>Another Calypso is open: it is asked for its window.</summary>
     public static bool ActivateExisting()
     {
@@ -198,7 +200,7 @@ public sealed class WinHost
             var l = File.ReadAllText(RunFile).Split(' '); using var c = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
             return c.PostAsync("http://127.0.0.1:" + int.Parse(l[0]) + "/again", new StringContent(l[1])).Result.IsSuccessStatusCode;
         }
-        catch (Exception e) { Log.Write("the open one does not answer: " + e.Message); return false; }
+        catch (Exception e) { if (!silent) Log.Write("the open one does not answer yet: " + e.Message); silent = true; return false; }
     }
 
     public static void ShowError(string text)
@@ -215,7 +217,7 @@ public sealed class WinHost
         if (shotDir != null) { Task.Run(() => { try { Shots(); } catch (Exception e) { Log.Write("shot: " + e); exitCode = 1; } closing = true; Invoke(() => { }); }); }
         else
         {
-            File.WriteAllText(RunFile, port + " " + again); File.SetUnixFileMode(RunFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.Delete(RunFile + ".new"); using (var f = new StreamWriter(RunFile + ".new", new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite })) f.Write(port + " " + again); File.Move(RunFile + ".new", RunFile, true);
             if (Environment.GetEnvironmentVariable("CALYPSO_NO_WINDOW") == "1") { kind = "none"; Console.Out.WriteLine(Address()); Console.Out.Flush(); } else OpenWindow();      // (tests: the address, no window)
         }
         if (shotDir == null) Players.Start();                    // the player's own music for a game that runs
@@ -260,8 +262,8 @@ public sealed class WinHost
         if (q.Headers["Host"] != "127.0.0.1:" + port || q.Headers["Origin"] is { } from && from != origin) { Say(r, 403, null, ""); return; }      // another page that knows the port, by whatever name
         if (path == "/again" && q.HttpMethod == "POST")
         {
-            using var s = new StreamReader(q.InputStream); if (!Same(s.ReadToEnd(), again)) { Say(r, 403, null, ""); return; }
-            Log.Write("a second start: the window again"); Invoke(() => { kept = false; if (window == null) OpenWindow(); else Do("front"); }); Say(r, 200, null, ""); return;
+            var said = new byte[again.Length]; if (q.ContentLength64 != said.Length || q.InputStream.ReadAtLeast(said, said.Length, false) != said.Length || !Same(Encoding.ASCII.GetString(said), again)) { Say(r, 403, null, ""); return; }      // (nothing is read of what cannot be it)
+            Log.Write("a second start: the window again"); Invoke(() => { kept = false; if (kind == "none") return; if (window == null) OpenWindow(); else Do("front"); }); Say(r, 200, null, ""); return;
         }
         if (path == "/open" && q.QueryString["k"] is { } k && keys.TryRemove(k, out _))
         {

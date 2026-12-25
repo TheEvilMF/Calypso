@@ -165,8 +165,10 @@ void tm_bots_frame(ppu_context* ctx, uint32_t type);      /* tm_bots.cpp */
 #include "tm_balance.h"
 #include "tm_designs.h"
 #include "tm_designs_on.h"
+extern "C" void rsx_live_draw_front_end(int there);
 void tm_online_frame(ppu_context* ctx)
 {
+    rsx_live_draw_front_end(vm_read32(0x00F52408u) != 0);      /* the menus with their cars: Evil HD gives those no stones and the full motion blur (Axel's tyres) */
     tm_notice_frame();      /* before the test: a notice can come up offline too */
     using Clock = std::chrono::steady_clock; const bool paint = tm_designs_on(); const auto t0 = Clock::now(); if (paint) tm_designs_own_frame(ctx); const auto own = Clock::now() - t0;      /* the player's own paint jobs: offline, too */
     if (!np_vlan_on()) { tm_balance_frame(0, false); return; }

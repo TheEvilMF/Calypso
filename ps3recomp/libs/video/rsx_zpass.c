@@ -61,6 +61,7 @@ static int zp_make(ID3D12Device* dev)
     }
     z.count = (const u64*)m;
     z.state = 1;
+    fprintf(stderr, "[zpass] the title counts passed pixels from here on\n");
     return 1;
 }
 

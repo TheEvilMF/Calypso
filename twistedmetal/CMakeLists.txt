@@ -247,6 +247,8 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_prepare.cpp"    # the shaders before the game draws; TM_PREPARE, TM_PC_CHECK
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_gamefiles.cpp"  # the shader programs in the player's files
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_wide.cpp"       # views wider or higher than 16:9
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_detail.cpp"     # models and effects in full detail far away
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_bomb_lock.cpp"  # the remote bomb keeps its target
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_online.cpp"     # the LAN mode over the players' network
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_net_check.cpp"  # .. and what others send is looked through first
         ${TM_DESIGN_SOURCES}                                # players' own paint jobs

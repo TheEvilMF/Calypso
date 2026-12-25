@@ -38,6 +38,7 @@ static bool rules() { return tm_rate_now.since != 0; }      /* on at all; tm_rat
 
 static void near_store(void);
 static void springs(double k);
+static void pickups(double k);
 
 static bool wanted()
 {
@@ -64,7 +65,7 @@ extern "C" double tm_rate_clock(double seconds, uint32_t places)
     if (!on) {
         passed = raw - tm_rate_now.behind; sum = 0;
         put(tm_rate_now.k, 1.0); put(tm_rate_now.ratio, 1.0); put(tm_rate_now.half, 0.5); put(tm_rate_now.since, 0.0);
-        put(tm_rate_now.tick, 1u); put(tm_rate_now.uneven, 0u); springs(1);
+        put(tm_rate_now.tick, 1u); put(tm_rate_now.uneven, 0u); springs(1); pickups(1);
         return seconds;
     }
     seconds = std::min(seconds, LONGEST);
@@ -73,7 +74,7 @@ extern "C" double tm_rate_clock(double seconds, uint32_t places)
     sum += seconds; if (is != was || tm_rate_now.since == 0) put(tm_rate_now.since, sum);
     if (is != was) sum = 0;
     put(tm_rate_now.k, k); put(tm_rate_now.ratio, k / before); put(tm_rate_now.half, 1 - pow(0.5, k));
-    put(tm_rate_now.tick, (uint32_t)(is != was)); put(tm_rate_now.behind, raw - is); put(tm_rate_now.uneven, (uint32_t)(k != 1 || before != 1)); springs(before);
+    put(tm_rate_now.tick, (uint32_t)(is != was)); put(tm_rate_now.behind, raw - is); put(tm_rate_now.uneven, (uint32_t)(k != 1 || before != 1)); springs(before); pickups(k);
     return seconds;
 }
 
@@ -216,6 +217,20 @@ static void springs(double k)
         for (uint32_t j = 0; j < 4; j++) write(at + 0x128 + 4 * j, (float)(as_float(vm_read32(0x00F3C190u + 24 * (i % 2) + 4 + 4 * j)) * k));
         s.at = k == 1 ? 0 : at;
     }
+}
+
+/* The things to pick up (weapons, health, turbo) all turn by one matrix (+2400 in their list 011FC3B0), and 15CFD0 turns that by the same step in
+ * every picture, however long that was: once round in 4.2 s on the console, in .76 s at 165 pictures a second. The step (.05, about the axis that
+ * points up) stands at 011FE770 since the start of the program: here it becomes the part k of itself. With k = 1 it is the game's own, to the bit. */
+static void pickups(double k)
+{
+    constexpr uint32_t STEP = 0x011FE770u; static float base[2], own[2] /* cosine, sine */; static double turn;
+    const float now[2] = { as_float(vm_read32(STEP)), as_float(vm_read32(STEP + 0x10)) };
+    if (memcmp(now, own, sizeof own)) { memcpy(base, now, sizeof base); memcpy(own, now, sizeof own); turn = fabs((double)now[0] * now[0] + (double)now[1] * now[1] - 1) < 1e-3 ? atan2(now[1], now[0]) : 0; }
+    if (turn == 0) return;
+    own[0] = k == 1 ? base[0] : (float)cos(turn * k); own[1] = k == 1 ? base[1] : (float)sin(turn * k); if (!memcmp(now, own, sizeof own)) return;
+    const auto write = [](uint32_t to, float f) { uint32_t w; memcpy(&w, &f, 4); vm_write32(to, w); };
+    write(STEP, own[0]); write(STEP + 4, -own[1]); write(STEP + 0x10, own[1]); write(STEP + 0x14, own[0]);
 }
 
 /* Wheels near the ground: a car loses a tenth of its speed along the ground's normal, once a picture. One that leaves the ground

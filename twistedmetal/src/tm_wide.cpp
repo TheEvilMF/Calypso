@@ -102,6 +102,7 @@ float wanted()
 
 double tm_fov_share(int percent) { return percent >= 50 && percent <= 200 ? percent / 100.0 : 1.0; }
 void tm_fov_set(int percent) { s_more_want = tm_fov_share(percent); }      /* the options page */
+double tm_fov_now(void) { return s_more; }      /* as the cameras have it in this picture */
 
 double tm_wide_shape(const char* v)      /* TM_WIDE, and `wide` in Calypso.json */
 {

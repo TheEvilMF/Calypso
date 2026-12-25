@@ -29,7 +29,7 @@ public static class GameLauncher
         "LD_SCALE", "LD_EVIL_HD", "LD_TEX_DUMP", "LD_HDR", "LD_FXAA",
         // Calypso's own choices: play.bat passes these on from the console it runs in, but Calypso decides them (its
         // "Off" / default must mean off and default even when one is set in the player's environment)
-        "LD_SHARPEN", "LD_SHADOW_SCALE", "LD_FSR", "LD_UPSCALER", "LD_UPSCALE_QUALITY", "LD_REFLEX", "TM_WIDE", "TM_FOV", "LD_FPS_LIMIT", "PS3_MONITOR", "LD_HDR_PAPER", "LD_HDR_PEAK", "TM_BORDERS", "TM_BALANCE", "TM_BALANCE_FILE", "TM_MODS", "TM_MODS_DIR",
+        "LD_SHARPEN", "LD_SHADOW_SCALE", "LD_FSR", "LD_UPSCALER", "LD_UPSCALE_QUALITY", "LD_REFLEX", "TM_WIDE", "TM_FOV", "TM_DETAIL", "LD_FPS_LIMIT", "PS3_MONITOR", "LD_HDR_PAPER", "LD_HDR_PEAK", "TM_BORDERS", "TM_BALANCE", "TM_BALANCE_FILE", "TM_MODS", "TM_MODS_DIR",
         "LD_ANISO", "LD_TM_AO", "LD_TM_MBLUR", "LD_TM_SOFT", "LD_TM_GLOW", "LD_HDR_DARK", "LD_HDR_MIDDLE", "LD_HDR_HIGHLIGHTS", "LD_HDR_COLOR",
         "PS3_REFRESH", "PS3_REFRESH_KEPT", "PS3_WINDOW", "TM_PC_TOOL", "TM_UPDATES",
         "TM_HUD", "TM_PERF", "TM_PERF_CORNER", "TM_PERF_KEY",
@@ -124,6 +124,7 @@ public static class GameLauncher
         if (s.Upscaler == "fsr1") env["LD_FSR"] = "1";
         else if (s.Upscaler != "off") { env["LD_UPSCALER"] = s.Upscaler; env["LD_UPSCALE_QUALITY"] = s.UpscaleQuality; }
         if (s.Wide != "off") env["TM_WIDE"] = s.Wide;
+        if (s.FarDetail) env["TM_DETAIL"] = "1";
         if (s.Fov != 100) env["TM_FOV"] = s.Fov.ToString(inv);
         if (s.Reflex != "off") env["LD_REFLEX"] = s.Reflex == "boost" ? "2" : "1";
         env["LD_SUBMIT_DRAWS"] = "128";

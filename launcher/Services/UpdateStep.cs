@@ -172,9 +172,22 @@ public static class UpdateStep
         if (stuck) { Stuck(); return 1; }                                                   // (never started like this: it would find the journal and come back here, again and again)
         if (!placed) { Updater.Say(no!); if (GameLauncher.FindRunning().GamePid == 0) Start(root); return 1; }      // (a game that was started in between: no window over it)
 
-        using var q = Start(root, "--updated"); int code = -1; bool Waits() { try { return Now() is { Phase: "try" }; } catch (Exception) { return true; } }
+        Opened(); var q = Start(root, "--updated"); int code = -1; bool Waits() { try { return Now() is { Phase: "try" }; } catch (Exception) { return true; } }
         for (var t = Stopwatch.StartNew(); Waits() && t.Elapsed < TimeSpan.FromMinutes(3); Thread.Sleep(200))
-            if (q == null || q.HasExited) { Thread.Sleep(300); code = q?.ExitCode ?? -1; break; }
+            if (q == null || q.HasExited)
+            {
+                Thread.Sleep(300); code = q?.ExitCode ?? -1; if (Opened()) break;
+                // the AppImage itself did not open, so the new version was never asked: once more without FUSE, and if that does not do either, it is not the version's fault
+                if (Unfused)
+                {
+                    Log.Write("update: the AppImage cannot be opened from here (" + code + "), " + l!.Version + " stays in place");
+#if !UPDATE_TEST
+                    Host.WinHost.ShowError("Calypso " + l.Version + " is in place. Start Calypso again.");
+#endif
+                    return 0;
+                }
+                Log.Write("update: the AppImage cannot be mounted (" + code + "), once more without FUSE"); Unfused = true; q = Start(root, "--updated");
+            }
         if (!Waits()) return 0;                                                             // it works
         if (q is { HasExited: true } && code == 0) return 0;                                // closed at once by the player: the next start decides
         if (GameLauncher.FindRunning().GamePid != 0) return 0;                              // he plays already, so it works
@@ -188,16 +201,24 @@ public static class UpdateStep
         return 1;
     }
 
-    /// <summary>The place of the one open launcher (Program.Open takes it by its name's being new). null: somebody else keeps it.</summary>
-    static Mutex? Alone(int seconds)
+    /// <summary>The place of the one open launcher. null: somebody else keeps it.</summary>
+    static OneLauncher? Alone(int seconds)
     {
-        for (var t = Stopwatch.StartNew(); t.Elapsed.TotalSeconds < seconds; Thread.Sleep(100)) { var m = new Mutex(true, Program.OneName, out var mine); if (mine) return m; m.Dispose(); }
+        for (var t = Stopwatch.StartNew(); t.Elapsed.TotalSeconds < seconds; Thread.Sleep(100)) if (OneLauncher.Take() is { } m) return m;
         return null;
     }
 
+    /// <summary>What opens Calypso on Linux: the AppImage (AppRun names it). null: the launcher itself.</summary>
+    static string? StartFile => Os.Linux && Environment.GetEnvironmentVariable("CALYPSO_START_FILE") is { Length: > 0 } f && File.Exists(f) ? f : null;
+    /// <summary>A system without FUSE: the AppImage unpacks itself for every start. AppRun sets it when it was started like that, and all that comes after inherits it.</summary>
+    static bool Unfused { get => Environment.GetEnvironmentVariable("APPIMAGE_EXTRACT_AND_RUN") == "1"; set => Environment.SetEnvironmentVariable("APPIMAGE_EXTRACT_AND_RUN", value ? "1" : null); }
+    static string OpenedFile => Path.Combine(Dir, "opened.txt");
+    /// <summary>Did the AppImage get as far as its first line (AppRun writes this file)? The sign is taken away. Without an AppImage: always.</summary>
+    static bool Opened() { if (StartFile == null) return true; var was = File.Exists(OpenedFile); try { File.Delete(OpenedFile); } catch (Exception) { } return was; }
+
     static Process? Start(string root, params string[] args)
     {
-        try { var p = new ProcessStartInfo(Os.Linux && Environment.GetEnvironmentVariable("CALYPSO_START_FILE") is { Length: > 0 } f && File.Exists(f) ? f : Path.Combine(root, Os.Native(Exe))) { WorkingDirectory = root, UseShellExecute = false }; foreach (var a in args) p.ArgumentList.Add(a); return Process.Start(p); }
+        try { var p = new ProcessStartInfo(StartFile ?? Path.Combine(root, Os.Native(Exe))) { WorkingDirectory = root, UseShellExecute = false }; if (StartFile != null) p.Environment["CALYPSO_OPENED"] = OpenedFile; foreach (var a in args) p.ArgumentList.Add(a); return Process.Start(p); }
         catch (Exception e) { Log.Write("update: Calypso did not start: " + e.Message); return null; }
     }
 

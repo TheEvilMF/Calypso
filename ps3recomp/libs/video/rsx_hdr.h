@@ -147,7 +147,7 @@ static int ld_hdr_root_sig(void)
     if (g_hdr.rs) return 1;
     D3D12_DESCRIPTOR_RANGE range = {0}; range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; range.NumDescriptors = 4;
     D3D12_ROOT_PARAMETER p[2] = {0};
-    p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p[0].Constants.Num32BitValues = 32; p[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    ld_numbers_param(&p[0], 0, 32, D3D12_SHADER_VISIBILITY_PIXEL);
     p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[1].DescriptorTable.NumDescriptorRanges = 1; p[1].DescriptorTable.pDescriptorRanges = &range;
     p[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     D3D12_STATIC_SAMPLER_DESC smp = {0}; smp.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR; smp.AddressU = smp.AddressV = smp.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -159,13 +159,15 @@ static int ld_hdr_root_sig(void)
     if (sig) sig->lpVtbl->Release(sig); if (err) err->lpVtbl->Release(err);
     return g_hdr.rs != NULL;
 }
-static void ld_hdr_triangle(ID3D12PipelineState* pso, D3D12_CPU_DESCRIPTOR_HANDLE rtv, u32 w, u32 h, const D3D12_RECT* part)
+static void ld_hdr_triangle(ID3D12PipelineState* pso, const float k[32], D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE rtv, u32 w, u32 h, const D3D12_RECT* part)
 {
+    ID3D12DescriptorHeap* heaps[] = { g.srv_heap, g.smp_heap };
     const D3D12_VIEWPORT vp = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f }; const D3D12_RECT all = { 0, 0, (LONG)w, (LONG)h }, sc = part ? *part : all;
     g.list->lpVtbl->OMSetRenderTargets(g.list, 1, &rtv, FALSE, NULL);
-    g.list->lpVtbl->SetPipelineState(g.list, pso);
+    g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps); g.list->lpVtbl->SetPipelineState(g.list, pso); g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_hdr.rs);
+    const int told = ld_numbers_set(0, k, 32); g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, table);
     g.list->lpVtbl->RSSetViewports(g.list, 1, &vp); g.list->lpVtbl->RSSetScissorRects(g.list, 1, &sc);
-    g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST); g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
+    g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST); if (told) g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
 }
 
 /* ---- the light the curve takes away ---- */
@@ -227,10 +229,10 @@ static void ld_hdr_alpha0(void)
     if (g_hdr.at != g_ld_frames) return;
     const surface_t* s = &g.surfaces[g_hdr.sa];
     if (!g_hdr.alpha0 && (!ld_hdr_root_sig() || !(g_hdr.alpha0 = ld_hdr_pso(g_hdr.rs, g_hdr_hlsl, sizeof g_hdr_hlsl - 1u, NULL, "none", s->fmt, DXGI_FORMAT_UNKNOWN, D3D12_COLOR_WRITE_ENABLE_ALPHA)))) { g_hdr.failed = 1; return; }
+    static const float none[32] = { 0.0f }; const D3D12_GPU_DESCRIPTOR_HANDLE table = srv_table_white(); if (!table.ptr || !ld_numbers_ready()) return;      /* its shader asks for neither */
     g_ld_bind_epoch++;
     if (g_gp.on > 0) ld_gp_mark(0xE00000FEu);
-    g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_hdr.rs);
-    ld_hdr_triangle(g_hdr.alpha0, rtv_handle(LD_SWAP_BUFFERS + g_hdr.sa), LD_PXA(s->w, LD_SQ(s)), LD_PX(s->h, LD_SQ(s)), NULL);
+    ld_hdr_triangle(g_hdr.alpha0, none, table, rtv_handle(LD_SWAP_BUFFERS + g_hdr.sa), LD_PXA(s->w, LD_SQ(s)), LD_PX(s->h, LD_SQ(s)), NULL);
     ld_surface_note_write(g_hdr.sa, LD_SURFACE_WRITE_DRAW);
 }
 /* Two players: the lower view was moved inside the picture (ld_surface_move); the light stays where it was drawn. */
@@ -270,7 +272,7 @@ static int ld_hdr_draw(ID3D12PipelineState* pso, u32 bbi, u32 from, u32 title, i
     const rsx_hdr_values v = g_hdr_v; static const float none[4] = { 0.0f };
     u32 slots[SRV_TABLE_SIZE]; for (u32 i = 0; i < SRV_TABLE_SIZE; i++) slots[i] = SRV_WHITE;
     slots[0] = from; slots[1] = title; if (light) slots[2] = SRV_HDR_LIGHT; if (page) slots[3] = SRV_LAYER_BASE + RSX_LAYER_PAGE;
-    const D3D12_GPU_DESCRIPTOR_HANDLE table = srv_table(slots); if (!table.ptr) return 0;
+    const D3D12_GPU_DESCRIPTOR_HANDLE table = srv_table(slots); if (!table.ptr || !ld_numbers_ready()) return 0;
     float in[4] = { 0.0f, 0.0f, 1.0f, 1.0f };        /* the test field; without one: where a page of its own size lies, the window's place times in[2..3] less in[0..1] = its own */
     if (g_hdr_field.kind) memcpy(in, g_hdr_field.at, sizeof in);
     else if (page && g_ovl_gpu.own_size) { in[0] = (float)g_ovl_gpu.x / (float)g_ovl_gpu.w; in[1] = (float)g_ovl_gpu.y / (float)g_ovl_gpu.h; in[2] = (float)g.bb_w / (float)g_ovl_gpu.w; in[3] = (float)g.bb_h / (float)g_ovl_gpu.h; }
@@ -279,11 +281,8 @@ static int ld_hdr_draw(ID3D12PipelineState* pso, u32 bbi, u32 from, u32 title, i
         v.white, ld_hdr_peak(), v.middle_auto ? sqrtf(200.0f / v.white) : powf(2.0f, v.middle * 0.2f), v.highlights, 0.08f * v.dark, v.color, (float)g_ld_hdr, sdr,
         1.0f / (float)g.bb_w, 1.0f / (float)g.bb_h, (float)page, (float)g_hdr_field.kind, in[0], in[1], in[2], in[3] };
     memcpy(k + 12, more, sizeof more);
-    ID3D12DescriptorHeap* heaps[] = { g.srv_heap, g.smp_heap };
     g_ld_bind_epoch++;
-    g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps); g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_hdr.rs);
-    g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 0, 32, k, 0); g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, table);
-    ld_hdr_triangle(pso, rtv_handle(bbi), g.bb_w, g.bb_h, part);
+    ld_hdr_triangle(pso, k, table, rtv_handle(bbi), g.bb_w, g.bb_h, part);
     return 1;
 }
 /* In place of the present filter's last pass (kind, reading slot from, into x y w h of the window, with its constants c). title:

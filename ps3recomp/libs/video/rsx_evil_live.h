@@ -251,30 +251,37 @@ static void evw_buffers(D3D12_RESOURCE_BARRIER* b, UINT* n, int back)      /* wr
     static const struct { u8 i; D3D12_RESOURCE_STATES s; } k[5] = { { EVW_U_SPARKS, EV_READ }, { EVW_U_LITTER, EV_READ }, { EVW_U_LIST, EV_READ }, { EVW_U_ARGS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT }, { EVW_U_GLOW, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE } };
     for (int i = 0; i < 5; i++) evw_to(b, n, g_evw.buf[k[i].i], back ? k[i].s : D3D12_RESOURCE_STATE_UNORDERED_ACCESS, back ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS : k[i].s);
 }
+static void evw_told(ID3D12GraphicsCommandList* l, const evw_job* j, int compute, u32 v)      /* behind each pipeline: where its things are (rsx_numbers.h) */
+{
+    if (compute) { l->lpVtbl->SetComputeRootConstantBufferView(l, 0, j->cb); l->lpVtbl->SetComputeRootDescriptorTable(l, 1, j->in); l->lpVtbl->SetComputeRootDescriptorTable(l, 2, j->out); l->lpVtbl->SetComputeRoot32BitConstant(l, 3, v, 0); }
+    else { l->lpVtbl->SetGraphicsRootConstantBufferView(l, 0, j->cb); l->lpVtbl->SetGraphicsRootDescriptorTable(l, 1, j->in); l->lpVtbl->SetGraphicsRootDescriptorTable(l, 2, j->out); l->lpVtbl->SetGraphicsRoot32BitConstant(l, 3, v, 0); }
+}
 static void evw_draw(ID3D12GraphicsCommandList* l, const void* data)      /* with the real list, in its turn. what: 0 the step; 1 the litter; 2 the sparks; 3 motion and mask for the upscaler */
 {
     evw_job j; memcpy(&j, data, sizeof j); D3D12_RESOURCE_BARRIER b[12]; UINT n = 0; l->lpVtbl->SetDescriptorHeaps(l, 1, &g_evw.heap);
     if (j.what == 0) {
         if (j.back) { evw_buffers(b, &n, 1); l->lpVtbl->ResourceBarrier(l, n, b); }
-        l->lpVtbl->SetComputeRootSignature(l, g_evw.rs); l->lpVtbl->SetComputeRootConstantBufferView(l, 0, j.cb); l->lpVtbl->SetComputeRootDescriptorTable(l, 1, j.in); l->lpVtbl->SetComputeRootDescriptorTable(l, 2, j.out); l->lpVtbl->SetComputeRoot32BitConstant(l, 3, 0, 0);
+        l->lpVtbl->SetComputeRootSignature(l, g_evw.rs); evw_told(l, &j, 1, 0);
         const u32 size[EVW_CS][2] = { { 1, 1 }, { EVW_GLOW * EVW_GLOW * 4u / 64u * j.views, 1 }, { 1, 1 }, { (j.born + 63u) / 64u, 1 }, { EVW_SPARKS / 64u, 1 }, { EVW_LITTER / 64u * j.views, 1 }, { EVW_GLOW / 8u * j.views, EVW_GLOW / 8u } };
         D3D12_RESOURCE_BARRIER u; memset(&u, 0, sizeof u); u.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
         for (int i = 0; i < EVW_CS; i++) {
-            if (!size[i][0]) continue; if (i > EVW_SEE) l->lpVtbl->ResourceBarrier(l, 1, &u); l->lpVtbl->SetPipelineState(l, g_evw.cs[i]); if (i != EVW_SEE) { l->lpVtbl->Dispatch(l, size[i][0], size[i][1], 1); continue; }
+            if (!size[i][0]) continue; if (i > EVW_SEE) l->lpVtbl->ResourceBarrier(l, 1, &u); l->lpVtbl->SetPipelineState(l, g_evw.cs[i]); if (ld_root_again()) evw_told(l, &j, 1, 0); if (i != EVW_SEE) { l->lpVtbl->Dispatch(l, size[i][0], size[i][1], 1); continue; }
             for (u32 v = 0; v < j.views; v++) { const float* q = j.view[v]; l->lpVtbl->SetComputeRoot32BitConstant(l, 3, v, 0); l->lpVtbl->Dispatch(l, ((u32)(q[2] - q[0]) / 4u + 7u) / 8u, ((u32)(q[3] - q[1]) / 4u + 7u) / 8u, 1); } l->lpVtbl->SetComputeRoot32BitConstant(l, 3, 0, 0);      /* every player looks at the ground */
         }
         n = 0; evw_buffers(b, &n, 0); l->lpVtbl->ResourceBarrier(l, n, b); return;
     }
-    l->lpVtbl->SetGraphicsRootSignature(l, g_evw.rs); l->lpVtbl->SetGraphicsRootConstantBufferView(l, 0, j.cb); l->lpVtbl->SetGraphicsRootDescriptorTable(l, 1, j.in); l->lpVtbl->IASetPrimitiveTopology(l, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    l->lpVtbl->SetGraphicsRootSignature(l, g_evw.rs); evw_told(l, &j, 0, 0); l->lpVtbl->IASetPrimitiveTopology(l, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 #define EVW_EACH(more) for (u32 v = 0; v < j.views; v++) { const float* q = j.view[v]; const D3D12_VIEWPORT vp = { q[0], q[1], q[2] - q[0], q[3] - q[1], 0, 1 }; const D3D12_RECT rc = { (LONG)q[0], (LONG)q[1], (LONG)q[2], (LONG)q[3] }; l->lpVtbl->RSSetViewports(l, 1, &vp); l->lpVtbl->RSSetScissorRects(l, 1, &rc); l->lpVtbl->SetGraphicsRoot32BitConstant(l, 3, v, 0); more }
-#define EVW_DRAW(i, list) l->lpVtbl->SetPipelineState(l, g_evw.gs[i]); l->lpVtbl->ExecuteIndirect(l, g_evw.cmd, 1, g_evw.buf[EVW_U_ARGS], v * 64u + (list) * 16u, NULL, 0);
+#define EVW_PIPE(i) l->lpVtbl->SetPipelineState(l, g_evw.gs[i]); if (ld_root_again()) evw_told(l, &j, 0, v);
+#define EVW_DRAW(i, list) EVW_PIPE(i) l->lpVtbl->ExecuteIndirect(l, g_evw.cmd, 1, g_evw.buf[EVW_U_ARGS], v * 64u + (list) * 16u, NULL, 0);
     if (j.what == 3) { const D3D12_CPU_DESCRIPTOR_HANDLE two[2] = { j.rtv, j.rtv2 }; l->lpVtbl->OMSetRenderTargets(l, 2, two, FALSE, NULL); EVW_EACH(EVW_DRAW(EVW_MOVE_FAR, 2u) EVW_DRAW(EVW_MOVE, 1u) EVW_DRAW(EVW_SPARK_COVER, 0u)) return; }
     evw_to(b, &n, j.pic, EV_READ, D3D12_RESOURCE_STATE_RENDER_TARGET); l->lpVtbl->ResourceBarrier(l, n, b); n = 0; l->lpVtbl->OMSetRenderTargets(l, 1, &j.rtv, FALSE, NULL);
     if (j.what == 1) {
         EVW_EACH(EVW_DRAW(EVW_SHADE, 3u)) evw_to(b, &n, j.depth, EV_READ, D3D12_RESOURCE_STATE_DEPTH_WRITE); l->lpVtbl->ResourceBarrier(l, n, b); n = 0; l->lpVtbl->OMSetRenderTargets(l, 1, &j.rtv, FALSE, &j.dsv);
         EVW_EACH(EVW_DRAW(EVW_NEAR, 1u) EVW_DRAW(EVW_FAR, 2u)) evw_to(b, &n, j.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, EV_READ);
-    } else EVW_EACH(l->lpVtbl->SetPipelineState(l, g_evw.gs[EVW_LIGHT]); l->lpVtbl->DrawInstanced(l, 3, 1, 0, 0); EVW_DRAW(EVW_SPARK, 0u))
+    } else EVW_EACH(EVW_PIPE(EVW_LIGHT) l->lpVtbl->DrawInstanced(l, 3, 1, 0, 0); EVW_DRAW(EVW_SPARK, 0u))
 #undef EVW_DRAW
+#undef EVW_PIPE
 #undef EVW_EACH
     evw_to(b, &n, j.pic, D3D12_RESOURCE_STATE_RENDER_TARGET, EV_READ); l->lpVtbl->ResourceBarrier(l, n, b);
 }

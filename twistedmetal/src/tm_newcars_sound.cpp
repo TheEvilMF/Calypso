@@ -6,15 +6,23 @@
  *                                                  (Yellow Jacket's is a copy of the Outlaw's without its last sound, the police siren)
  *   9C6070  snd_BankLoadFromMem(file in memory)    one caller, 619438: the pitch goes into the bank before the library sees it
  *   613FB0 61416C 614650 61480C                    "arti_<car>_<weapon>_in/out", the sounds of what folds out: the donor's name while the function runs. Played only where the car's file has the clip of that weapon (1D5948)
- * Not here, because nothing has to be done: skids, tyres, impacts, landing, turbo, death (the lender's number decides, 610130), horn (no player's car has one), announcer (no line, no crash).
+ * Not here, because nothing has to be done: skids, tyres, impacts, landing, turbo, death (the lender's number decides, 610130), horn (no player's car has one).
+ *
+ * The announcer names a car that is destroyed (2696D0, a list of the game's numbers: ours are not in it). For ours the program puts the one line of that kind into his queue that the game never uses, the limousine's: its loudness, its place
+ * among the other lines and how long it may wait are those of all cars. When he comes to read it, it gets the name of our file (a tool of ours): the four are sound files of ours: <car>/audio/streams/vo/na_destroyed_<car>.xvag.
  */
 #include "tm_newcars.h"
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
 
 #define LIFTED(X) void func_##X##_lifted(ppu_context*);
 LIFTED(00621150) LIFTED(009C6070) LIFTED(00613FB0) LIFTED(0061416C) LIFTED(00614650) LIFTED(0061480C)
+extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 
 namespace {
 /* engine: the car it is lent from, for the player's own car, split screen and everybody else's (bank and .xfx of rcars/ belong together). fold: whose folding launchers the car's file carries. semis: semitones, may have fractions.
@@ -127,4 +135,59 @@ void func_009C6070(ppu_context* ctx)
 #define FOLDING(X) void func_##X(ppu_context* ctx) { folding(ctx, func_##X##_lifted); }
 FOLDING(00613FB0) FOLDING(0061416C) FOLDING(00614650) FOLDING(0061480C)
 
-void tm_newcars_sound_start(void) {}       /* nothing to prepare: all of it happens when a car is loaded */
+/* ---- the announcer ---- */
+namespace {
+constexpr uint32_t A_PLAYERS = 0x01695380u, A_HERE = 0x01695300u /* the players at this PC, 4 pointers */, A_ONLINE = 0x0156CF24u, A_MODE = 0x016519D6u, A_NOW = 0x017DFD70u /* seconds, 8 bytes */;
+constexpr uint32_t A_QUEUE = 0x01931A48u, A_FIRST = 0x288u /* the line that comes next: +0 the one behind it, +8 its name */, A_BANK = 0x0192DC3Cu, A_LINE = 0x191u, A_NAMES = 0x00F59298u;
+std::timed_mutex s_said_mx; std::vector<int> s_said; float s_when[16];      /* the cars he has been told of, in this order */
+std::string line_of(int k) { return std::string("audio/streams/vo/na_destroyed_") + tm_newcar(tm_newcar_type((uint32_t)k))->file + ".xvag"; }
+uint32_t waiting() { const uint32_t name = vm_read32(A_NAMES + 4u * A_LINE); uint32_t n = 0, i = 0; for (uint32_t p = vm_read32(A_QUEUE + A_FIRST); p && i++ < 16u; p = vm_read32(p)) n += vm_read32(p + 8u) == name; return n; }
+uint32_t kind(uint32_t p) { const uint32_t m = vm_read32(p + 0x104u); return m ? vm_read32(m + 0x8E94u) : 0; }      /* 1 plays, 2 a computer driver, 0x10 at this PC */
+}   // namespace
+void tm_newcars_announcer(ppu_context* ctx)      /* the title's own rule: offline, a computer driver, destroyed by a player at this PC or by his side */
+{
+    if ((int32_t)vm_read32(A_ONLINE) > 0 || vm_read8(A_MODE) == 0x13u) return;
+    const uint64_t u = vm_read64(A_NOW); double d; memcpy(&d, &u, 8); const float t = (float)d;
+    for (uint32_t n = 0; n < 16u; n++) {
+        const uint32_t p = A_PLAYERS + 0x200u * n, by = vm_read8(p + 0x178u), v = vm_read8(p + 0x169u) < 16u ? vm_read32(0x012BB0F0u + 4u * vm_read8(p + 0x169u)) : 0; const TmNewCar* c = tm_newcar(vm_read32(p + 0x124u));
+        if (!c || by >= 16u || by == n || !v || tm_float(p + 0x13Cu) != t /* hit in this moment */ || tm_float(v + 0x28u) > 0 || !(kind(p) & 2u)) continue;
+        if (s_when[n] != 0 && t >= s_when[n] && t - s_when[n] < 2.0f) continue;      /* asked for more than once */
+        const uint32_t q = A_PLAYERS + 0x200u * by, his = vm_read32(q + 0x50u), side = vm_read32(p + 0x50u); bool ours = (kind(q) & 0x13u) == 0x11u;
+        for (uint32_t i = 0; !ours && i < 4u; i++) if (const uint32_t h = vm_read32(A_HERE + 4u * i); h && !(vm_read8(h + 0x174u) & 0x80u)) { const uint32_t s = vm_read32(h + 0x50u); if (s == his) ours = true; else if (s == side) break; }
+        if (!ours || his == side || !kind(q)) continue;
+        s_when[n] = t; const bool file = tm_newcar_file(line_of((int)c->k)); uint32_t before = 0, after = 0;
+        if (file) { const std::lock_guard<std::timed_mutex> hold(s_said_mx); before = waiting(); { Frame f(ctx); f.call(0x00623B88u, A_BANK, A_LINE); } after = waiting(); if (after > before) { s_said.push_back((int)c->k); if (s_said.size() > 32u) s_said.erase(s_said.begin(), s_said.begin() + 16); } }
+        static int said; if (said++ < 40) { fprintf(stderr, "[newcars] announcer: player %u's %s was destroyed by player %u%s\n", n, c->file, by, !file ? ": no line for it" : after > before ? "" : ", he has something else to say"); fflush(stderr); }
+    }
+}
+/* A line that is kept by its name would be heard again for the next car. So each car has a name of its own: the sound library asks for a stream with a record (+8: the text of its path), and there the
+ * limousine's name becomes the car's. The library reaches its player of streams through a list of routines (u32[0x01ADF860]); the first one, 9F4A38, opens and starts it, and its .opd entry names ours. */
+namespace {
+constexpr uint32_t A_START = 0x009F4A38u, A_RECORD = 0x00F1B700u; tm_ppu_fn s_start;
+void on_stream(ppu_context* ctx)
+{
+    const uint32_t at = vm_read32((uint32_t)ctx->gpr[3] + 8u); char path[256]; uint32_t n = 0; if (at) while (n < 255u && (path[n] = (char)vm_read8(at + n))) n++; path[n] = 0;
+    if (const char* name = strstr(path, "na_destroyed_limo_001_a")) {
+        /* The one who gives a line has this lock while he waits for the sound library's, which this thread holds: never wait for him without end. Whoever holds it now has not added his car yet. */
+        const std::unique_lock<std::timed_mutex> hold(s_said_mx, std::chrono::milliseconds(20)); uint32_t left = waiting();      /* what still waits is not what he reads */
+        if (!hold && left && s_said.size() <= left) left = (uint32_t)s_said.size() - (s_said.empty() ? 0u : 1u);
+        if (s_said.size() > left) { const std::string file = line_of(s_said[s_said.size() - 1u - left]), ours = std::string(path, (size_t)(name - path)) + file.substr(file.rfind('/') + 1u);
+            if (ours.size() < 256u) for (uint32_t i = 0; i <= ours.size(); i++) vm_write8(at + i, (uint8_t)ours.c_str()[i]);
+            static int said; if (said++ < 40) { fprintf(stderr, "[newcars] announcer: %s (%u more wait)\n", ours.c_str(), left); fflush(stderr); } }
+    }
+    s_start(ctx);
+}
+}   // namespace
+bool tm_newcars_announcer_file(const std::string& key, std::string& ours)      /* any language: fr and es have a folder of their own, ours are in English */
+{
+    if (key.compare(0, 17, "audio/streams/vo/") || key.size() < 21u || key[19] != '/') return false;
+    ours = key.substr(0, 17) + key.substr(20); return tm_newcar_file(ours);
+}
+
+void tm_newcars_sound_start(void) {}       /* the rest happens when a car is loaded */
+void tm_newcars_sound_hook(void)          /* on the game's thread, once the loader has registered its functions */
+{
+    static bool done; if (done) return; done = true; const uint32_t ours = A_START + 4u;      /* in the middle of the routine: no function begins there */
+    if (vm_read32(A_RECORD) != A_START || ppu_lookup_function(ours) || !(s_start = ppu_lookup_function(A_START))) { fprintf(stderr, "[newcars] announcer: routine 0x%08X is not where it should be\n", A_START); return; }
+    ppu_register_function(ours, on_stream); vm_write32(A_RECORD, ours);
+}

@@ -41,7 +41,7 @@ constexpr float SURGE_REACH = 150, SURGE_CONE = .707f, TOO_SHORT = .5f, MAX_FROM
 /* Yellow Jacket: a stake each eighth of the circle, the front three home in; the ram adds to the program's own damage. */
 constexpr float STAR_REACH = 300, STAR_CONE = .64f, STAKE_DMG = 17, STAKE_TURN = 4.8f /* how hard they steer */, STAKE_SPEED = 440, STAKE_LIFE = .6f, STAKE_SIZE = .6f /* of the borrowed missile */, RAM_DMG = 30, RAM_TURBO = 45, RAM_PUSH = 45, RAM_LIFT = 16, REFIT = 1,
                 BOTTLE_DMG = 20, BOTTLE_FALL = 80, HOLD_MAX = .8f, THROW_NEAR = 60, THROW_FAR = 160, BURN_TIME = 6, POOL_TIME = 6, POOL_SIZE = 9;
-/* Twister: on the ring for one round, then off; above 40 mph she only knocks them aside. */
+/* Twister: up on the ring for one round, then off, however fast she is (until 1.1.3 she only knocked them aside above 40 mph, two feet up: since the caught cars pass her by nothing slows her down any more, and nobody was lifted). Above 40 mph the throw costs FAST_DMG only. */
 constexpr float RISE = .25f, SPIN_TIME = 5.5f, SETTLE = .3f, SPIN_REACH = 28, SPIN_RING = 11.5f, SPIN_HIGH = 14, ROUND = .6f, SPIN_DMG = 60, TAP_DMG = 3.75f, FAST_DMG = 20, FAST = 58.7f,
                 CYC_TIME = 6, CYC_AHEAD = 20, CYC_REACH = 15, CYC_RING = 8, CYC_HIGH = 9, CYC_DMG = 15, CYC_THROW = 20, DEVIL_TIME = 5, DEVIL_BEHIND = 14, DEVIL_REACH = 10, DEVIL_DMG = 30;
 constexpr int TAPS = 8 /* that count */, CYC_MOST = 3 /* victims */;
@@ -694,12 +694,11 @@ void whirl(Game& f, Special& s, V3 c, const Wind& w, float d)
         if (!enemy(s.veh, v)) return; Catch* k = nullptr; int held = 0; for (int i = 0; i < s.ngot; i++) { if (s.got[i].veh == v) k = &s.got[i]; held += !s.got[i].done; }
         const V3 r = place(v) - c; const float h = std::sqrt(r.x * r.x + r.y * r.y) + .01f;
         if (!k) {
-            if (held >= w.most || s.ngot >= 8 || h > w.reach || std::fabs(r.z) > 16 || in_her_eye(v) || hangs(v) || !sees(f, s.veh, v)) return;
+            if (held >= w.most || s.ngot >= 8 || h > w.reach || std::fabs(r.z) > 16 || in_her_eye(v) || hangs(v) || (!sees(f, s.veh, v) && !free_line(f, place(s.veh) + V3{ 0, 0, 10 }, place(v) + V3{ 0, 0, 5.5f }) /* over a parked car or a low wall */)) return;
             k = &s.got[s.ngot++]; *k = { v, 0, 0, false }; if (w.round <= 0) hurt(f, s.veh, v, T_WIND, w.points, c);
             if (s.storm) s.storm->jolt = 1; puff(f, 0x51, place(v), .7f); noise(f, s.veh, CRUNCH, body(v) + 0x40, true); shake(f, v, .8f); rumble(f, v); rumble(f, s.veh); }      /* a jolt: metal, dust, both drivers feel it */
         if (k->done) return; k->t += d; const V3 out{ r.x / h, r.y / h, 0 }, on{ -out.y, out.x, 0 };      /* counter-clockwise from above */
-        if (fast) { toss(f, s, *k, cv + out * 45 + V3{ 0, 0, 22 }, FAST_DMG, c); return; }
-        if (w.round > 0 && k->t > w.round) { toss(f, s, *k, cv + out * 60 + on * 70 + V3{ 0, 0, 34 }, w.points, c); return; }
+        if (w.round > 0 && k->t > w.round) { toss(f, s, *k, cv + out * 60 + on * 70 + V3{ 0, 0, 34 }, fast ? FAST_DMG : w.points, c); return; }
         const float turn = 6.28319f / ROUND, over = lim(r.z / (w.high * .6f), 0, 1), ring = w.ring + (w.round > 0 ? 9 * (1 - over) : 0);      /* up first, then in: nobody goes through her */
         move(f, v, cv + on * (turn * w.ring * lim(k->t / .15f, 0, 1) * (.35f + .65f * over)) + out * lim((ring - h) * 8, -90, 90) + V3{ 0, 0, lim((w.high * lim(k->t / .2f, 0, 1) - r.z) * 8, -50, 75) }, { 1.5f, 1, turn * .5f }); });
 }

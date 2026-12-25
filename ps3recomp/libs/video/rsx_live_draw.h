@@ -117,6 +117,10 @@ int rsx_live_draw_resolve_blit(u32 src_loc, u32 src_abs, u32 src_pitch, u32 ds, 
 void rsx_live_draw_flush(void);
 /* The title, in every frame of a running match: fewer shader-making threads then, at a lower priority. */
 void rsx_live_draw_playing(void);
+/* The title, in every frame: the menus with their cars are there. */
+void rsx_live_draw_front_end(int there);
+/* The same for each player's view, 0..1: how much of the title's motion blur Evil HD gives back (it takes a part of it away; with turbo all of it is there). */
+void rsx_live_draw_rush(int view, float how);
 
 /* Present the given display buffer id (called from the flip path). */
 void rsx_live_draw_present(u32 buffer_id);

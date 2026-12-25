@@ -38,6 +38,9 @@ NVIDIA\u2019s part may report to NVIDIA by itself: name of the program, graphics
 credits.js
 ['.NET, WebView2', 'this window', '.NET Foundation, Microsoft', 'MIT, BSD 3-Clause'],
 ['.NET, Electron', 'this window', '.NET Foundation, OpenJS Foundation, The Chromium Authors', 'MIT, BSD 3-Clause'], ['Wine, DXVK, vkd3d-proton', 'runs the game on Linux', 'The Wine project, Valve, Philip Rebohle, Hans-Kristian Arntzen and others', 'LGPL 2.1, zlib'],
+credits.js
+  ['Visual C++', 'parts every program needs', 'Microsoft', 'Microsoft\u2019s terms'],
+ 
 options_music.js
 'It works with Spotify Free too. Nobody has to log in here.'
 'It takes any player that your desktop\u2019s media keys can steer. Start the game from here: this launcher tells it what plays. New on Linux: tried with a test player so far, not with Spotify itself.'

@@ -191,6 +191,24 @@ static void rl_axes(float (*to)[4], const float* eye)
         float d[3] = { i == 0, i == 1, i == 2 }; const float l = a ? a[i][0] * a[i][0] + a[i][1] * a[i][1] + a[i][2] * a[i][2] : 0.0f; if (l > 1e-8f) { const float q = 1.0f / sqrtf(l); for (int c = 0; c < 3; c++) d[c] = a[i][c] * q; }
         double w = 0; for (int c = 0; c < 3; c++) w += (double)d[c] * ((double)eye[c] - (l > 1e-8f ? a[3][c] : 0.0f)); memcpy(to[i], d, 12); to[i][3] = (float)w; }
 }
+/* A car is no rock. The grain (small stones, pits, dust), the stains and the sheen of what is damp are for streets and walls: on a car every matt part looked hewn,
+ * and its dents stood out like lumps. Which draw is a car's: in a match the title numbers its cars and loose things in the stencil, in the pass before that draws only the depth, with the
+ * same points; rl_mark keeps whose they are, for this picture and the next. In the menus nothing has a number: while the paint of their cars is drawn (a program of its own), everything counts as car (the street behind it is a blur). */
+static struct { u32 mesh, frame; } g_rl_thing[8192]; static u32 g_rl_showroom;
+static u32 rl_mesh(void) { return rsx_dsp_reg(&g.rsx, 0x1680u) ^ rsx_dsp_reg(&g.rsx, 0x1738u) * 0x9E3779B1u; }      /* where its points begin */
+static void rl_mark(void)
+{
+    const u32 m = rl_mesh(); u32 h = (m * 0x9E3779B1u) >> 19;
+    for (u32 i = 0; i < 32u; i++, h = (h + 1u) & 8191u) if (g_rl_thing[h].mesh == m || g_ld_frames - g_rl_thing[h].frame > 8u) { g_rl_thing[h].mesh = m; g_rl_thing[h].frame = g_ld_frames; return; }
+}
+static int rl_thing(void)
+{
+    if (g_ld_draw_fp_fingerprint == g_ld_livery_fp[LIVERY_MENU]) g_rl_showroom = g_ld_frames;
+    if ((g_rl_showroom && g_ld_frames - g_rl_showroom <= 8u) || g_ld_front_end) return 1;      /* Axel has no paint: his tyres got the stones */
+    const u32 m = rl_mesh(); u32 h = (m * 0x9E3779B1u) >> 19;
+    for (u32 i = 0; i < 32u; i++, h = (h + 1u) & 8191u) if (g_rl_thing[h].mesh == m) return g_rl_thing[h].frame && g_ld_frames - g_rl_thing[h].frame <= 2u;
+    return 0;
+}
 /* rl[11] of rsx_evil_relief.hlsl */
 static void rl_numbers(float (*to)[4])
 {
@@ -210,6 +228,6 @@ static void rl_numbers(float (*to)[4])
     }
     u32 v = g_ev.frame != g_ld_frames ? 0u : g_ev.cur; if (g_ev.frame == g_ld_frames && g_ev.phase >= 5 && v + 1u < g_rl.views) v++;      /* ev_draw has not seen this draw yet */
     memcpy(to[0], g_rl.c[v], 48); to[0][3] = g_rl.n[3][0]; to[1][3] = g_rl.n[3][1]; to[2][3] = g_rl.n[3][2]; memcpy(to[3], g_rl.sun, 16); for (int k = 0; k < 3; k++) { to[3][k] = -to[3][k]; to[4][k] = g_ev.f[v].eye[k]; } to[4][3] = (float)rl_bones(); rl_axes(to + 8, g_ev.f[v].eye);
-    memcpy(to[5], g_rl.n, 48); if (!g_rl.camera || g_ev.f[v].nearfar[3] == 0.0f) { to[5][0] = to[5][1] = 0; to[7][0] = 0; }      /* no camera: the title's picture, but for the slopes */
+    memcpy(to[5], g_rl.n, 48); if (rl_thing()) { to[6][0] = ev_live("relief.car_slope", 1.3f); to[6][1] = 1.0f; to[6][2] = to[6][3] = to[7][1] = to[7][2] = to[1][3] = ev_live("relief.car_grain", 0.0f); } if (!g_rl.camera || g_ev.f[v].nearfar[3] == 0.0f) { to[5][0] = to[5][1] = 0; to[7][0] = 0; }      /* no camera: the title's picture, but for the slopes */
 }
 #endif

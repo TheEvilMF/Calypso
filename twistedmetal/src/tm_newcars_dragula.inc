@@ -6,7 +6,7 @@
  * he loses. The place goes out in three words of message 0x5B, half a foot exact, with every state; so nobody has to have seen the shot. All else (the way, the whip while it has nobody, when a held
  * car is thrown) every PC works out by its own clock from the moment it was told.
  * Who is not taken: team mates, wrecks, whoever has his shield up (put up later it frees him, and the same skull does not take him again), who is held already (another skull, a storm, a magnet), Twister in her
- * own storm, somebody behind a wall or beyond a pit, whoever hung under a skull less than LET_BE ago. Two PCs that take the same car within one journey of a message: the lower player number keeps him,
+ * own storm, somebody behind a wall or beyond a pit, whoever hung under SOMEBODY ELSE'S skull less than LET_BE ago (under his own he may hang again at once: the owner fired a second one at the car he had just thrown, it lay in the whip and was left alone, 2026-12-24). Two PCs that take the same car within one journey of a message: the lower player number keeps him,
  * the other skull goes on without him. Whoever cannot be pulled on for a second, or goes too far away, is let go: the skull bursts. After DRAG_TIME it bursts in any case.
  * The skull is no part of the car: a frozen driver's goes on. When its driver dies or leaves it goes out, and whom it held falls.
  * How it looks: rsx_skull.h draws skull, whip, fireball and jet from what show_skulls() says; as long as that answers 0, bolts and particles of the program stand for them. */
@@ -16,7 +16,7 @@ struct Skull {
     float first, best, stuck, pull, hung, stands, since, blocked; bool under; V3 drive;      /* the held car: how far away at the touch, the nearest since, so long no nearer; 0..1; so long under it, how high it stands there; so long held; something solid is in its way; the way it is dragged, feet a second */
 } s_skulls[SKULLS];
 struct Jet { uint32_t of, seed; float age, heat, more; bool on; } s_jets[SLOTS];
-double s_had[32];      /* when a skull last had this player */
+double s_had[32]; uint32_t s_had_of[32];      /* when a skull last had this player, and whose it was */
 int s_holding; bool s_skulls_on, s_bone;      /* so many hold somebody; something of all this is to be seen; the renderer draws it */
 constexpr V3 LENS{ 0, -11.05f, -.1f }, MOUTH{ 0, 9.5f, 1.6f };      /* the turbine's glass, where the skull comes out: feet on the car */
 
@@ -94,13 +94,15 @@ V3 skull_brakes(Game& f, const Skull& k, uint32_t v)
     return skull_rest(f, k.at, k.way, far_);
 }
 /* May the whip take him? The way from him to where the skull will hang has to be ground all along. */
+bool leaves(const Skull& k, uint32_t v, const char* why) { if (s_log) { const V3 r = place(v) - k.at; tell("the whip of player %u leaves player %u: %s (%.0f ft away, %.0f higher; the skull's age %.2f)", player(k.of), player(v), why, std::hypot(r.x, r.y), r.z, k.age); } return false; }
 bool skull_takes(Game& f, const Skull& k, uint32_t v, V3 to)
 {
-    if (std::fabs(now() - s_had[player(v) & 31u]) < LET_BE || rd(v + V_TYPE) == 922 /* the second boss: the program's own magnet, 0x308C50, does not hold him either */) return false;
-    if (rf(v + V_SHIELD) > 0 || in_her_eye(v) || hangs(v) || f.go(0x1D167Cu, { v })) return false; for (const auto& q : s_all) if (q.veh && q.car == TWISTER) for (int i = 0; i < q.ngot; i++) if (q.got[i].veh == v && !q.got[i].done) return false;
-    if (!free_line(f, k.at - V3{ 0, 0, 1 }, place(v) + V3{ 0, 0, 2 })) return false;
-    const V3 p = place(v); V3 d = to - p; d.z = 0; const float l = len(d); d = unit(d); Ground g; if (!ground(f, p, 40, g)) return false; float z = g.z;
-    for (float at = 10; at < l + 10; at += 10) { V3 q = p + d * (at < l ? at : l); q.z = z; if (!ground(f, q, 24, g) || z - g.z > 14 || deadly(f, V3{ q.x, q.y, g.z + 2 })) return false; z = g.z; }
+    const uint32_t n = player(v) & 31u; const double ago = now() - s_had[n]; if ((ago >= 0 && ago < LET_BE && s_had_of[n] != k.of) || rd(v + V_TYPE) == 922 /* the second boss: the program's own magnet, 0x308C50, does not hold him either */) return leaves(k, v, "somebody else's skull has just had him");
+    if (rf(v + V_SHIELD) > 0) return leaves(k, v, "his shield"); if (in_her_eye(v) || hangs(v) || f.go(0x1D167Cu, { v })) return leaves(k, v, "somebody else holds him"); for (const auto& q : s_all) if (q.veh && q.car == TWISTER) for (int i = 0; i < q.ngot; i++) if (q.got[i].veh == v && !q.got[i].done) return leaves(k, v, "a storm has him");
+    /* Four lines, not one: a single low one was cut by a parked car, a post or a kerb, and whoever stood behind it was left alone until he drove off and came back (2026-12-24). A wall cuts all four. */
+    bool open = false; for (float from : { -1.f, 3.f }) for (float to_ : { 2.f, 5.5f }) open = open || free_line(f, k.at + V3{ 0, 0, from }, place(v) + V3{ 0, 0, to_ }); if (!open) return leaves(k, v, "something stands between");
+    const V3 p = place(v); V3 d = to - p; d.z = 0; const float l = len(d); d = unit(d); Ground g; if (!ground(f, p, 40, g)) return leaves(k, v, "no ground under him"); float z = g.z;
+    for (float at = 10; at < l + 10; at += 10) { V3 q = p + d * (at < l ? at : l); q.z = z; if (!ground(f, q, 24, g) || z - g.z > 14 || deadly(f, V3{ q.x, q.y, g.z + 2 })) return leaves(k, v, "the way to it goes over an edge"); z = g.z; }
     return true;
 }
 /* Whom the whip has touched since the last look: it has swept over an angle, every car in it counts, however many pictures a second there are. The nearest first. */
@@ -108,8 +110,8 @@ uint32_t whipped(Game& f, const Special& s, Skull& k, V3& to)
 {
     struct { uint32_t v; float l; } c[19]; int n = 0; const float by = k.sweep - k.swept, from = k.swept; k.swept = k.sweep;
     each_car([&](uint32_t v) {
-        if (!enemy(s.veh, v) || k.had >> (player(v) & 31u) & 1u) return; const V3 r = place(v) - k.at; const float l = std::sqrt(r.x * r.x + r.y * r.y) + .01f; if (l > WHIP + 3 || r.z > 9 || r.z < -24) return;
-        const float half = l < 9 ? 3.2f : std::atan(8 / l); float x = std::atan2(r.y, r.x) - from + half; x -= 6.28319f * std::floor(x / 6.28319f); if (x > by + 2 * half) return;
+        if (!enemy(s.veh, v) || k.had >> (player(v) & 31u) & 1u) return; const V3 r = place(v) - k.at; const float l = std::sqrt(r.x * r.x + r.y * r.y) + .01f; if (l > WHIP + 3) return;
+        const float half = l < 9 ? 3.2f : std::atan(8 / l); float x = std::atan2(r.y, r.x) - from + half; x -= 6.28319f * std::floor(x / 6.28319f); if (x > by + 2 * half) return; if (r.z > 9 || r.z < -24) { leaves(k, v, "too high or too low"); return; }
         int i = n++; for (; i > 0 && c[i - 1].l > l; i--) c[i] = c[i - 1]; c[i] = { v, l }; });
     for (int i = 0; i < n; i++) { to = skull_brakes(f, k, c[i].v); if (skull_takes(f, k, c[i].v, to)) return c[i].v; }
     return 0;
@@ -275,7 +277,7 @@ void skulls_on(Game&, float d)
 {
     s_holding = 0; bool any = false;
     for (auto& k : s_skulls) if (k.of) {
-        any = true; if (k.held && k.boom < 0) s_holding++, s_had[player(k.held) & 31u] = now(); k.age += d; k.turn = std::fmod(k.turn + d * (k.age < k.go[1] ? 11.f : k.held ? 6.f : 2.6f), 6.28319f); k.sweep += 6.28319f * (k.age < k.go[1] ? WHIP_FLIES : WHIP_TURNS) * d; if (k.sweep > 100 && k.swept > 100) k.sweep -= 94.24778f, k.swept -= 94.24778f;
+        any = true; if (k.held && k.boom < 0) { const uint32_t n = player(k.held) & 31u; s_holding++; s_had[n] = now(); s_had_of[n] = k.of; } k.age += d; k.turn = std::fmod(k.turn + d * (k.age < k.go[1] ? 11.f : k.held ? 6.f : 2.6f), 6.28319f); k.sweep += 6.28319f * (k.age < k.go[1] ? WHIP_FLIES : WHIP_TURNS) * d; if (k.sweep > 100 && k.swept > 100) k.sweep -= 94.24778f, k.swept -= 94.24778f;
         if (k.boom >= 0) { k.boom += d; if (k.boom > 3.5f) { k = Skull{}; continue; } if (k.boom > 1.2f) k.held = 0; continue; }
         if (k.fades >= 0 && (k.fades -= d) < 0) { k = Skull{}; continue; } skull_moves(k); }
     for (auto& j : s_jets) if (j.of) { any = true; j.age += d; const float to = j.on ? j.age < HOWL ? .35f * j.age / HOWL : 1 : 0; j.heat = lim(j.heat + lim(to - j.heat, -d / .6f, d / .25f), 0, 1); if (!j.on && j.heat <= 0) j = Jet{}; }

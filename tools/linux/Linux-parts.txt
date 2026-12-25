@@ -1,0 +1,21 @@
+CALYPSO FOR LINUX: PARTS OF OTHERS
+
+What the AppImage carries besides Calypso itself. Calypso changed none of these parts. Their terms lie in the folder "licenses" of Calypso (~/.local/share/calypso/licenses) and in the AppImage (usr/lib/calypso/licenses; "Calypso.AppImage --appimage-extract" unpacks it).
+
+Wine, the version of Proton 11.0-3 (runs the game): LGPL 2.1 or later. Wine.txt, and Wine-parts.txt for the libraries in it
+  source: https://github.com/ValveSoftware/wine, tag proton-wine-11.0-3 (commit 957ac7cfa4f5); built, with a small change of the builder, by the scripts of https://github.com/Kron4ek/Wine-Builds, release proton-11.0-3
+DXVK 3.2.1 (Direct3D 11 on Vulkan): zlib license, with dxbc-spirv and libdisplay-info (MIT) in it. DXVK.txt
+  source: https://github.com/doitsujin/dxvk/tree/v3.2.1
+vkd3d-proton 3.2 (Direct3D 12 on Vulkan): LGPL 2.1 or later, with dxil-spirv and dxbc-spirv (MIT) in it. vkd3d-proton.txt
+  source: https://github.com/HansKristian-Work/vkd3d-proton/tree/v3.2
+Electron 45.8.2 with Chromium 156.0.8078.159 (the launcher's window): MIT, BSD and others. In the AppImage: Electron.txt, LICENSES.chromium.html
+  source: https://github.com/electron/electron/tree/v45.8.2 and https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.159 (some files of its page engine are LGPL, too)
+FFmpeg, as Electron 45.8.2 brings it (libffmpeg.so; it also decodes the game's films): LGPL 2.1 or later. LGPL-2.1.txt
+  source: https://chromium.googlesource.com/chromium/third_party/ffmpeg.git, commit 9db86ce5b5b4 (the one Chromium 156.0.8078.159 names), with the changes of Electron 45.8.2 (its folder patches/ffmpeg)
+Barlow Semi Condensed (the letters where Windows has Bahnschrift): SIL Open Font License 1.1. In the AppImage: usr/lib/calypso/runtime/fonts/OFL.txt
+  source: https://github.com/google/fonts, ofl/barlowsemicondensed
+AppImage runtime 20251108 (opens the AppImage): MIT, with libfuse 3.15.0 (LGPL 2.1), squashfuse, zstd, zlib, mimalloc and musl in it. AppImage-runtime.txt
+  source: https://github.com/AppImage/type2-runtime/tree/20251108
+
+The source code of Wine, vkd3d-proton, FFmpeg and libfuse, with everything that belongs to it, lies beside the AppImage in the same release: Calypso-Linux-sources.tar, at https://github.com/TheEvilMF/Calypso/releases. Its README says which file belongs to which part. Not in it, because it is many gigabytes: the source of Chromium, at the address above. Questions: https://github.com/TheEvilMF/Calypso/issues.
+You may put another build of an LGPL part in its place. Wine, DXVK, vkd3d-proton: set CALYPSO_RUNTIME to a folder with wine/, dxvk/ and vkd3d/ in it. FFmpeg: CALYPSO_FFMPEG, the path of a libavcodec.so or libffmpeg.so. libfuse: take the AppImage apart (--appimage-extract) and put it together with another runtime.

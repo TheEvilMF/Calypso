@@ -173,13 +173,13 @@ static void lay_draw(int i)
     lay_t* const l = &g_lay[i]; const D3D12_GPU_DESCRIPTOR_HANDLE table = lay_table(SRV_LAYER_BASE + (u32)i);
     if (!table.ptr) return;
     const D3D12_VIEWPORT vp = { (float)l->tx, (float)l->ty, (float)l->tw, (float)l->th, 0.0f, 1.0f };
-    const float paper = g_hdr_v.white;
+    const float k[LD_FILTER_CONSTS] = { g_hdr_v.white };      /* paper */
     g.list->lpVtbl->SetPipelineState(g.list, g_lay_pipe.pso[g_ld_hdr]); g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_sblit_rs);
-    g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 0, 1, &paper, 0);
+    const int told = ld_numbers_set(0, k, LD_FILTER_CONSTS);
     g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, table);
     g.list->lpVtbl->RSSetViewports(g.list, 1, &vp);
     g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
+    if (told) g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
 }
 
 #include "rsx_perf.h"

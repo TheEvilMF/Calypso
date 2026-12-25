@@ -67,13 +67,13 @@ class Case:
         s.offer('1.2.0', NEW); s.was = s.state(); return s
     def offer(s, version, files, key=KEY, exe=EXE + b'new', change=None):
         r = os.path.join(s.d, 'r' + version); release(r, version, files, exe); out = os.path.join(s.d, 'site'); stdout, sys.stdout = sys.stdout, open(os.devnull, 'w'); U.site(r, out, ['A repair.', 'Nothing else.']); sys.stdout = stdout
-        s.new = {n: x[1] for n, x in json.load(open(os.path.join(out, 'list.json')))['files'].items()}; raw = open(os.path.join(out, 'list.json'), 'rb').read()
+        plain = U.PRODUCTS['Calypso-Linux' if LINUX else 'Calypso'][0]; s.new = {n: x[1] for n, x in json.load(open(os.path.join(out, plain)))['files'].items()}; raw = open(os.path.join(out, plain), 'rb').read()
         if change: l = json.loads(raw); change(l); raw = json.dumps(l).encode()
         open(os.path.join(out, 'upload', LIST), 'wb').write(U.seal(raw, key))
     def state(s):
         r = {}
         for d, sub, names in os.walk(s.home):
-            if d == s.home: sub[:] = [x for x in sub if x not in ('calypso-update', 'logs')]
+            if d == s.home: sub[:] = [x for x in sub if x not in ('calypso-update', 'logs')]; names = [x for x in names if x not in ('launcher.lock', 'launcher.open')]
             for f in names: p = os.path.join(d, f); r[os.path.relpath(p, s.home).replace('\\', '/')] = hashlib.sha256(open(p, 'rb').read()).hexdigest()
         return r
     def log(s): p = os.path.join(s.home, 'logs', 'launcher.log'); return open(p, encoding='utf-8').read() if os.path.isfile(p) else ''
@@ -226,10 +226,59 @@ def test_new_one_does_not_start(c):
     c.offer('1.2.1', NEW); c.run(); c.opened(1); c.updated()
 
 
+def appimage(c, fuse=False, unpacks=True):
+    """a script in the AppImage's place: it cannot be mounted here (127, as the real one says it), and unpacks itself when it is asked to"""
+    f = os.path.join(c.d, 'Calypso.AppImage'); log = os.path.join(c.d, 'appimage.txt'); open(log, 'w').close()
+    open(f, 'w').write('#!/bin/sh\necho "unpack=$APPIMAGE_EXTRACT_AND_RUN" >> "%s"\n[ %s = 1 ] || exit 127\n[ -n "$CALYPSO_OPENED" ] && : > "$CALYPSO_OPENED"; unset CALYPSO_OPENED\nexec "%s" "$@"\n' % (log, '1' if fuse else '"$APPIMAGE_EXTRACT_AND_RUN"' if unpacks else '0', os.path.join(c.home, NAME))); os.chmod(f, 0o755)
+    return f, lambda: open(log).read().split()
+def test_appimage_mounts(c): f, said = appimage(c, fuse=True); c.run(CALYPSO_START_FILE=f); c.opened(); c.updated(); c.ok(said() == ['unpack='], 'started otherwise: %s' % said())
+def test_appimage_without_fuse(c):
+    f, said = appimage(c); c.run(CALYPSO_START_FILE=f); c.opened(); c.updated(); c.ok(said() == ['unpack=', 'unpack=1'], 'started otherwise: %s' % said()); c.ok('did not start' not in c.log() and not os.path.exists(c.at('bad.txt')), 'blames the new version')
+def test_appimage_unpacked_from_the_start(c): f, said = appimage(c); c.run(CALYPSO_START_FILE=f, APPIMAGE_EXTRACT_AND_RUN='1'); c.opened(); c.updated(); c.ok(said() == ['unpack=1'], 'started otherwise: %s' % said())
+def test_appimage_does_not_open(c):
+    f, said = appimage(c, unpacks=False); c.run(CALYPSO_START_FILE=f); t = time.time()
+    while 'cannot be opened from here' not in c.log() and time.time() - t < 40: time.sleep(.2)
+    time.sleep(2); c.updated(); c.ok(said() == ['unpack=', 'unpack=1'] and not os.path.exists(c.at('bad.txt')) and 'comes back' not in c.log(), 'took the new version back: %s' % said()); c.run('works'); c.opened(); c.updated()
+def test_appimage_and_a_bad_version(c): f, said = appimage(c); c.run(CALYPSO_START_FILE=f, CALYPSO_UPDATE_BREAK='1.2.0'); c.opened(); c.same(); c.ok('1.2.0 did not start on this PC. Calypso 1.1.0 is back' in c.log(), 'no word about it')
+def test_appimage_too_old(c):
+    c.offer('1.1.0', OLD, change=lambda l: l.update(appimage='1.1.0')); d = os.path.join(c.d, 'carried', 'player', 'engine'); os.makedirs(d)
+    for have, wanted in (('1.0.9', True), ('1.1.0', False)):
+        open(os.path.join(d, 'release.json'), 'w').write(json.dumps({'version': have})); n = c.log().count('or newer is wanted'); c.run('ask', CALYPSO_CARRIED=os.path.join(c.d, 'carried')); c.ok((c.log().count('or newer is wanted') > n) == wanted, 'AppImage %s: %s' % (have, 'not told' if wanted else 'told')); c.ok(('"appImage":"1.1.0"' in c.log()) or not wanted, 'the page does not hear of it')
+
+def test_both_halves_one_signing(c):
+    """tools/update_list.py: Windows and Linux in one site folder; one command, one password, both lists or none"""
+    out = os.path.join(c.d, 'both'); up = os.path.join(out, 'upload'); keyfile = os.path.join(c.d, 'key.pem'); word = 'only for this test'; asked = []
+    open(keyfile, 'w').write(KEY.export_key(format='PEM', passphrase=word, use_pkcs8=True, protection='PBKDF2WithHMAC-SHA512AndAES256-CBC', prot_params={'iteration_count': 1000}))
+    def make(version, linux, **files):      # a package of either system, whatever this one is
+        d = os.path.join(c.d, 'p%s%s' % (version, 'linux' * linux)); release(d, version, {**NEW, 'engine/only%s.txt' % linux: b'mine %d' % linux}); h = os.path.join(d, *NAME.split('/')); to = os.path.join(d, *(U.LINUX if linux else 'Calypso.exe').split('/')); os.makedirs(os.path.dirname(to), exist_ok=True); os.replace(h, to)
+        r = os.path.join(d, 'engine', 'release.json'); j = json.load(open(r)); j['files'][U.LINUX if linux else 'Calypso.exe'] = j['files'].pop(NAME); json.dump(j, open(r, 'w')); hush(lambda: U.site(d, out, ['A repair.']))
+    def hush(f):
+        o, sys.stdout = sys.stdout, open(os.devnull, 'w')
+        try: return f()
+        finally: sys.stdout = o
+    def cmd(*args):      # the command line itself; its exit code, or what it says when it stops
+        a, k, g, sys.argv, U.known, U.getpass.getpass = sys.argv, U.known, U.getpass.getpass, ['update_list.py', *args], lambda: U.public(KEY), lambda t: asked.append(t) or word
+        try: return hush(U.main) or 0
+        except SystemExit as e: return e.code
+        finally: sys.argv, U.known, U.getpass.getpass = a, k, g
+    sign = lambda: cmd('sign', out, '--key', keyfile); look = lambda: cmd('check', out); there = lambda n: os.path.isfile(os.path.join(up, n)); of = lambda: {n: hashlib.sha256(open(os.path.join(up, n), 'rb').read()).hexdigest() for n in os.listdir(up)}
+    W, L = 'update-list.txt', 'update-list-linux.txt'
+    make('1.2.0', False); before = of(); make('1.2.0', True); after = of()
+    c.ok(all(after.get(n) == h for n, h in before.items()), 'the Linux half has touched the Windows one'); c.ok(0 < len(set(after) - set(before)) < len(before), 'the packs are not shared')
+    c.ok(look() == 1, 'check: not signed, and it says yes'); c.ok(sign() == 0 and there(W) and there(L), 'not both signed'); c.ok(len(asked) == 1, 'asked %d times for the password' % len(asked))
+    for n, p in ((W, 'Calypso'), (L, 'Calypso-Linux')): c.ok(U.opened(open(os.path.join(up, n), 'rb').read(), U.public(KEY))['product'] == p, n + ' is not of ' + p)
+    c.ok(look() == 1, 'check: no AppImage, and it says yes'); open(os.path.join(up, U.APPIMAGE), 'wb').write(b'x'); c.ok(look() == 0, 'check does not say yes')
+    p = os.path.join(up, L); b = open(p, 'rb').read(); open(p, 'wb').write(b.replace(b'A repair.', b'A Repair.')); c.ok(look() == 1, 'check: a changed Linux list'); open(p, 'wb').write(b)
+    own = next(n for n in after if n not in before and n.endswith('.zip')); os.rename(os.path.join(up, own), os.path.join(c.d, 'away')); c.ok(look() == 1, 'check: a pack of Linux is gone'); os.rename(os.path.join(c.d, 'away'), os.path.join(up, own))
+    make('1.3.0', False); c.ok(not there(W) and there(L) and there(own), 'the Windows half has taken Linux files away'); c.ok('Windows is 1.3.0 and Linux is 1.2.0' in str(sign()) and not there(W), 'signed two different versions'); c.ok(len(asked) == 1, 'asked for the password although it cannot be signed')
+    make('1.3.0', True); os.remove(os.path.join(up, next(n for n in of() if n not in before and n.startswith('update-small')))); c.ok('missing' in str(sign()) and not there(W) and not there(L), 'signed one half although the other is not whole')
+    os.remove(os.path.join(out, 'list-linux.json')); make('1.3.0', False); c.ok(sign() == 0 and there(W) and not there(L), 'Windows alone'); make('1.3.0', True); w = of()[W]; c.ok(sign() == 0 and there(L) and of()[W] == w, 'Linux added after Windows was signed')
+
 os.makedirs(TOP, exist_ok=True)
 if os.listdir(TOP): sys.exit('test_update: not empty: ' + TOP)
 for name, f in list(globals().items()):
     if LINUX and name in ('test_file_in_use', 'test_way_back_is_blocked', 'test_scanner_holds_the_journal'): continue
+    if not LINUX and name.startswith('test_appimage'): continue
     if name.startswith('test_') and any(o in name for o in ONLY.split(',')):
         with Case(name[5:]) as c: f(c)
 print('%d of %d' % (n_ok, n_ok + len(fails))); sys.exit(1 if fails else 0)

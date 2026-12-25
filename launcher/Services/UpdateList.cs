@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Calypso;
 
 /// <summary>The signed list of a version of Calypso (tools\update_list.py writes it): first line "CALYPSO-UPDATE-1 (signature)", then JSON
-/// {product, version, id, date, news:[two lines], packs:{name:[bytes, sha256, [sha256 of each file in it]]}, files:{path:[bytes, sha256]}}. A pack is a zip whose entries are named by their sha256. The signature (ECDSA P-256, SHA-256) covers "CALYPSO-UPDATE-1\n" and the JSON
+/// {product, version, id, date, news:[two lines], appimage (Linux only, may be missing), packs:{name:[bytes, sha256, [sha256 of each file in it]]}, files:{path:[bytes, sha256]}}. A pack is a zip whose entries are named by their sha256. The signature (ECDSA P-256, SHA-256) covers "CALYPSO-UPDATE-1\n" and the JSON
 /// as it stands. What is not signed with our key, or names a file that an update may not touch, is no list at all.</summary>
 public sealed class UpdateList
 {
@@ -19,6 +19,8 @@ public sealed class UpdateList
     /// <summary>What is loaded: a zip with these files in it (each named by its checksum).</summary>
     public sealed record Pack(string Name, long Bytes, string Sha, string[] Inside);
     public required Pack[] Packs;
+    /// <summary>Linux: the oldest AppImage that is still good. Wine and the window's engine lie in it, and only a new AppImage brings newer ones. null: nothing is said about it.</summary>
+    public string? AppImage;
 
     /// <summary>1.2.0 as something to compare; null: no version. (What we test with is called 1.2.0-test: the same place in the row.)</summary>
     public static (int, int, int)? Number(string? v)
@@ -73,6 +75,6 @@ public sealed class UpdateList
         }
         if (files.FirstOrDefault(f => !inside.Contains(f.Value.Item2)) is { Key: not null } lost) throw new InvalidDataException("in no pack: " + lost.Key);
         foreach (var must in new[] { Launcher, "engine/release.json", "ui/index.html" }) if (!files.ContainsKey(must)) throw new InvalidDataException(must + " is not in it");
-        return new UpdateList { Version = version, Id = o["id"]?.GetValue<string>() ?? "", News = (o["news"] as JsonArray ?? new()).Select(n => n!.GetValue<string>()).Take(2).ToArray(), Files = files, Packs = packs.ToArray() };
+        return new UpdateList { Version = version, Id = o["id"]?.GetValue<string>() ?? "", News = (o["news"] as JsonArray ?? new()).Select(n => n!.GetValue<string>()).Take(2).ToArray(), Files = files, Packs = packs.ToArray(), AppImage = o["appimage"] is JsonValue a && a.TryGetValue<string>(out var good) && Number(good) != null ? good : null };
     }
 }
