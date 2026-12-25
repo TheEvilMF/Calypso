@@ -1,4 +1,6 @@
 <a name="top"></a>
+<h3 align="center"><a href="https://discord.gg/VAktdU92Bt">Join us on Discord: discord.gg/VAktdU92Bt</a></h3>
+
 <p align="center">
   <picture>
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="art/banner-tall-still.webp">
