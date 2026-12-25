@@ -32,7 +32,6 @@ public sealed class Settings
         new("aa", VKind.Choice, "auto", Choices: new[] { "auto", "off", "fxaa" }),
         new("reflex", VKind.Choice, "off", Choices: new[] { "off", "on", "boost" }),
         new("hdr", VKind.Choice, "off", Choices: new[] { "off", "hdr10", "scrgb" }),
-        new("postfx", VKind.Choice, "gpu", Choices: new[] { "gpu", "spu", "mlaa" }),
         new("aniso", VKind.Int, 16, 0, 16),
         new("ao", VKind.Bool, true),
         new("mblur", VKind.Bool, true),
@@ -50,6 +49,15 @@ public sealed class Settings
         new("perfDisplay", VKind.Choice, "off", Choices: new[] { "off", "fps", "lows", "full" }),
         new("perfPlace", VKind.Choice, "top right", Choices: new[] { "top right", "top left", "bottom left", "bottom right" }),
         new("perfKey", VKind.Choice, "F10", Choices: new[] { "off", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10" }),
+        new("ownMusic", VKind.Bool, false),                   // the player's own music in the game: twistedmetal\src\tm_music_page.cpp has the same rows
+        new("ownMusicSource", VKind.Choice, "player", Choices: new[] { "player", "folder" }),      // Spotify or another player; the songs of ownMusicFolder, which the game plays itself
+        new("ownMusicFolder", VKind.Text, "", Max: 32000),    // "": Windows' own music folder
+        new("ownMusicShuffle", VKind.Bool, true),
+        new("ownMusicVolume", VKind.Int, 100, 0, 100, Step: 5),
+        new("ownMusicFilms", VKind.Choice, "quieter", Choices: new[] { "quieter", "pause", "same" }),
+        new("ownMusicNames", VKind.Bool, true),
+        new("ownMusicKeys", VKind.Choice, "F6", Choices: new[] { "F6", "F3", "F1", "off" }),
+        new("ownMusicPad", VKind.Choice, "off", Choices: new[] { "off", "select" }),
         new("musicVolume", VKind.Double, 0.5, 0, 1),
         new("musicMuted", VKind.Bool, false),
         // more (README.md)
@@ -63,6 +71,9 @@ public sealed class Settings
         new("hdrColor", VKind.Int, 100, 80, 120),
         new("borders", VKind.Bool, false),
         new("balance", VKind.Choice, "console", Choices: new[] { "console", "official", "shipped" }),
+        // voice chat in rooms and matches; the game reads them itself (twistedmetal/src/tm_voice.cpp) and keeps voiceMic, the microphone's name in Windows, beside them
+        new("voiceChat", VKind.Choice, "push", Choices: new[] { "push", "open", "off" }),
+        new("voiceVolume", VKind.Int, 100, 0, 200),
         new("language", VKind.Choice, "auto", Choices: new[] { "auto", "en", "fr", "es" }),
         // online play: the name other players see (made up on the first start), and a server other than Calypso's own
         new("online", VKind.Bool, true),
@@ -142,8 +153,6 @@ public sealed class Settings
     public int Shadows => (int)Value("shadows")!;
     /// <summary>"off", "hdr10" or "scrgb".</summary>
     public string Hdr => (string)Value("hdr")!;
-    /// <summary>"gpu", "spu" or "mlaa".</summary>
-    public string PostFx => (string)Value("postfx")!;
     /// <summary>The least texture filtering along a surface: 0 (what the game asks for) or 2..16.</summary>
     public int Aniso => (int)Value("aniso")!;
     public bool Ao => (bool)Value("ao")!;
@@ -174,6 +183,8 @@ public sealed class Settings
     public string PerfPlace => (string)Value("perfPlace")!;
     /// <summary>The key that switches the performance display while the game runs: "F1".."F10" or "off".</summary>
     public string PerfKey => (string)Value("perfKey")!;
+    /// <summary>The folder with the player's own songs, "" = Windows' music folder.</summary>
+    public string OwnMusicFolder => (string)Value("ownMusicFolder")!;
     public double MusicVolume => (double)Value("musicVolume")!;
     public bool MusicMuted => (bool)Value("musicMuted")!;
     /// <summary>"rust" or "ref" (play.bat ref).</summary>
@@ -356,6 +367,8 @@ public sealed class Settings
             foreach (var kv in extra) if (!onDisk.TryGetValue(kv.Key, out var was) || !SameExtra(was, kv.Value)) file[kv.Key] = ToNode(kv.Value);
             foreach (var k in onDisk.Keys.Where(k => !byKey.ContainsKey(k) && !extra.ContainsKey(k)).ToArray()) { file.Remove(k); onDisk.Remove(k); }
 
+            file.Remove("postfx");
+
             using var ms = new MemoryStream();
             using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true })) file.WriteTo(w);
             ms.WriteByte((byte)'\n');
@@ -379,7 +392,7 @@ public sealed class Settings
         if (!file.ContainsKey("upscaler") && file["fsr"] is JsonValue old && old.TryGetValue(out bool fsr1) && fsr1) file["upscaler"] = "fsr1";      // what "Upscaling: AMD FSR 1" was called before
         foreach (var (key, node) in file)
         {
-            if (key == "version") continue;
+            if (key is "version" or "postfx") continue;                                  // postfx: "Effects: Original", which is no choice any more
             var isCore = byKey.TryGetValue(key, out var spec);
             var v = node == null ? null : FromNode(node);
             if (isCore) { if (!Coerce(spec!, v, out var good)) continue; v = good; }     // (a bad value changes nothing)
@@ -456,8 +469,6 @@ public sealed class Settings
                     case "window": core["fullscreen"] = n == 0; break;
                     case "scale": core["scale"] = (double)Math.Clamp(n, 1, 4); break;
                     case "sync": core["present"] = n == 1 ? "vsync" : n == 2 ? "vrr" : "default"; break;
-                    case "aa": if (n == 1) core["postfx"] = "mlaa"; break;
-                    case "effects": if (n == 1 && (string)core["postfx"]! == "gpu") core["postfx"] = "spu"; break;
                 }
             }
             return true;
@@ -622,7 +633,7 @@ public sealed class Settings
                 v = hit;
                 return true;
             case VKind.Text:
-                if (raw is not string text || text.Length > 200 || text.Any(char.IsControl)) return false;
+                if (raw is not string text || text.Length > (spec.Max > 0 ? spec.Max : 200) || text.Any(char.IsControl)) return false;
                 v = text.Trim();
                 return true;
             case VKind.Size:

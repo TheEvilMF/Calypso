@@ -25,6 +25,10 @@ export const newDesign = () => [...crypto.getRandomValues(new Uint8Array(16))].m
 const stops = v => { const s = list(v, 16).filter(x => Array.isArray(x) && typeof x[0] === 'number' && seen(x[1])).map(x => [num(x[0], 0, 1, 0), seen(x[1])]).sort((a, b) => a[0] - b[0]); return s.length > 1 ? s : null; };
 const finish = (v, d) => v === null || v === 'keep' ? 'keep' : typeof v === 'string' && Object.hasOwn(FINISH, v) ? v : (a => a ? [Math.min(a[0], .97), a[1], a[2], a[3]] : d)(vec(v, 4, 0, 1, null));           // never 1.0 in the first number: that means "leave it to the game" (render.md 5.1)
 
+// pearl and colour shift with colours of their own (film.js): only with these two finishes, only whole. An older launcher keeps the field and shows its own pearl and flip
+const film = (v, fin) => { const f = obj(v), b = col(f.b), c = col(f.c, b); return (fin === 'pearl' || fin === 'flip') && b ? { ...f, b, c, amount: num(f.amount, 0, 1, 1), glitter: num(f.glitter, 0, 1, .35) } : null; };
+const filmed = (o, v) => { if (v === undefined) return o; const f = film(v, o.finish); if (f) o.film = f; else delete o.film; return o; };
+
 function place(v, note) { v = obj(v); if (v.flat) { const f = vec(v.flat, 4, -4, 4, null); if (f) return { ...v, flat: f, turn: num(v.turn, -3600, 3600, 0), ...(v.side === 0 || v.side === 1 ? { side: v.side } : {}) }; }
   const out = unit(v.out, [0, 0, 1]); let up = unit(v.up, [0, 1, 0]); if (Math.abs(out[0] * up[0] + out[1] * up[1] + out[2] * up[2]) > .999) up = Math.abs(out[2]) > .9 ? [0, 1, 0] : [0, 0, 1]; if (!vec(v.at, 3, -200, 200, null)) note('a layer had no place, it lies on the roof now');
   const { flat, wrap, ...rest } = v; return { ...rest, at: vec(v.at, 3, -200, 200, [0, 0, 0]), out, up, size: vec(v.size, 2, .005, 400, [2, 2]), limit: num(v.limit, 1, 179, 78), reach: num(v.reach, .01, 100, .35), ...(v.through === true ? { through: true } : v.wrap === true ? { wrap: true } : {}) }; }
@@ -43,7 +47,7 @@ export function clean(v) {
     const o = { ...l, id: str(l.id, 40).replace(/[^\w-]/g, '') || newId(), name: str(l.name, LIMIT.name), hidden: l.hidden === true, opacity: num(l.opacity, 0, 1, 1) }; if (ids.has(o.id) || o.id[0] === '_') o.id = newId(); ids.add(o.id);
     if (!LAYERS.includes(l.type)) { note('a layer of a kind this version does not know is kept but not shown'); return { ...o, _unknown: true }; }
     if (l.type === 'group') { if (depth >= LIMIT.depth) { note('groups in groups in groups: too deep, left out'); return null; } o.layers = list(l.layers, LIMIT.layers).map(x => layer(x, depth + 1)).filter(Boolean); return o; }
-    o.blend = one(l.blend, KINDS.blend, 'normal'); o.finish = finish(l.finish, 'gloss'); o.clip = l.clip === true; o.worn = num(l.worn, 0, 1, 0); o.parts = list(l.parts, 64).filter(x => typeof x === 'string').map(x => str(x, 40)); if (l.partsOut) o.partsOut = true;
+    o.blend = one(l.blend, KINDS.blend, 'normal'); o.finish = finish(l.finish, 'gloss'); filmed(o, l.film); o.clip = l.clip === true; o.worn = num(l.worn, 0, 1, 0); o.parts = list(l.parts, 64).filter(x => typeof x === 'string').map(x => str(x, 40)); if (l.partsOut) o.partsOut = true;
     if (l.material) { const m = obj(l.material); if (KINDS.material.includes(m.kind)) o.material = { ...m, scale: num(m.scale, .05, 20, 1) }; else delete o.material; }
     for (const k of ['only', 'erase']) if (l[k]) o[k] = list(l[k], 1000).map(s => stroke(s, LIMIT.points - points)).filter(Boolean).map(s => { points += s.pts.length / 7; return s; });
     if (['picture', 'text', 'shape'].includes(l.type)) { o.place = place(l.place, note); o.mirror = one(l.mirror, MIRROR, 'off'); o.flip = l.flip === true; }
@@ -57,7 +61,7 @@ export function clean(v) {
     if (l.type === 'dirt') { const w = obj(l.dirt); o.dirt = { ...w, mud: num(w.mud, 0, 1, 0), height: num(w.height, .05, 20, 1.5), dust: num(w.dust, 0, 1, 0), streaks: num(w.streaks, 0, 1, 0), seed: num(w.seed, 0, 99999, 0) | 0, colour: col(w.colour, '#3b2c1e'), dustColour: col(w.dustColour, '#9a876b') }; }
     if (l.type === 'original') { o.rust = num(l.rust, 0, 1, .2); o.shade = num(l.shade, 0, 1, 1); o.trim = num(l.trim, 0, 1, 0); }
     return o; };
-  const b = obj(v.base), k = obj(v.look), base = { ...b, colour: col(b.colour, '#c8c8c8'), finish: finish(b.finish, 'gloss') }; if (base.finish === 'keep') base.finish = 'gloss';
+  const b = obj(v.base), k = obj(v.look), base = { ...b, colour: col(b.colour, '#c8c8c8'), finish: finish(b.finish, 'gloss') }; if (base.finish === 'keep') base.finish = 'gloss'; filmed(base, b.film);
   const { fill, material } = b.fill || b.material ? layer({ id: 'b', type: 'fill', colour: base.colour, fill: b.fill, material: b.material }, 0) || {} : {}; delete base.fill; delete base.material; if (fill) base.fill = fill; if (material) base.material = material; count = 0; ids.clear();
   const d = { ...v, calypso: 'paint', version: Math.max(VERSION, num(v.version, 1, 1e6, VERSION) | 0), id: /^[0-9a-f]{32}$/.test(v.id) ? v.id : newDesign(), name: str(v.name, LIMIT.name).trim() || 'Untitled', author: str(v.author, LIMIT.name), car: str(v.car, 24).replace(/[^\w-]/g, ''), wheels: col(v.wheels, null), base,
     look: { ...k, pearl: col(k.pearl, null), flakes: num(k.flakes, 100, 4000, 700), bump: num(k.bump, 0, 1, 1), dirt: num(k.dirt, 0, 1, .3), glow: num(k.glow, 0, .6, .18) },          // = the four rows of numbers render.md 5.1 hands to the game's shader

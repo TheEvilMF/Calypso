@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "tm_page.h"
+#include "tm_voice.h"
 #include "../../ps3recomp/libs/input/cellPad.h"
 
 namespace {
@@ -89,12 +90,12 @@ struct Part { const wchar_t* name; char when; std::vector<Act> acts; const wchar
 const Part k_part[3] = {
     { L"DRIVING", 'd', { { L"GAS", "GAS" }, { L"REVERSE", "REVERSE" }, { L"TURN LEFT", "LS_LEFT" }, { L"TURN RIGHT", "LS_RIGHT" }, { L"TIGHT TURN", "TURN" }, { L"TURBO", "TURBO" }, { L"BRAKE", "BRAKE" }, { L"JUMP", "JUMP" },
         { L"FIRE MAIN WEAPON", "FIRE" }, { L"FIRE SIDEARM", "SIDEARM" }, { L"NEXT WEAPON", "NEXT" }, { L"PREVIOUS WEAPON", "PREV" }, { L"STD./ALT. SPECIAL", "SPECIAL" }, { L"CHANGE TARGET", "TARGET" }, { L"DETONATE, WHEELIE", "DETONATE" },
-        { L"FREEZE", "UP" }, { L"SHIELD", "RIGHT" }, { L"REAR FIRE", "DOWN" }, { L"DROP MINE", "LEFT" }, { L"CAMERA", "SELECT" }, { L"PAUSE", "START" } },
+        { L"FREEZE", "UP" }, { L"SHIELD", "RIGHT" }, { L"REAR FIRE", "DOWN" }, { L"DROP MINE", "LEFT" }, { L"CAMERA", "SELECT" }, { L"PAUSE", "START" }, { L"TALK TO THE OTHERS", "TALK" } },
       L"Choose what you want to change, then press the new key or mouse button for it. The keys mean the same in all three control layouts." },
     { L"FLYING", 'f', { { L"FORWARD", "LS_UP" }, { L"BACK", "LS_DOWN" }, { L"LEFT", "LS_LEFT" }, { L"RIGHT", "LS_RIGHT" }, { L"UP", "FLYUP" }, { L"DOWN", "FLYDOWN" }, { L"TURN LEFT", "RS_LEFT" }, { L"TURN RIGHT", "RS_RIGHT" }, { L"TURBO", "L3" } },
       L"Talon, and Sweet Tooth\u2019s robot in the air. The mouse turns and goes up and down; the weapons keep their driving keys." },
     { L"MENUS", 'm', { { L"UP", "UP" }, { L"DOWN", "DOWN" }, { L"LEFT", "LEFT" }, { L"RIGHT", "RIGHT" }, { L"SELECT", "CROSS" }, { L"BACK", "CIRCLE" }, { L"SQUARE", "SQUARE" }, { L"TRIANGLE", "TRIANGLE" }, { L"L1", "L1" }, { L"R1", "R1" }, { L"L2", "L2" },
-        { L"R2", "R2" }, { L"START", "START" }, { L"SELECT BUTTON", "SELECT" } },
+        { L"R2", "R2" }, { L"START", "START" }, { L"SELECT BUTTON", "SELECT" }, { L"TALK", "TALK" } },
       L"The same keys do other things in menus. ENTER, ESC and the arrows always work there, whatever you choose here." } };
 std::wstring wide(const std::string& s) { return std::wstring(s.begin(), s.end()); }
 std::wstring key_word(const std::string& k)
@@ -233,3 +234,5 @@ const TmPageRows pad_rows(TM_PAGE_CONTROLLER, 1, [](Tab& t) {
     s.look = in_order; t.rows.push_back(std::move(s)); });
 
 }   // namespace
+
+void tm_keys_choose(int part, const char* act) { s_page.open(); s_page.part = part; for (size_t i = 0; i < k_part[part].acts.size(); i++) if (!strcmp(k_part[part].acts[i].to, act)) s_page.row[part] = (int)i; tm_page_redraw(); }

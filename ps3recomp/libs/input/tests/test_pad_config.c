@@ -1,7 +1,7 @@
 /* input.cfg (PAD_CONFIG): deadzones, response curve, right-stick scale and invert, trigger threshold, vibration,
  * controller remap and keyboard bindings are read as written; bad values fall back to the defaults.
  *
- *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_config.c user32.lib /Fe:test_pad_config.exe && test_pad_config.exe
+ *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_config.c libs/input/pad_hid.c libs/input/pad_ps.c libs/input/pad_sim.c user32.lib /Fe:test_pad_config.exe && test_pad_config.exe
  */
 #include "../cellPad.c"
 #include "../pad_more.c"
@@ -17,6 +17,7 @@ u32 cellGcm_flip_request_count(void) { return 0; }
 void spu_coh_notify_write(uint32_t a) { (void)a; }
 void spu_lockline_lock(void) {}
 void spu_lockline_unlock(void) {}
+void ps3_at_leave(void (*f)(void)) { (void)f; }
 
 static int approx(float a, float b) { return fabsf(a - b) < 0.002f; }
 
@@ -32,7 +33,7 @@ int main(void)
     /* defaults: no file */
     _putenv("PAD_CONFIG=__no_such_input.cfg");
     memset(&s_pcfg, 0, sizeof s_pcfg); pad_cfg_load();
-    assert(s_pcfg.dz_left == 0 && s_pcfg.dz_right == 0 && s_pcfg.trig == 30 && s_pcfg.vib == 100 && !s_pcfg.keys_given);      /* the title has a deadzone of its own: test_pad_deadzones.c */
+    assert(s_pcfg.dz_left == 0 && s_pcfg.dz_right == 0 && s_pcfg.trig == 30 && s_pcfg.vib == 100 && s_pcfg.push == 100 && s_pcfg.light == 1 && s_pcfg.touch == 1 && !s_pcfg.keys_given);      /* the title has a deadzone of its own: test_pad_deadzones.c */
     assert(s_pcfg.nkeys == 14 && s_pcfg.mouse_stick == 1 && s_pcfg.mouse_speed == 100);      /* no driving hook: the plain map */
     { u8 k = 0; assert(pad_cfg_ps3_button("L1+R1", &k) == (CELL_PAD_CTRL_L1 | CELL_PAD_CTRL_R1) && !k);
       assert(!pad_cfg_ps3_button("L1+LS_UP", &k) && k == 0xFF); }
@@ -85,9 +86,18 @@ int main(void)
     { const int v = pad_stick_cfg(32767, s_pcfg.dz_right, s_pcfg.sens_right, 0); assert(v >= 190 && v <= 192); }
 
     /* out-of-range values fall back */
-    f = fopen("test_input.cfg", "w"); fputs("deadzone_left=95\nstick_curve=9\nvibration=-5\ntrigger_threshold=300\n", f); fclose(f);
+    f = fopen("test_input.cfg", "w"); fputs("deadzone_left=95\nstick_curve=9\nvibration=-5\ntrigger_threshold=300\ntrigger_effects=900\nlight_bar=0\ntouch_pad=camera\n", f); fclose(f);
     memset(&s_pcfg, 0, sizeof s_pcfg); pad_cfg_load();
-    assert(s_pcfg.dz_left == 0 && approx(s_pcfg.curve, 1.0f) && s_pcfg.vib == 0 && s_pcfg.trig == 30);
+    assert(s_pcfg.dz_left == 0 && approx(s_pcfg.curve, 1.0f) && s_pcfg.vib == 0 && s_pcfg.trig == 30 && s_pcfg.push == 200 && !s_pcfg.light && s_pcfg.touch == 2);
+    /* to talk: T and the back button by themselves; held it talks and is no button, a short press is what it was before; in no room it is only a button */
+    f = fopen("test_input.cfg", "w"); fputs("vibration=100\n", f); fclose(f); memset(&s_pcfg, 0, sizeof s_pcfg); pad_cfg_load();
+    cellPad_driving_hook = driving; memset(&s_pcfg, 0, sizeof s_pcfg); pad_cfg_load();
+    { const u16 back = XINPUT_GAMEPAD_BACK; assert(s_pcfg.talk == back && cellPad_talk_key(1) == 'T' && cellPad_talk_key(0) == 'T' && !strcmp(cellPad_talk_button(), "BACK"));
+      cellPad_talk_on = 0; assert(pad_talk_button(0, back) == back); Sleep(300); assert(pad_talk_button(0, back) == back && !s_talks[0].talks); pad_talk_button(0, 0);
+      cellPad_talk_on = 1; assert(!pad_talk_button(0, back)); Sleep(300); assert(!pad_talk_button(0, back) && s_talks[0].talks && cellPad_talk_held()); assert(!pad_talk_button(0, 0) && !s_talks[0].talks); Sleep(100); assert(!pad_talk_button(0, 0));
+      assert(pad_talk_button(0, back | XINPUT_GAMEPAD_A) == XINPUT_GAMEPAD_A); Sleep(60); assert(pad_talk_button(0, 0) == back); Sleep(120); assert(!pad_talk_button(0, 0)); cellPad_talk_on = 0; }
+    f = fopen("test_input.cfg", "w"); fputs("talk_button=NONE\nkey.T=PAUSE\n", f); fclose(f); memset(&s_pcfg, 0, sizeof s_pcfg); pad_cfg_load(); assert(!s_pcfg.talk && !cellPad_talk_key(1) && !*cellPad_talk_button());      /* T is his for something else */
+    f = fopen("test_input.cfg", "w"); fputs("talk_button=LS\nkey.K=TALK\n", f); fclose(f); memset(&s_pcfg, 0, sizeof s_pcfg); pad_cfg_load(); assert(s_pcfg.talk == XINPUT_GAMEPAD_LEFT_THUMB && cellPad_talk_key(1) == 'K');
     remove("test_input.cfg");
     printf("test_pad_config: all passed\n");
     return 0;

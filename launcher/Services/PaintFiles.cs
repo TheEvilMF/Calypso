@@ -20,7 +20,7 @@ public static class PaintFiles
     /// <summary>The cars that can be painted, in the order of the page's strip: name on the page, number in the game, the driver's or car's own name.</summary>
     public static readonly IReadOnlyList<Car> Cars = new Car[]
     {
-        new("sweet", 905, "Sweet Tooth"), new("crazy8", 925, "Crazy 8", true), new("yellowjacket", 926, "Yellow Jacket", true), new("twister", 927, "Twister", true),
+        new("sweet", 905, "Sweet Tooth"), new("dragula", 916, "Dragula", true), new("crazy8", 925, "Crazy 8", true), new("yellowjacket", 926, "Yellow Jacket", true), new("twister", 927, "Twister", true),
         new("crimson", 901, "Crimson Fury"), new("bullet", 902, "Reaper"), new("muscle", 910, "Death Warrant"), new("hearse", 919, "Shadow"), new("classic", 914, "Roadkill"),
         new("ambu", 917, "Meat Wagon"), new("suv", 912, "Outlaw"), new("esport", 915, "Kamikaze"), new("axel", 921, "Axel"), new("darkside", 900, "Darkside"), new("semi", 909, "Juggernaut"),
         new("towtruck", 908, "Junkyard Dog"), new("roadboat", 913, "Road Boat"), new("heli", 924, "Talon"), new("commvan", 918, "Vermin"), new("tankcar", 904, "Warthog"),
@@ -29,7 +29,7 @@ public static class PaintFiles
     public static Car? Named(string? name) => Cars.FirstOrDefault(c => c.Name == name);
 
     /// <summary>Are the car's files on this PC? The disc's cars: with the disc. A new one: when its part of newcars\ is whole.</summary>
-    public static bool There(Car car) => car.IsNew ? NewCarIsWhole(car.Name) : Paths.DiscRoot is { } disc && File.Exists(Path.Combine(disc, "USRDIR", "cars", car.Name + ".psarc"));
+    public static bool There(Car car) => car.IsNew ? NewCarIsWhole(car.Name) : Paths.DiscRoot is { } disc && File.Exists(Os.Find(Path.Combine(disc, "USRDIR", "cars", car.Name + ".psarc")));
 
     /// <param name="path">the unescaped path of the address, "/car/crimson.cvm"</param>
     /// <param name="discRoot">the PS3_GAME folder (Paths.DiscRoot)</param>
@@ -67,7 +67,7 @@ public static class PaintFiles
         body = File.ReadAllBytes(found);
         return true;
 
-        string Disc(string rel) => File.Exists(Path.Combine(update, rel)) ? Path.Combine(update, rel) : Path.Combine(usr, rel);
+        string Disc(string rel) => Os.Find(Path.Combine(update, rel)) is var u && File.Exists(u) ? u : Os.Find(Path.Combine(usr, rel));
     }
 
     static bool Safe(string s)
@@ -103,7 +103,7 @@ public static class PaintFiles
             var w = l.Split(' ', 5);      // <car> <length> <..> <..> <path under USRDIR>
             if (w.Length < 5 || !long.TryParse(w[1], NumberStyles.None, CultureInfo.InvariantCulture, out var length) || w[4].Contains("..") || w[4].Contains(':')) return "a line of the list is not good: " + l;
             if (w[0] != car) continue;
-            var f = new FileInfo(Path.Combine(dir, car, w[4].Replace('/', '\\')));
+            var f = new FileInfo(Path.Combine(dir, car, Os.Native(w[4])));
             if (!f.Exists || f.Length != length) return car + " is left out, not whole: " + w[4];
             if (w[4] == "cars/" + car + ".psarc" || w[4] == "rcars/" + car + ".psarc") models++;
         }

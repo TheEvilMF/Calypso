@@ -13,6 +13,7 @@ public static class KeyHelp
 
     public static void Restore()
     {
+        if (Os.Linux) return;                      // (under Wine they are Wine's own, not the player's)
         One(0x3A, "StickyKeys", 2);
         One(0x32, "Keyboard Response", 6);         // Filter Keys: four times follow the flags
         One(0x34, "ToggleKeys", 2);

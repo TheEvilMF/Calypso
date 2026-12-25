@@ -28,15 +28,25 @@ const setRate = v => { setSetting('refresh', v); setSetting('refreshKept', ''); 
 const oneRate = () => ((screenNow() || {}).rates || []).length < 2;
 const rateNote = () => !S.settings.fullscreen ? 'in full screen' : +S.settings.refresh ? (S.settings.refreshKept ? '' : 'the game asks first') : `${(screenNow() || {}).hz} Hz`;
 
-const SIZES = [[1280, 720], [1600, 900], [1920, 1080], [2560, 1440]];
+const SIZES = [[1280, 720], [1600, 900], [1920, 1080], [2560, 1440]], WIDE_SIZES = [[2560, 720], [2560, 1080], [3440, 1440], [3840, 1080]];
+const wideScreen = s => !!s && s.w > 2 * s.h;      // an ultrawide one: windows in the shapes sold as that too, and Automatic is three quarters of it (rsx_null_backend.c)
+const autoWindow = () => { const s = screenNow(); return wideScreen(s) && s.h >= 720 ? [Math.floor(s.w * 3 / 4), Math.floor(s.h * 3 / 4)] : [1280, 720]; };
 function sizeOptions() {
-  const s = screenNow(), now = S.settings.windowSize, all = SIZES.filter(([w, h]) => !s || (w < s.w && h < s.h)).map(([w, h]) => [`${w}x${h}`, by(w, h)]);
+  const s = screenNow(), now = S.settings.windowSize, all = [...SIZES, ...(wideScreen(s) ? WIDE_SIZES : [])].filter(([w, h]) => !s || (w < s.w && h < s.h)).map(([w, h]) => [`${w}x${h}`, by(w, h)]);
   if (now !== 'auto' && !all.some(x => x[0] === now)) all.push([now, `${by(...now.split('x'))} \u00b7 as pulled`]);
   return [['auto', 'Automatic'], ...all];
 }
 
-const SHAPES = [['auto', 'Fill the screen'], ['4:3', '4:3'], ['16:10', '16:10'], ['off', '16:9'], ['21:9', '21:9'], ['32:9', '32:9']];
+const SHAPES = [['auto', 'Fill the screen'], ['4:3', '4:3'], ['16:10', '16:10'], ['off', '16:9'], ['21:9', '21:9 (ultrawide)'], ['32:9', '32:9 (super ultrawide)']];
 const ownShape = () => !SHAPES.some(x => x[0] === S.settings.wide);
+/* The shape the picture will have, width to height, as tm_wide.cpp settles it (wanted), and how many pixels across the game's 1280 become in it, before Resolution (rsx_live_draw.c, ld_across_follow) */
+function picShape() {
+  const v = S.settings.wide, z = S.settings.windowSize, s = S.settings.fullscreen ? screenNow() : null, [w, h] = s ? [s.w, s.h] : z && z !== 'auto' ? z.split('x').map(Number) : autoWindow(), own = w / h || 16 / 9;
+  if (v === 'off') return 16 / 9;
+  const [a, b] = String(v).split(':').map(Number), k = v === 'auto' ? own : v === '21:9' ? (Math.abs(own - 64 / 27) < 0.05 ? own : 64 / 27) : a / (b || 1) || 16 / 9;
+  return clamp(k, 1.3335, 3.7);
+}
+const picAcross = () => clamp(40 * Math.round(18 * picShape()), 1280, 3200);
 
 const VSYNC = [['default', 'Off'], ['vsync', 'On'], ['half', 'Half rate'], ['vrr', 'G-Sync / FreeSync']];
 const VSYNC_HELP = {
@@ -63,11 +73,11 @@ const DisplayPage = { title: 'Settings', rows: () => [
     help: () => ({ t: 'Refresh rate', p: ['How many times a second your screen shows a new picture. As in Windows is right for nearly everybody.', oneRate() ? 'Your screen has only this rate.' : 'Another rate is used only while the game covers the screen. The setting in Windows is never changed.'],
       note: oneRate() ? '' : 'The game tries a new rate at its next start and asks if you want to keep it. No answer: back after ten seconds.' }) },
   { type: 'choice', key: 'windowSize', label: 'Window size', options: sizeOptions, dim: () => S.settings.fullscreen, note: () => S.settings.fullscreen ? 'in a window' : '',
-    help: () => ({ t: 'Window size', p: ['The size of the window. You can also pull it at its edges; the game keeps that size.'], note: 'Automatic: 1280 \u00d7 720, or three quarters of the screen when you leave full screen while you play.' }) },
+    help: () => ({ t: 'Window size', p: ['The size of the window. You can also pull it at its edges; the game keeps that size.'], note: `Automatic: ${by(...autoWindow())}${wideScreen(screenNow()) ? '' : ', or three quarters of the screen when you leave full screen while you play'}.` }) },
   { type: 'choice', key: 'wide', label: 'Picture shape', options: () => [...SHAPES, [ownShape() ? S.settings.wide : '1.9', 'Your own']],
-    help: () => ({ t: 'Picture shape', p: ['21:9 and 32:9 show more of the arena on both sides. The menus and the readouts keep their shape.', 'A shape other than your screen\u2019s leaves black bars.'], note: 'Split screen is always 16:9.' }) },
+    help: () => ({ t: 'Picture shape', p: ['Fill the screen suits every screen, 21:9 (ultrawide) and 32:9 (super ultrawide) too: they show more of the arena on both sides.', 'A shape other than your screen\u2019s leaves black bars.'], note: 'How far out the HUD sits: page HUD, Left and right. Split screen is always 16:9.' }) },
   { type: 'range', label: 'Your own shape', min: 1.25, max: 3.6, step: 0.05, fmt: v => `${v.toFixed(2)} : 1`, get: () => +S.settings.wide, set: (v, delay) => setSetting('wide', String(v), delay), hidden: () => !ownShape(),
-    help: () => ({ t: 'Your own shape', p: ['Width to height of the picture: 1.33 is 4:3, 1.78 is 16:9, 2.37 is 21:9.'], note: 'Split screen is always 16:9.' }) },
+    help: () => ({ t: 'Your own shape', p: ['Width to height of the picture: 1.33 is 4:3, 1.78 is 16:9, 2.37 is 21:9, 3.56 is 32:9.'], note: 'Split screen is always 16:9.' }) },
   { type: 'head', label: 'Frames' },
   { type: 'choice', key: 'present', label: 'V-Sync', options: VSYNC, help: () => ({ t: 'V-Sync', p: [VSYNC_HELP[S.settings.present]] }) },
   { type: 'range', label: 'Frame cap', min: 0, max: 360, step: 1, next: capStep, fmt: capText, get: capAt, set: (x, delay) => setSetting('fpsLimit', x < 10 ? 0 : x < 30 ? -1 : x, delay),

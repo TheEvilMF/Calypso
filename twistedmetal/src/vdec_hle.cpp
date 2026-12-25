@@ -477,6 +477,7 @@ void cellAdecQueryAttrEx(ppu_context* ctx)
 struct AdecSlot { int in_use, seq; uint32_t cb_opd, cb_arg;
                   uint32_t pcm_buf, pcm_bytes, item, bsi;
                   int mf;                          /* the host's AC-3 decoder is open for this slot */
+                  uint32_t channels;               /* so many the title wants out of it: 6, or 2 (its speakers are not 5.1 or 7.1) */
                   uint32_t au_addr, au_size, pts_hi, pts_lo; uint64_t user;   /* the access unit of the item on offer */
                   float pcm[1536 * 6]; };          /* its samples, host floats: L C R Ls Rs LFE */
 AdecSlot g_adec[MAX_SLOTS];
@@ -486,6 +487,17 @@ extern "C" int  tm_adec_decode(int slot, const uint8_t* au, uint32_t size, float
 static void adec_store_be(uint32_t ea, const float* v, uint32_t count)
 {
     for (uint32_t i = 0; i < count; i++) { uint32_t b; memcpy(&b, &v[i], 4); vm_write32(ea + i * 4u, b); }
+}
+
+/* An access unit's samples as the title asked for them at StartSeq. 5.1 is folded to two with the same shares as a port of ours
+ * (cellAudio.c): centre and surround .707, LFE .5: the same sound as in 5.1 (measured 1.6 dB louder behind the title's own mixer).
+ * The loudest of all the disc's films comes to .67 this way, so nothing clips. */
+static void adec_out(const AdecSlot* a, uint32_t ea)
+{
+    if (a->channels != 2) { adec_store_be(ea, a->pcm, 1536u * 6u); return; }
+    float two[1536 * 2];
+    for (int i = 0; i < 1536; i++) for (int c = 0; c < 2; c++) { const float* f = &a->pcm[i * 6]; two[i * 2 + c] = f[c * 2] + .707f * (f[1] + f[3 + c]) + .5f * f[5]; }
+    adec_store_be(ea, two, 1536u * 2u);
 }
 
 constexpr uint32_t ADEC_MSG_AUDONE  = 0;
@@ -522,7 +534,8 @@ void cellAdecOpenEx(ppu_context* ctx)
     const uint32_t mem = res ? vm_read32(res + 0x04) : 0;
     if (mem && msz > 0x20000) {
         a->pcm_buf   = mem;
-        a->pcm_bytes = 1536u * 6u * 4u;          /* 6ch float */
+        a->channels  = 6;
+        a->pcm_bytes = 1536u * 6u * 4u;          /* 6ch float; two channels: see StartSeq */
         a->item      = mem + msz - 0x100;
         a->bsi       = mem + msz - 0x200;        /* CellAdecAc3Info for the item's pcmAttr */
         for (uint32_t o = 0; o < a->pcm_bytes; o += 4) vm_write32(a->pcm_buf + o, 0);
@@ -541,7 +554,15 @@ void cellAdecStartSeq(ppu_context* ctx)
     if (h < 0) { ctx->gpr[3] = (uint64_t)(int64_t)VDEC_ERROR_ARG; return; }
     g_adec[h].in_use = 1;
     g_adec[h].seq = 1;
-    fprintf(stderr, "[adec] StartSeq\n");
+    /* CellAdecParamAc3: +0x01 the speakers (7 = 5.1, 2 = stereo), +0x0D how many channels. The film player's store for the sound
+     * (AudioDisplayRingBuffer) holds exactly one access unit of that many: 36864 bytes, or 12288 for a player whose AUDIO page says
+     * Stereo, Headphones or DPL2. Six channels all the same (until 1.1.2) never fitted into the small one: each unit waited 16.8 s
+     * for room that could not come, held the demultiplexer's lock meanwhile, and the film stood still. TM_ADEC_STEREO=0: so again. */
+    static const bool two = !getenv("TM_ADEC_STEREO") || atoi(getenv("TM_ADEC_STEREO"));
+    const uint32_t param = (uint32_t)ctx->gpr[4], want = param ? vm_read8(param + 0x0Du) : 0;
+    AdecSlot& a = g_adec[h];
+    a.channels = want == 2 && two ? 2u : 6u; if (a.pcm_buf) a.pcm_bytes = 1536u * a.channels * 4u;
+    fprintf(stderr, "[adec] StartSeq: the title wants %u channels (its AUDIO page: %d, 0 Stereo 1 Headphones 2 DPL2 3 5.1 4 7.1), gets %u\n", want, (int)(int8_t)vm_read8(0x011F71E8u), a.channels);
     ctx->gpr[3] = 0;
 }
 
@@ -572,7 +593,7 @@ void cellAdecDecodeAu(ppu_context* ctx)
             const int nf = tm_adec_decode(h, vm_base + a->au_addr, a->au_size, got, 1536);
             if (nf > 0) memcpy(a->pcm + (size_t)(1536 - nf) * 6u, got, (size_t)nf * 6u * sizeof(float));
         }
-        if (a->pcm_buf) adec_store_be(a->pcm_buf, a->pcm, 1536u * 6u);
+        if (a->pcm_buf) adec_out(a, a->pcm_buf);
     }
     adec_cb(&g_adec[h], ADEC_HANDLE_BASE + (uint32_t)h, ADEC_MSG_AUDONE, 0);
     if (g_adec[h].pcm_buf) adec_cb(&g_adec[h], ADEC_HANDLE_BASE + (uint32_t)h, ADEC_MSG_PCMOUT, 0);
@@ -587,7 +608,7 @@ void cellAdecGetPcm(ppu_context* ctx)
     const int h = adec_index((uint32_t)ctx->gpr[3]);
     const uint32_t out = (uint32_t)ctx->gpr[4];
     if (h < 0 || !g_adec[h].in_use) { ctx->gpr[3] = (uint64_t)(int64_t)VDEC_ERROR_ARG; return; }
-    if (out) adec_store_be(out, g_adec[h].pcm, 1536u * 6u);
+    if (out) adec_out(&g_adec[h], out);
     static long long n = 0;
     if (n++ < 3) fprintf(stderr, "[adec] GetPcm -> %u bytes\n", g_adec[h].pcm_bytes);
     ctx->gpr[3] = 0;

@@ -133,7 +133,7 @@ struct Sheet {
 IDWriteTextLayout* set_line(const wchar_t* s, UINT32 n, float px, DWRITE_FONT_WEIGHT w, float& wide, float& base)
 {
     IDWriteTextFormat* f = nullptr; IDWriteTextLayout* l = nullptr;
-    if (SUCCEEDED(tm_dw->CreateTextFormat(L"Bahnschrift", nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_SEMI_CONDENSED, px, L"en-us", &f))) {
+    if (SUCCEEDED(tm_dw->CreateTextFormat(tm_page_font(tm_dw), nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_SEMI_CONDENSED, px, L"en-us", &f))) {
         f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); tm_dw->CreateTextLayout(s, n, f, 4096, 4096, &l); f->Release(); }
     DWRITE_TEXT_METRICS m = {}; DWRITE_LINE_METRICS lm = {}; UINT32 lines = 0; if (l) { l->GetMetrics(&m); l->GetLineMetrics(&lm, 1, &lines); }
     wide = m.widthIncludingTrailingWhitespace; base = lm.baseline; return l;

@@ -103,17 +103,13 @@ public static class GameLauncher
         ArgumentNullException.ThrowIfNull(s);
         var root = Paths.Root;
         var exe = Paths.GameExeFor(s.Build);
-        var postfx = s.PostFx;
-        bool gpuFx = postfx == "gpu";          // play.bat default; "spu" and "mlaa" clear LD_TM_GPUFX
-        bool noMlaa = postfx != "mlaa";        // "mlaa" clears TM_NO_MLAA
         var inv = CultureInfo.InvariantCulture;
 
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         // play.bat's own batch variables are environment variables too, so the game inherits them
-        env["ROOT"] = root.EndsWith('\\') ? root : root + "\\";               // %~dp0
+        env["ROOT"] = root.EndsWith(Os.Slash) ? root : root + Os.Slash;               // %~dp0
         env["EXE"] = exe;
-        if (noMlaa) env["TM_NO_MLAA"] = "1";
-        if (gpuFx) env["LD_TM_GPUFX"] = "1";
+        env["TM_NO_MLAA"] = "1"; env["LD_TM_GPUFX"] = "1";                 // blur, glow and color on the graphics card, always: on the processor, as the PS3 did it, an older PC fell to 10 fps
         if (s.Present == "vrr") env["LD_ALLOW_TEARING"] = "1";
         if (s.Present == "vsync") env["LD_PRESENT_INTERVAL"] = "1";
         if (s.Present == "half") env["LD_PRESENT_INTERVAL"] = "2";
@@ -124,7 +120,7 @@ public static class GameLauncher
         if (s.Shadows > 1) env["LD_SHADOW_SCALE"] = s.Shadows.ToString(inv);
         if (s.Hdr != "off") env["LD_HDR"] = s.Hdr;                            // "hdr" = hdr10
         if (s.EvilHd) env["LD_TEX_DUMP"] = Paths.EvilHdNew;
-        if (s.Aa == "fxaa") env["LD_FXAA"] = "1"; else if (s.Aa == "auto" && noMlaa) env["LD_FXAA"] = "2";      // 2: the game decides by the picture's and the window's size
+        if (s.Aa == "fxaa") env["LD_FXAA"] = "1"; else if (s.Aa == "auto") env["LD_FXAA"] = "2";      // 2: the game decides by the picture's and the window's size
         if (s.Upscaler == "fsr1") env["LD_FSR"] = "1";
         else if (s.Upscaler != "off") { env["LD_UPSCALER"] = s.Upscaler; env["LD_UPSCALE_QUALITY"] = s.UpscaleQuality; }
         if (s.Wide != "off") env["TM_WIDE"] = s.Wide;
@@ -141,8 +137,8 @@ public static class GameLauncher
         env["SPU_MFC_LOOKUP_CACHE"] = "1";
         env["GCM_SEMA_ACQUIRE"] = "2";
         env["GCM_SEMA_ACQUIRE_OFFS"] = "420";
-        env["GCM_SEMA_ACQUIRE_MS"] = gpuFx ? "5000" : "10000";
-        if (gpuFx) env["GCM_SEMA_ACQUIRE_GIVEUP"] = "1";
+        env["GCM_SEMA_ACQUIRE_MS"] = "5000";
+        env["GCM_SEMA_ACQUIRE_GIVEUP"] = "1";
         env["GCM_BLIT_WAIT_MS"] = "0";
         env["GCM_PRESENT_EACH_FLIP"] = "1";
         env["PS3_VERBOSE"] = "0";
@@ -239,7 +235,7 @@ public static class GameLauncher
         catch (Exception e)
         {
             Note("play: " + e.Message);
-            return new LaunchResult(false, 0, "Windows did not start the game: " + e.Message, env);
+            return new LaunchResult(false, 0, Os.Name + " did not start the game: " + e.Message, env);
         }
         finally { lock (gate) starting = false; }
         Raise(Started, pid);
@@ -287,7 +283,7 @@ public static class GameLauncher
             {
                 Note("play: " + dir + ": " + e.Message);
                 return "Calypso cannot write to its folder \u201c" + Path.GetRelativePath(Paths.Root, dir) + "\u201d: " +
-                       (e is UnauthorizedAccessException ? "it is write-protected." : e.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) ? "the drive is full." : e.Message);
+                       (e is UnauthorizedAccessException ? "it is write-protected." : Os.FullDisc(e) ? "the drive is full." : e.Message);
             }
         }
         return null;
@@ -298,9 +294,8 @@ public static class GameLauncher
     {
         try
         {
-            var drive = Path.GetPathRoot(Paths.Root)!;
-            var mb = long.TryParse(Environment.GetEnvironmentVariable("CALYPSO_FREE_MB"), NumberStyles.None, CultureInfo.InvariantCulture, out var made) ? made : new DriveInfo(drive).AvailableFreeSpace >> 20;
-            return mb >= 500 ? null : "Drive " + drive.TrimEnd('\\') + " has only " + mb.ToString(CultureInfo.InvariantCulture) + " MB left. When it is full, the game cannot save.";
+            var mb = long.TryParse(Environment.GetEnvironmentVariable("CALYPSO_FREE_MB"), NumberStyles.None, CultureInfo.InvariantCulture, out var made) ? made : Os.Drive(Paths.Root).AvailableFreeSpace >> 20;
+            return mb >= 500 ? null : Os.DriveName(Paths.Root) + " has only " + mb.ToString(CultureInfo.InvariantCulture) + " MB left. When it is full, the game cannot save.";
         }
         catch (Exception) { return null; }             // (a network folder: nobody knows)
     }
@@ -348,6 +343,9 @@ public static class GameLauncher
 
     static int FindProcess(string name, string[] exes)
     {
+#if LINUX
+        return Wine.Find(exes);
+#else
         System.Diagnostics.Process[] list;
         try { list = System.Diagnostics.Process.GetProcessesByName(name); }
         catch (Exception) { return 0; }
@@ -372,11 +370,15 @@ public static class GameLauncher
             }
         }
         return found;
+#endif
     }
 
     /// <summary>A process's program file (QueryFullProcessImageName: works for other users' and elevated processes too).</summary>
     internal static string? ImagePath(int pid)
     {
+#if LINUX
+        return Wine.ImageOf(pid);
+#else
         var h = Win32.OpenProcess(Win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
         if (h == IntPtr.Zero) return null;
         try
@@ -386,6 +388,7 @@ public static class GameLauncher
             return Win32.QueryFullProcessImageName(h, 0, sb, ref n) ? sb.ToString(0, n) : null;
         }
         finally { Win32.CloseHandle(h); }
+#endif
     }
 
     /// <summary>The game this launcher started, or one started elsewhere, is running (its process id; 0 = none).</summary>
@@ -467,7 +470,9 @@ public static class GameLauncher
         try
         {
             var tool = Paths.PcTool;
-            if (File.Exists(tool)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tool, "back") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+            if (!File.Exists(tool)) return;
+            var psi = Os.Program(tool); psi.ArgumentList.Add("back"); psi.UseShellExecute = false; psi.CreateNoWindow = true;
+            System.Diagnostics.Process.Start(psi)?.Dispose();
         }
         catch (Exception e) { Note("calypso_pc.exe back: " + e.Message); }
     }
@@ -485,10 +490,10 @@ public static class GameLauncher
                 ScreenBack();
                 KeyHelp.Restore();
                 AddLine(Paths.ErrLog, EndLine(code, since.Elapsed));
-                if (Crashed(code))
+                if (Crashed(code) || code == 1 && Stopped())
                 {
                     KeepCrashLogs();
-                    new Thread(() => AskWindows(ofPid)) { IsBackground = true, Name = "Calypso crash report" }.Start();
+                    if (!Os.Linux && Crashed(code)) new Thread(() => AskWindows(ofPid)) { IsBackground = true, Name = "Calypso crash report" }.Start();
                 }
                 // play.bat: if defined LD_EVIL_HD if exist "%ROOT%evilhd\new\*.dds" -> evilhd.exe bake
                 // (not while another evilhd.exe works on the same folders, e.g. one a closed Calypso left running: the
@@ -516,6 +521,19 @@ public static class GameLauncher
 
     /// <summary>0 = closed as it should, 1 = it stopped and has told the player why. Everything else is a crash.</summary>
     static bool Crashed(int code) => code is not (0 or 1);
+
+    /// <summary>The game stopped itself with a sentence ("[stop] The graphics card stopped answering."): its logs are kept like those of a
+    /// crash, or they are gone with the next start, and that is the first thing a player does.</summary>
+    static bool Stopped()
+    {
+        try
+        {
+            using var f = new FileStream(Paths.OutLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            f.Seek(-Math.Min(f.Length, 8192), SeekOrigin.End);
+            return new StreamReader(f).ReadToEnd().Contains("[stop] ", StringComparison.Ordinal);
+        }
+        catch { return false; }
+    }
 
     /// <summary>The last line of err.txt: how the game ended. A game that Windows stops hard (memory damage, a driver or a
     /// program stopping itself) cannot write a word about it any more; without this line its log just stops.</summary>
@@ -613,7 +631,7 @@ public static class GameLauncher
             try
             {
                 // its progress about once a second while it runs (the page's progress bar)
-                while (Win32.WaitForSingleObject(process, 1000) == Win32.WAIT_TIMEOUT)
+                while (Runs(process, 1000))
                 {
                     var info = BakeProgressNow();
                     if (info != null) RaiseProgress(info);
@@ -652,6 +670,11 @@ public static class GameLauncher
         tool, "bake", Paths.EvilHdNew, Paths.EvilHdPack, "--esrgan", Paths.EsrganExe, "--clean", "1",
     };
 
+#if LINUX
+    static bool Runs(IntPtr process, int ms) => Wine.Runs(process, ms);
+    static int WaitExit(IntPtr process) => Wine.WaitExit(process);
+#else
+    static bool Runs(IntPtr process, int ms) => Win32.WaitForSingleObject(process, (uint)ms) == Win32.WAIT_TIMEOUT;
     static int WaitExit(IntPtr process)
     {
         try
@@ -664,6 +687,7 @@ public static class GameLauncher
             Win32.CloseHandle(process);
         }
     }
+#endif
 
     // -------------------------------------------------------------------------------------------------------------
     // what --dry-run prints
@@ -737,6 +761,9 @@ public static class GameLauncher
     /// <summary>The displays, in the order the game counts them (EnumDisplayMonitors).</summary>
     public static IReadOnlyList<Display> Displays()
     {
+#if LINUX
+        return Wine.Displays();
+#else
         var list = new List<Display>();
         try
         {
@@ -766,6 +793,7 @@ public static class GameLauncher
             Note("displays: " + e.Message);
         }
         return list;
+#endif
     }
 
     // -------------------------------------------------------------------------------------------------------------
@@ -774,6 +802,9 @@ public static class GameLauncher
     static int Spawn(string exe, IReadOnlyList<string> argv, string workDir, Dictionary<string, string> env,
                      string stdoutPath, string stderrPath, out IntPtr process)
     {
+#if LINUX
+        return Wine.Spawn(exe, argv, workDir, env, stdoutPath, stderrPath, out process);
+#else
         process = IntPtr.Zero;
         var sa = new Win32.SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf<Win32.SECURITY_ATTRIBUTES>(), bInheritHandle = 1 };
         using var stdin = Win32.CreateFile("NUL", Win32.GENERIC_READ, Win32.FILE_SHARE_READ | Win32.FILE_SHARE_WRITE, ref sa,
@@ -837,6 +868,7 @@ public static class GameLauncher
             if (envBlock != IntPtr.Zero) Marshal.FreeHGlobal(envBlock);
             if (cmdLine != IntPtr.Zero) Marshal.FreeHGlobal(cmdLine);
         }
+#endif
     }
 
     /// <summary>A new, empty output file (like cmd's "> file"), readable by others while the program writes it. Not

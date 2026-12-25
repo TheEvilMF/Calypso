@@ -14,7 +14,6 @@ void rsx_live_draw_live_fps_limit(int fps);
 void rsx_live_draw_present_mode(int mode);
 void rsx_reflex_set(int mode);
 int  rsx_live_draw_overlay_serial(void);
-int  rsx_live_draw_tm_gpufx(void);
 }
 
 namespace {
@@ -35,7 +34,8 @@ std::string bare(const std::string& v) { return v.size() > 1 && v[0] == '"' ? v.
 void look_window(Row& r)      /* the sizes that fit on this screen, and one pulled by hand */
 {
     TmScreen s; const bool here = tm_display_here(s); const std::string v = tm_setting(r.key.c_str()); int w = 0, h = 0; r.c = { { "\"auto\"", L"AUTOMATIC" } };
-    for (auto z : { std::pair<int, int>{ 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 } }) if (!here || (z.first < s.w && z.second < s.h))
+    const bool wide = here && s.w > 2 * s.h;      /* an ultrawide screen: windows in the shapes sold as that too */
+    for (auto z : { std::pair<int, int>{ 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 2560, 720 }, { 2560, 1080 }, { 3440, 1440 }, { 3840, 1080 } }) if ((!here || (z.first < s.w && z.second < s.h)) && (wide || z.first < 2 * z.second))
         r.c.push_back({ "\"" + std::to_string(z.first) + "x" + std::to_string(z.second) + "\"", std::to_wstring(z.first) + L" \u00d7 " + std::to_wstring(z.second) });
     if (std::none_of(r.c.begin(), r.c.end(), [&](auto& c) { return c.val == v; }) && sscanf(v.c_str(), "\"%dx%d", &w, &h) == 2) r.c.push_back({ v, std::to_wstring(w) + L" \u00d7 " + std::to_wstring(h) + L"   AS PULLED" });
     choose(r, v);
@@ -82,9 +82,8 @@ static const TmPageRows display(TM_PAGE_DISPLAY, 0, [](Tab& t) {
           [](const Row&) { return tm_wide_text(tm_display_rate_off().c_str()); } },
         { false, "windowSize", L"WINDOW SIZE", {}, 0, L"The size of the window. You can also pull it at its edges.", true, [](const Row& r) { int w = 0, h = 0; sscanf(val(r).c_str(), "\"%dx%d", &w, &h); tm_window_size(w, h); },
           [](const Row&) { return std::wstring(tm_screen_full() == 1 ? L"Only in a window." : L""); } },
-        { false, "wide", L"PICTURE SHAPE", { { "\"auto\"", L"FILL THE SCREEN" }, { "\"4:3\"", L"4:3" }, { "\"16:10\"", L"16:10" }, { "\"off\"", L"16:9" }, { "\"21:9\"", L"21:9" }, { "\"32:9\"", L"32:9" } }, 0,
-          L"The shape of the picture. 21:9 and 32:9 show more of the arena on both sides. Split screen is always 16:9.", true, [](const Row& r) { tm_wide_set(tm_wide_shape(bare(val(r)).c_str())); },
-          [](const Row&) { return std::wstring(rsx_live_draw_tm_gpufx() ? L"" : L"Always 16:9 with EFFECTS: ORIGINAL."); } },
+        { false, "wide", L"PICTURE SHAPE", { { "\"auto\"", L"FILL THE SCREEN" }, { "\"4:3\"", L"4:3" }, { "\"16:10\"", L"16:10" }, { "\"off\"", L"16:9" }, { "\"21:9\"", L"21:9 (ULTRAWIDE)" }, { "\"32:9\"", L"32:9 (SUPER ULTRAWIDE)" } }, 0,
+          L"FILL THE SCREEN suits every screen, ultrawide ones too. How far out the HUD sits: page HUD, LEFT AND RIGHT. Split screen is always 16:9.", true, [](const Row& r) { tm_wide_set(tm_wide_shape(bare(val(r)).c_str())); } },
         { false, "present", L"V-SYNC", { { "\"default\"", L"OFF" }, { "\"vsync\"", L"ON" }, { "\"half\"", L"HALF RATE" }, { "\"vrr\"", L"G-SYNC / FREESYNC" } }, 0,
           L"ON: the game keeps step with your screen. HALF RATE: with every second step, for a slow PC. G-SYNC / FREESYNC: the screen keeps step with the game.", true, [](const Row& r) { rsx_live_draw_present_mode(r.cur); } },
         { false, "fpsLimit", L"FRAME CAP", { { "0", L"OFF" }, { "-1", L"YOUR SCREEN'S RATE" }, { "30", L"30" }, { "60", L"60" }, { "90", L"90" }, { "120", L"120" }, { "144", L"144" }, { "165", L"165" }, { "240", L"240" } }, 0,

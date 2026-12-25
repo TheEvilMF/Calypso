@@ -27,6 +27,8 @@ int  rsx_livery_hash(const rsx_dsp_texture* t, const u8* src, u32 bytes, u64* ha
 /* A texture about to be uploaded: what stood in its 2x2 and 1x1 levels before the number. 0: no number there */
 int  rsx_livery_tail(const rsx_dsp_texture* t, const u8* src, u32 bytes, u8 tail[32]);
 
+void rsx_livery_say_queue(void);                 /* the copy queue of the designs, for the log of a card that went away */
+
 extern int rsx_livery_live;                      /* how many numbers show a design. 0: nothing to ask at a draw */
 extern int rsx_livery_test;                      /* LD_LIVERY_TEST: every car's picture shows the one test design */
 int  rsx_livery_place(u32 number);               /* which place of the card shows for that number; -1 = the factory paint */

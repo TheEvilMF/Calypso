@@ -105,7 +105,7 @@ static DWORD WINAPI storm_make(void* none_)
         hr = g.dev->lpVtbl->CreateCommittedResource(g.dev, &hp, D3D12_HEAP_FLAG_NONE, &d, STORM_READ, NULL, &IID_ID3D12Resource, (void**)&g_storm.dye);
         if (SUCCEEDED(hr)) { D3D12_CPU_DESCRIPTOR_HANDLE rh; g_storm.rtv->lpVtbl->GetCPUDescriptorHandleForHeapStart(g_storm.rtv, &rh); rh.ptr += 2u * g_storm.step; g.dev->lpVtbl->CreateRenderTargetView(g.dev, g_storm.dye, NULL, rh); }
     }
-    if (SUCCEEDED(hr) && storm_pipelines(g_storm.pso, NULL, 0) && storm_targets(LD_PX(1280u, ld_scale_out()) / 2u, LD_PX(704u, ld_scale_out()) / 2u)) {
+    if (SUCCEEDED(hr) && storm_pipelines(g_storm.pso, NULL, 0) && storm_targets(LD_PXA(1280u, ld_scale_out()) / 2u, LD_PX(704u, ld_scale_out()) / 2u)) {
         /* the noise and its smaller levels, each row on 256 bytes */
         D3D12_HEAP_PROPERTIES hp = {0}; hp.Type = D3D12_HEAP_TYPE_DEFAULT; D3D12_RESOURCE_DESC d = {0}; d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D; d.Width = d.Height = d.DepthOrArraySize = STORM_NOISE; d.MipLevels = 5; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp[5]; UINT64 bytes = 0; g.dev->lpVtbl->GetCopyableFootprints(g.dev, &d, 0, 5, 0, fp, NULL, NULL, &bytes); u8 *a = (u8*)malloc(STORM_NOISE * STORM_NOISE * STORM_NOISE * 4u), *m = NULL; D3D12_RANGE none = {0};
@@ -154,7 +154,7 @@ static void storm_view(storm_params* p, u32 list, u32 v, const ld_tm_view* r, u3
 {
     const u32 a = list + 0x20u + v * 0x340u; float tl[3], tr[3], bl[3], jx = 0, jy = 0; if (g_ups_on) ups_shift(&jx, &jy);
     for (u32 i = 0; i < 16u; i++) p->vp[i] = ld_tm_be_float(a + 0x140u + 4u * i);
-    p->view[0] = (float)LD_PX(r->x, q); p->view[1] = (float)LD_PX(r->y, q); p->view[2] = (float)LD_PX(r->x + r->w, q); p->view[3] = (float)LD_PX(r->y + r->h, q); const float vw = p->view[2] - p->view[0], vh = p->view[3] - p->view[1];
+    p->view[0] = (float)LD_PXA(r->x, q); p->view[1] = (float)LD_PX(r->y, q); p->view[2] = (float)LD_PXA(r->x + r->w, q); p->view[3] = (float)LD_PX(r->y + r->h, q); const float vw = p->view[2] - p->view[0], vh = p->view[3] - p->view[1];
     for (u32 i = 0; i < 3u; i++) { p->eye[i] = ld_tm_be_float(a + 0x310u + 4u * i); bl[i] = ld_tm_be_float(a + 0x2A0u + 4u * i) - p->eye[i]; tr[i] = ld_tm_be_float(a + 0x2C0u + 4u * i) - p->eye[i]; tl[i] = ld_tm_be_float(a + 0x2D0u + 4u * i) - p->eye[i]; }
     for (u32 i = 0; i < 3u; i++) { p->rx[i] = (tr[i] - tl[i]) / vw; p->ry[i] = (bl[i] - tl[i]) / vh; p->r0[i] = tl[i] - p->rx[i] * (p->view[0] + jx) - p->ry[i] * (p->view[1] + jy); }
     const float n = ld_tm_be_float(a + 0x330u), f = ld_tm_be_float(a + 0x334u); p->r0[3] = 1 - f / n; p->rx[3] = f / n; p->pic[0] = (float)w; p->pic[1] = (float)h; p->pic[2] = 2;
@@ -182,8 +182,8 @@ static int storm_trail(const storm_params* p, const rsx_storm* a, int body, floa
 }
 static void storm_srv(D3D12_GPU_DESCRIPTOR_HANDLE* gh, ID3D12Resource* depth, ID3D12Resource* pic)      /* noise, depth, the storm, its distance, the colour of the ground, the scene (for that colour only) */
 {
-    if (tmfx.srv_used + 6u > TMFX_SRV_RING) tmfx.srv_used = 0; D3D12_CPU_DESCRIPTOR_HANDLE ch; tmfx.srv->lpVtbl->GetCPUDescriptorHandleForHeapStart(tmfx.srv, &ch); tmfx.srv->lpVtbl->GetGPUDescriptorHandleForHeapStart(tmfx.srv, gh);
-    ch.ptr += (SIZE_T)tmfx.srv_used * tmfx.srv_step; gh->ptr += (UINT64)tmfx.srv_used * tmfx.srv_step; tmfx.srv_used += 6u;
+    const u32 at = tmfx_srv_room(); D3D12_CPU_DESCRIPTOR_HANDLE ch; tmfx.srv->lpVtbl->GetCPUDescriptorHandleForHeapStart(tmfx.srv, &ch); tmfx.srv->lpVtbl->GetGPUDescriptorHandleForHeapStart(tmfx.srv, gh);
+    ch.ptr += (SIZE_T)at * tmfx.srv_step; gh->ptr += (UINT64)at * tmfx.srv_step;
     ID3D12Resource* const in[6] = { g_storm.noise, depth, g_storm.c, g_storm.d, g_storm.dye, pic }; D3D12_SHADER_RESOURCE_VIEW_DESC sd = {0}; sd.Format = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS; sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; sd.Texture2D.MipLevels = 1;
     for (int i = 0; i < 6; i++, ch.ptr += tmfx.srv_step) g.dev->lpVtbl->CreateShaderResourceView(g.dev, in[i], i == 1 ? &sd : NULL, ch);
 }

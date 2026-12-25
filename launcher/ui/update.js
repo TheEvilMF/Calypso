@@ -34,7 +34,7 @@ const now = () => { Upd.later = ''; call('now'); if (S.route !== 'home' && S.rou
 function draw() {
   const on = more(), box = $('#upd'), u = Upd.u; $('#news').classList.toggle('hidden', on); box.classList.toggle('hidden', !on); if (!on) return;
   const line = !newer() ? `The game of Calypso ${u.here} did not get to its title. Your old version, ${u.back}, is still here.` : {
-    new: (u.total ? mb(u.total) + '. ' : 'It is loaded already. ') + (u.anew ? 'After it your game is prepared again: 10 to 30 minutes, without your disc.' : u.total ? 'You can play while it loads.' : ''),
+    new: (u.total ? mb(u.total) + '. ' : 'It is loaded already. ') + (u.anew ? 'After it your game is prepared again: 10 to 30 minutes, without your disc.' : u.cars ? 'After it the new cars are made from your game: about two minutes.' : u.total ? 'You can play while it loads.' : ''),
     loading: `${mb(u.done)} of ${mb(u.total)}. You can play meanwhile.`,
     waiting: S.running ? 'It is loaded, and put in place when your game has ended.' : 'It is loaded, and put in place in a moment.',
     placing: 'One moment. Calypso opens again by itself.', failed: u.text,

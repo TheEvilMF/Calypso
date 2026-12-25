@@ -17,6 +17,7 @@
  *   win K        packets from here on count for window K (0 = none)   pause | go  send nothing at all for a while
  *   rate R       so many packets a second to each: the game sends more the more frames it makes, 15.6 at 60, 30 at 120, 60 at 240
  *   side K L     with each packet of the match K more of L bytes (np_vlan_side): the program's own, as the designs of the cars. 0 0: none
+ *   talk L MS    one of L bytes every MS ms to everybody, whatever the match does: a voice (voice_chat.c). 0 0: he is silent
  *   bell         from here on measure what Windows itself needs to wake a thread that waits for a packet: the PC's part of the delay ("wake")
  *   stat         one line: {"n":..}                                   end | leave the result and the end; leave: tells the others
  * Times are milliseconds of the clock all programs share (QueryPerformanceCounter; Python's time.perf_counter() * 1000).
@@ -51,7 +52,7 @@ typedef struct {
 } peer_t;
 
 static peer_t* s_p[MAX_N];
-static int s_side, s_side_len; static int s_me, s_hosting, s_want, s_looking, s_ask, s_in, s_boss, s_pause, s_quit, s_leave; static volatile int s_mute;
+static int s_side, s_side_len; static volatile int s_talk, s_talk_ms; static int s_me, s_hosting, s_want, s_looking, s_ask, s_in, s_boss, s_pause, s_quit, s_leave; static volatile int s_mute;
 static volatile LONG s_win;
 static double s_tick = 1000 / 15.625, s_stall /* how late Windows woke us at worst: this PC is busy, and what is measured then says little */, s_ms, s_start, s_joined, s_looked; static uint32_t s_epoch;
 static double s_win_from[WINS];
@@ -92,6 +93,15 @@ static int net_send(const uint8_t ip[4], const void* b, uint32_t len)
 #endif
 }
 
+static int out(const uint8_t ip[4], char kind, int to, uint32_t no, int64_t first, int w, const void* more, uint32_t len);
+static DWORD WINAPI talks(LPVOID unused)      /* a thread of its own, as the microphone has one */
+{
+    (void)unused; for (;;) {
+        if (!s_talk) { Sleep(20); continue; }
+        Sleep((DWORD)s_talk_ms); for (int n = 1; n < MAX_N; n++) {
+            AcquireSRWLockExclusive(&s_lock); peer_t* p = s_p[n]; if (!p || !p->member) { ReleaseSRWLockExclusive(&s_lock); continue; } uint8_t ip[4]; memcpy(ip, p->ip, 4); const uint32_t no = ++p->side_no; ReleaseSRWLockExclusive(&s_lock);
+            const int went = out(ip, 'X', n, no, 0, 0, NULL, (uint32_t)s_talk); AcquireSRWLockExclusive(&s_lock); if (went) p->side_out++; else p->side_refused++; ReleaseSRWLockExclusive(&s_lock); } }
+}
 static int out(const uint8_t ip[4], char kind, int to, uint32_t no, int64_t first, int w, const void* more, uint32_t len)
 {
     uint8_t b[2048]; head_t* h = (head_t*)b; memset(h, 0, sizeof *h);
@@ -254,7 +264,7 @@ static DWORD WINAPI orders(LPVOID u)
 {
     (void)u; char l[256];
     while (fgets(l, sizeof l, stdin)) {
-        char c[32] = "", a[64] = ""; int n = 0; uint8_t ip[4] = { 0 }; if (sscanf(l, "%31s", c) != 1) continue;
+        char c[32] = "", a[64] = ""; int n = 0, k = 0; uint8_t ip[4] = { 0 }; if (sscanf(l, "%31s", c) != 1) continue;
         if (!strcmp(c, "stat")) { say(0); continue; }
         AcquireSRWLockExclusive(&s_lock); int host = 0, out_ = 0;
         if (!strcmp(c, "win") && sscanf(l, "%*s %d", &n) == 1 && n >= 0 && n < WINS) {
@@ -271,6 +281,7 @@ static DWORD WINAPI orders(LPVOID u)
         else if (!strcmp(c, "pause")) s_pause = 1;
         else if (!strcmp(c, "go")) s_pause = 0;
         else if (!strcmp(c, "side") && sscanf(l, "%*s %d %d", &n, &s_side_len) == 2) s_side = n;
+        else if (!strcmp(c, "talk") && sscanf(l, "%*s %d %d", &n, &k) == 2) { s_talk_ms = k; s_talk = n; }
         else if (!strcmp(c, "bell")) CloseHandle(CreateThread(NULL, 0, rings, NULL, 0, NULL));
         else if (!strcmp(c, "rate") && atof(l + 4) >= 1) s_tick = 1000 / atof(l + 4);
         else if (!strcmp(c, "end")) s_quit = 1;
@@ -314,7 +325,7 @@ int main(int argc, char** argv)
     CloseHandle(CreateThread(NULL, 0, orders, NULL, 0, NULL));
     while (np_vlan_state() != NP_VLAN_JOINED && !s_quit) nap(5, NULL);
     if (s_hosting) { s_in = 1; search(); set_host(s_me); }       /* the title has looked for games before it makes one: its list and CREATE GAME are one page */
-    CloseHandle(CreateThread(NULL, 0, watch, NULL, 0, NULL)); CloseHandle(CreateThread(NULL, 0, pulse, NULL, 0, NULL));
+    CloseHandle(CreateThread(NULL, 0, watch, NULL, 0, NULL)); CloseHandle(CreateThread(NULL, 0, pulse, NULL, 0, NULL)); CloseHandle(CreateThread(NULL, 0, talks, NULL, 0, NULL));
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     double next = now() + rnd() % 64, half = now();
     while (!s_quit) {

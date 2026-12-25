@@ -3,6 +3,7 @@
 #ifndef RSX_SHADERS_H
 #define RSX_SHADERS_H
 #include "rsx_store.h"
+#include "rsx_wine.h"
 #define LD_HASH_SEED 1469598103934665603ull
 
 /* Kinds of records in the store: V, P = code of a vertex or pixel shader of the title, by its text; X = of one of our own passes; N = the name of the text that a
@@ -48,7 +49,7 @@ static HRESULT ld_compile(const void* src, size_t n, const char* name, const D3D
     const u64 key = ld_text_key(h, (u32)n); u32 len; const void* const code = rsx_store_get(ld_store(), kind, key, &len);
     if (!out) return code && len ? S_OK : E_PENDING;
     if (code && len && SUCCEEDED(D3DCreateBlob(len, out))) { memcpy((*out)->lpVtbl->GetBufferPointer(*out), code, len); InterlockedIncrement(&g_ld_n_kept); return S_OK; }
-    const HRESULT hr = D3DCompile(src, n, name, def, inc, entry, target, flags, flags2, out, err);
+    const HRESULT hr = ld_wine() ? ld_wine_compile(src, n, name, def, inc, entry, target, flags, flags2, out, err) : D3DCompile(src, n, name, def, inc, entry, target, flags, flags2, out, err);
     if (SUCCEEDED(hr) && *out) { InterlockedIncrement(&g_ld_n_compiled); rsx_store_put(ld_store(), kind, key, (*out)->lpVtbl->GetBufferPointer(*out), (u32)(*out)->lpVtbl->GetBufferSize(*out)); }
     return hr;
 }

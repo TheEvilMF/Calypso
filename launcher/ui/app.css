@@ -132,7 +132,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .screen { position: absolute; inset: 0; z-index: 3; display: none; } .screen.on { display: block; }
 .stage[data-route=home] #s-home, .stage[data-route=setup] #s-setup, .stage[data-route=controls] #s-controls,
 .stage[data-route=display] #s-settings, .stage[data-route=graphics] #s-settings, .stage[data-route=evilhd] #s-settings,
-.stage[data-route=hud] #s-settings, .stage[data-route=audio] #s-settings, .stage[data-route=online] #s-settings, .stage[data-route=mods] #s-settings { display: block; }
+.stage[data-route=hud] #s-settings, .stage[data-route=audio] #s-settings, .stage[data-route=music] #s-settings, .stage[data-route=online] #s-settings, .stage[data-route=mods] #s-settings { display: block; }
 .stage[data-route=paint] #s-paint { display: block; } .stage[data-route=paint] .legend { display: none; }   /* paint shop: ui/paint/paint.css */
 
 /* the red brush plate (ui_i4bb), stretched to its box; plain CSS stand-in without the disc */
@@ -255,6 +255,7 @@ body.kb .cats.zone .c.on { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35);
 .side.ctl-help { left: 70px; right: auto; top: 300px; width: 262px; }
 .side .pic { width: 100%; margin-bottom: 12px; }
 .side .pic.own, html.art-ic5 .side .pic.own { display: block; background: var(--own) center / cover no-repeat; }
+.side .pic.own.cover, html.art-ic5 .side .pic.own.cover { width: 220px; height: 220px; aspect-ratio: 1; }      /* a playlist's: square */
 .side .pic.drawn, html.art-ic5 .side .pic.drawn { display: block; height: auto; aspect-ratio: auto; background: none; }
 .side .pic.drawn canvas { display: block; }
 /* Evil HD: before / after, side by side (pictures made at run time from the player's own pack) */

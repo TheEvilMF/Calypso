@@ -1,8 +1,8 @@
 /* pad_hid.c: DualShock 4, DualSense and Switch Pro reports decode to the right buttons, sticks and triggers over USB and
- * Bluetooth, the motion sensor to how fast the front goes up; rumble reports have the right bytes and checksum; calibration nonsense is refused; and cellPad.c gives the
- * pads the lowest free ports, releases a pad that goes away and leaves everybody else where he is.
+ * Bluetooth, the motion sensor to how fast the front goes up; calibration nonsense is refused; and cellPad.c gives the pads the lowest free ports, releases a pad that
+ * goes away and leaves everybody else where he is, and one that shows up twice (Steam, DS4Windows, cable and Bluetooth) plays once. What the pads are told: test_pad_ps.c.
  *
- *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_hid.c libs/input/pad_hid.c user32.lib /Fe:test_pad_hid.exe && test_pad_hid.exe
+ *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_hid.c libs/input/pad_hid.c libs/input/pad_ps.c libs/input/pad_sim.c user32.lib /Fe:test_pad_hid.exe && test_pad_hid.exe
  */
 #define pad_hid_get   test_hid_get
 #define pad_hid_start test_hid_start
@@ -24,12 +24,14 @@ u32 cellGcm_flip_request_count(void) { return 0; }
 void spu_coh_notify_write(uint32_t a) { (void)a; }
 void spu_lockline_lock(void) {}
 void spu_lockline_unlock(void) {}
+void ps3_at_leave(void (*f)(void)) { (void)f; }
 
 static struct { int on, kind; pad_hid_state s; } fake[PAD_HID_SLOTS];
 int  test_hid_get(int k, pad_hid_state* o, int* kind) { if (!fake[k].on) return 0; *o = fake[k].s; *kind = fake[k].kind; return 1; }
 void test_hid_start(void) {}
 static int xi_on[4];
-static DWORD WINAPI xi_get(DWORD i, XINPUT_STATE* st) { memset(st, 0, sizeof *st); if (!xi_on[i]) return ERROR_DEVICE_NOT_CONNECTED; st->Gamepad.wButtons = XINPUT_GAMEPAD_A; return 0; }
+static WORD xi_b = XINPUT_GAMEPAD_A;
+static DWORD WINAPI xi_get(DWORD i, XINPUT_STATE* st) { memset(st, 0, sizeof *st); if (!xi_on[i]) return ERROR_DEVICE_NOT_CONNECTED; st->Gamepad.wButtons = xi_b; return 0; }
 
 int main(void)
 {
@@ -74,13 +76,6 @@ int main(void)
       pad_flick k = {0}; assert(!pad_hid_flick(&k, v, 9000) && pad_hid_flick(&k, v, 9004) && !pad_hid_flick(&k, v, 9008) && !pad_hid_flick(&k, 0, 9012) && !pad_hid_flick(&k, v, 9400) && !pad_hid_flick(&k, v, 9404)); }
     assert(!pad_hid_parse(PAD_KIND_DS4, &c, r, 3, &s) && !pad_hid_parse(PAD_KIND_NSW, &c, (const u8*)"\x3F..........", 12, &s));
 
-    /* rumble: the standard CRC-32 check value, then each report's motor bytes and length */
-    assert(pad_hid_crc32('1', (const u8*)"23456789", 8) == 0xCBF43926u);
-    { u8 o[78]; assert(pad_hid_ps_rumble(PAD_KIND_DS4, 0, 200, 50, o) == 32 && o[0] == 0x05 && o[4] == 50 && o[5] == 200);
-      assert(pad_hid_ps_rumble(PAD_KIND_DS4, 1, 200, 50, o) == 78 && o[0] == 0x11 && o[6] == 50 && o[7] == 200);
-      { const u32 k = pad_hid_crc32(0xA2, o, 74); assert(o[74] == (u8)k && o[77] == (u8)(k >> 24)); }
-      assert(pad_hid_ps_rumble(PAD_KIND_DS5, 0, 200, 50, o) == 48 && o[0] == 0x02 && o[1] == 3 && o[3] == 50 && o[4] == 200);
-      assert(pad_hid_ps_rumble(PAD_KIND_DS5, 1, 200, 50, o) == 78 && o[0] == 0x31 && o[2] == 3 && o[4] == 50 && o[5] == 200); }
     { u8 o[4]; pad_hid_nsw_rumble(0, 0, o); assert(o[0] == 0 && o[1] == 1 && o[2] == 0x40 && o[3] == 0x40);
       int last = 1; for (int k = 1; k <= 10; k++) { pad_hid_nsw_rumble(k / 10.0, 0, o); assert(o[1] >= last && o[1] <= 0xC9); last = o[1]; } }
     assert(pad_hid_kind_of(0x054C, 0x0CE6) == PAD_KIND_DS5 && pad_hid_kind_of(0x057E, 0x2009) == PAD_KIND_NSW && !pad_hid_kind_of(0x045E, 0x02FD));
@@ -104,6 +99,20 @@ int main(void)
     assert(cellPad_port_kind(2) == PAD_KIND_XBOX && s_host_state[2].buttons == CELL_PAD_CTRL_CROSS && cellPad_port_kind(0) == PAD_KIND_DS5 && s_host_state[0].buttons == CELL_PAD_CTRL_SQUARE);
     fake[0].on = 0; pad_poll_xinput();                                                            /* pulled out while square is held */
     assert(!s_host_state[0].connected && !s_host_state[0].buttons && !cellPad_port_kind(0) && s_host_state[1].connected && s_host_state[2].connected);
+    /* the settings and what the title is told: what the triggers are, the battery, the touch pad */
+    { u16 l = 0, r2 = 0; int cable = 9; fake[0].on = 1; fake[0].s.buttons = 0; fake[0].s.battery = 45; fake[0].s.touch = 1; pad_poll_xinput(); const int p = s_port_dev[0] == PAD_XI_SLOTS + 1 ? 0 : 3; assert(s_port_dev[p] == PAD_XI_SLOTS + 1);
+      assert(cellPad_feels((u32)p, &l, &r2) == (PAD_FEELS_LIGHT | PAD_FEELS_TRIGGERS) && l == CELL_PAD_CTRL_L2 && r2 == CELL_PAD_CTRL_R2 && cellPad_battery((u32)p, &cable) == 45 && !cable && cellPad_touch_presses((u32)p) == 1 && !s_host_state[p].buttons);
+      assert(!cellPad_feels(1, &l, &r2) && !cellPad_feels(2, &l, &r2) && cellPad_battery(2, NULL) == -1);
+      pad_poll_xinput(); assert(cellPad_touch_presses((u32)p) == 1); fake[0].s.touch = 0; pad_poll_xinput(); s_pcfg.touch = 2; fake[0].s.touch = 1; pad_poll_xinput(); assert(s_host_state[p].buttons == CELL_PAD_CTRL_SELECT && cellPad_touch_presses((u32)p) == 1);
+      s_pcfg.touch = 0; pad_poll_xinput(); assert(!s_host_state[p].buttons); fake[0].s.touch = 0; s_pcfg.push = 0; assert(cellPad_feels((u32)p, NULL, NULL) == PAD_FEELS_LIGHT); s_pcfg.light = 0; assert(!cellPad_feels((u32)p, NULL, NULL)); }
+    /* one pad, twice: the copy goes after three presses that came on both, the real one takes its place */
+    { fake[1].on = 0; fake[0].on = 0; xi_on[0] = 1; xi_b = 0; for (int p = 0; p < 4; p++) s_port_dev[p] = 0; pad_poll_xinput(); assert(s_port_dev[0] == 1); fake[0].on = 1; fake[0].s.buttons = 0; pad_poll_xinput(); assert(s_port_dev[1] == PAD_XI_SLOTS + 1);
+      for (int i = 0; i < 3; i++) { fake[0].s.buttons = HIDPAD_X; pad_poll_xinput(); Sleep(20); xi_b = XINPUT_GAMEPAD_X; pad_poll_xinput(); Sleep(20); fake[0].s.buttons = 0; xi_b = 0; pad_poll_xinput(); if (i < 2) assert(s_port_dev[0] == 1); }
+      pad_poll_xinput(); assert(s_port_dev[0] == PAD_XI_SLOTS + 1 && !s_port_dev[1] && cellPad_port_kind(0) == PAD_KIND_DS5); }
+    { pad_twin t = {0}; unsigned long long ms = 0; for (int i = 0; i < 50; i++) { assert(!pad_twins(&t, i & 1, 0, ms += 200)); }                 /* a second player who does nothing */
+      memset(&t, 0, sizeof t); for (int i = 0; i < 20; i++) { assert(!pad_twins(&t, 1, 0, ms += 150)); assert(!pad_twins(&t, 1, 1, ms += 150)); assert(!pad_twins(&t, 0, 1, ms += 150)); assert(!pad_twins(&t, 0, 0, ms += 150)); }      /* one who does the same later */
+      memset(&t, 0, sizeof t); int one = 0; for (int i = 0; i < 4; i++) { pad_twins(&t, 1, 0, ms += 5); one = pad_twins(&t, 1, 1, ms += 30); pad_twins(&t, 0, 1, ms += 90); pad_twins(&t, 0, 0, ms += 16); } assert(one);
+      assert(pad_twins(&t, 2, 0, ms += 100) && pad_twins(&t, 2, 0, ms += 400) && !pad_twins(&t, 2, 0, ms += 200)); }                              /* of two minds: two controllers again */
     puts("test_pad_hid: ok");
     return 0;
 }

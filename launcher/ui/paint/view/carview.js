@@ -225,8 +225,9 @@ export class CarView {
   }
   sheetDone() { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.sheet); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); this.dirty = true; }
   // the sheets of the paint engine (same GL context). color = 2 layers, sRGB numbers as they were chosen (gain 1) or as the game stores them, half as bright (gain 2, the default of mixSheet); finish = 2 layers: roughness, metal, clear coat;
+  // o.film = where pearl and colour shift have their other colours: { look, film } = a sheet of the engine (engine/film.js); read at every picture
   // o.effect = its own 2-layer texture (red: .5 none, to 1 pearl, to 0 glows), without it the alpha of finish. null = back to the factory's paint
-  useSheet(color, finish, o = {}) { const t = x => x && (x.t || x); if (!color) { this.outside = null; this.mixSheet(); return; } this.sheet = t(color); this.outside = { finish: t(finish) || null, effect: t(o.effect) || null, gain: o.gain || 1 }; this.sheetOn = true; this.dirty = true; }
+  useSheet(color, finish, o = {}) { const t = x => x && (x.t || x); if (!color) { this.outside = null; this.mixSheet(); return; } this.sheet = t(color); this.outside = { finish: t(finish) || null, effect: t(o.effect) || null, gain: o.gain || 1, film: o.film || null }; this.sheetOn = true; this.dirty = true; }
 
   // a picture (texture) or a round brush put on the car: o = place, z = towards the viewer, y = up, half sizes w, h (feet), deep = how far it reaches
   decal(d) {
@@ -310,10 +311,11 @@ export class CarView {
     T.rw = w >> 1; T.rh = h >> 1; T.mirror = tx(T.rw, T.rh, { mips: true }); T.mfb = fbo([C0, T.mirror], [DA, rb(gl.DEPTH_COMPONENT24, T.rw, T.rh, 0)]);
     T.glow = []; for (let i = 1; i < 7; i++) { const a = Math.max(2, w >> i), b = Math.max(2, h >> i); T.glow.push({ t: tx(a, b), a, b }); } L.push(T);
   }
+  film() { const o = this.outside, q = o && o.film, L = q && q.look, sheet = L && L.mode === 2 && (q.film ? q.film.t || q.film : null); return { uFilm: !L ? 0 : sheet ? 2 : 1, uFilmB: L ? L.b : [0, 0, 0], uFilmC: L ? L.c : [0, 0, 0], tFilm: sheet || this.none }; }
   drawCar(list, m, mirror) {
     const gl = this.gl, car = this.car, match = this.R.light, pr = match ? this.P.carM : this.P.car, f = this.finish, out = this.outside, cur = this.cursor, ex = this.R.expo * this.expo; this.use(pr); this.lamps(pr); gl.bindVertexArray(this.vao);
     this.set(pr, { ...match && this.light(), uVP: m.VP, uEye: m.e, uMirror: mirror ? 1 : 0, uGround: this.ground, uAoW: this.aoW, uWear: this.wear, uDirt: this.dirt, uFloorHalf: this.floorHalf, uAoMix: this.aoMix, uExpo: ex, uHorizon: this.R.horizon || 0, tAO: this.ao, tLut: this.lut, tFloor: this.floorTex, tEnv: this.env, tIrr: this.irr, tRaw: this.R.raw, uMirrorK: this.R.mirror || 1,
-      tWeight: out || !this.weight ? this.white || (this.white = this.solid(255, 255, 255, 255)) : this.weight, tSheet: this.sheet || this.none, tFinish: out && out.finish || this.none, tEffect: out && out.effect || this.none, uFinishOn: out && out.finish ? out.effect ? 1 : 2 : 0, uGain: out ? out.gain : 2, uFactory: f.factory && !out ? 1 : 0, uGlowK: this.paintGlow,
+      tWeight: out || !this.weight ? this.white || (this.white = this.solid(255, 255, 255, 255)) : this.weight, tSheet: this.sheet || this.none, tFinish: out && out.finish || this.none, tEffect: out && out.effect || this.none, uFinishOn: out && out.finish ? out.effect ? 1 : 2 : 0, ...this.film(), uGain: out ? out.gain : 2, uFactory: f.factory && !out ? 1 : 0, uGlowK: this.paintGlow,
       uBase: [f.rough, f.metal, f.coat || 0, f.effect ?? .502], uTwo: f.second && !out ? [...f.second, 1] : [0, 0, 0, 0], uOver: f.over && !out ? f.over : [0, 0, 0, 0], uCur: cur && !mirror ? [...cur.point, cur.radius] : [0, 0, 0, 0] });
     let last = -1;
     for (const i of list) {

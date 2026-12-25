@@ -1,8 +1,8 @@
 /*
- * The paint of a car, chosen inside the game: its five factory paints, then the player's own designs (tm_designs.h), in one ring.
+ * The paint of a car, chosen inside the game: its five factory paints, then the player's own designs (tm_designs.h), then the ready coats of colour shift and pearl (tm_designs_coats.cpp), in one ring.
  *
  * On all seven pages that show a car L2 / R2 go to the paint before / after this one, and a line of text says its name. SELECT VEHICLE has the row PAINT for
- * it, between faction and button. CUSTOM PAINT SHOP has the row DESIGN under PAINT SCHEME as soon as the player has a design, and is one line higher then
+ * it, between faction and button. CUSTOM PAINT SHOP has the row DESIGN under PAINT SCHEME as soon as there is a design or a coat, and is one line higher then
  * (tm_designs_film.cpp); while a design is on, the four rows of colours below it are off. A name that is too long for its place is drawn narrower.
  * A film without the clips for that (a mod's own ui.gfx) has no rows and no line; L2 / R2 work all the same.
  * BCUS98106 1.06. Pages, lists, wheels, the film's clips: our notes.
@@ -14,6 +14,7 @@
 #include "tm_designs_film.h"
 #include "tm_designs_on.h"
 #include "tm_guest.h"
+#include "tm_newcars.h"
 
 extern "C" {
 void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
@@ -26,7 +27,8 @@ enum : uint32_t { L2 = 2, R2 = 5 };      /* as a page names its buttons */
 constexpr uint32_t FRONT_END = 0x00F52408u, SOUND = 0x00F58BBCu, RECORDS = 0x01695300u, ONLINE = 0x0156CF24u, TELL = 0x015D21D0u;      /* TELL: a pad's record goes to the others again */
 constexpr uint32_t PROFILE = 0x011F83B8u, HAS_PAINTS = 0x017B989Cu, PAINTER = 0x00FD6E50u, READY = 0x00FD7350u, PAINTED = 0x00FD7378u;
 constexpr uint32_t EMPTY = 0x00CD30A8u, PAINT_CLIP = TM_DESIGN_TEXT_MENU, DESIGN_LABEL = TM_DESIGN_TEXT_MENU + 0x40u, MATCH_LINE = TM_DESIGN_TEXT_MENU + 0x80u;      /* texts that a page's items keep pointing at; MATCH_LINE: 0x80 bytes a pad */
-constexpr uint32_t CARS = 25u;      /* 900 .. 924 have a row in the game's tables, the new cars from 925 on have none */
+constexpr uint32_t CARS = 25u;      /* 900 .. 924 have a row in the game's tables, the new cars have none, nor a use for it (916) */
+bool its_own(uint32_t veh) { return veh - 900u < CARS && !tm_newcar(veh); }
 
 uint32_t put8(uint32_t at, const std::string& s) { for (uint32_t i = 0; i <= s.size(); i++) vm_write8(at + i, (uint8_t)s.c_str()[i]); return at; }
 uint32_t put16(uint32_t at, const std::u16string& s) { for (uint32_t i = 0; i <= s.size(); i++) vm_write16(at + 2u * i, (uint16_t)s.c_str()[i]); return at; }
@@ -75,8 +77,8 @@ double fit(Film& f, const std::string& field, double room, bool middle)
 /* ---- the ring ------------------------------------------------------------------------------------------------------------------------------ */
 struct Paint { int design; uint32_t scheme; bool operator==(const Paint&) const = default; };      /* scheme: the factory paint, beneath a design too */
 
-bool has_paints(uint32_t veh) { return veh - 900u < CARS && vm_read8(HAS_PAINTS + veh - 900u); }
-bool can_wear(Frame& f, uint32_t veh) { return veh - 900u < CARS ? f.call(0x00084AF8u, veh) != 0 : tm_newcar_there(veh); }
+bool has_paints(uint32_t veh) { return its_own(veh) && vm_read8(HAS_PAINTS + veh - 900u); }
+bool can_wear(Frame& f, uint32_t veh) { return its_own(veh) ? f.call(0x00084AF8u, veh) != 0 : tm_newcar_there(veh); }
 uint32_t taste(uint32_t pad, uint32_t veh) { return pad && !tm_design_chose((int)pad, veh) ? 0u : pad; }      /* a guest who has chosen nothing for this car has the first player's factory paint, as in a match */
 uint32_t scheme(Frame& f, uint32_t pad, uint32_t veh) { const uint32_t s = f.call(0x00159FBCu, PROFILE, pad, veh - 900u) & 0xFFu; return s < 5u ? s : 0u; }
 Paint paint_of(Frame& f, uint32_t pad, uint32_t veh) { return { tm_design_for((int)pad, veh), has_paints(veh) ? scheme(f, taste(pad, veh), veh) : 0u }; }
@@ -352,7 +354,7 @@ HOOK(004A2700)
     f.call(0x005F1874u, list, r); f.call(0x005CE504u, item(f, list + 4u, 7), 4, 1); order(list, false);
     f.run("SetChildNameAtIndex", "custom5", 7.0); f.run("custom5.SetText", std::u16string(DESIGN_WORDS[tm_tongue() + 1][0]), 0.0); f.run("custom5.SetTextVisibility", false);
 }
-HOOK(004A5BD0) { const uint32_t page = (uint32_t)ctx->gpr[3]; GAMES_OWN(004A5BD0); if (page != s_shop.page) return; Frame f(ctx); turned(f, s_shop.wheel); s_shop.saving = false; s_shop.stale = true; s_shop.off = -1; s_shop.alpha = -1.0; s_shop.text.clear(); }      /* it opens */
+HOOK(004A5BD0) { const uint32_t page = (uint32_t)ctx->gpr[3]; tm_newcars_not_here = true; GAMES_OWN(004A5BD0); tm_newcars_not_here = false; if (page != s_shop.page) return; Frame f(ctx); turned(f, s_shop.wheel); s_shop.saving = false; s_shop.stale = true; s_shop.off = -1; s_shop.alpha = -1.0; s_shop.text.clear(); }      /* it opens */
 HOOK(004A66C0)
 {
     const uint32_t page = (uint32_t)ctx->gpr[3], veh = 900u + vm_read8(vm_read32(page + 0x90u) + 0x30u); const bool ours = page == s_shop.page;

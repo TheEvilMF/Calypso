@@ -140,9 +140,7 @@ const HudPages = (() => {
   /* ---- the page */
   /* the shape of the screen, or of the window, or the one chosen on the Display page; the HUD of a narrower one is that of 16:9 */
   function wideNow() {
-    const v = S.settings.wide, s = S.settings.fullscreen ? screenNow() : null, own = s ? [s.w, s.h] : String(S.settings.windowSize).split('x').map(Number);
-    const [a, b] = v === 'auto' ? own : v === 'off' ? [] : String(v).split(':').map(Number);
-    return H * clamp(a / (b || 1) || 0, 16 / 9, 3.6);
+    return H * clamp(picShape(), 16 / 9, 3.6);      // options_display.js
   }
   function draw(pic) {
     let cv = pic.querySelector('canvas');

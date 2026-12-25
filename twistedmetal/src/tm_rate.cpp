@@ -37,6 +37,7 @@ template<class T> static void put(T& to, T v) { __atomic_store(&to, &v, __ATOMIC
 static bool rules() { return tm_rate_now.since != 0; }      /* on at all; tm_rate_on: and this picture is shorter than 1/30 s. What goes on over several pictures asks here, for a rate that comes by 30 now and then */
 
 static void near_store(void);
+static void springs(double k);
 
 static bool wanted()
 {
@@ -63,7 +64,7 @@ extern "C" double tm_rate_clock(double seconds, uint32_t places)
     if (!on) {
         passed = raw - tm_rate_now.behind; sum = 0;
         put(tm_rate_now.k, 1.0); put(tm_rate_now.ratio, 1.0); put(tm_rate_now.half, 0.5); put(tm_rate_now.since, 0.0);
-        put(tm_rate_now.tick, 1u); put(tm_rate_now.uneven, 0u);
+        put(tm_rate_now.tick, 1u); put(tm_rate_now.uneven, 0u); springs(1);
         return seconds;
     }
     seconds = std::min(seconds, LONGEST);
@@ -72,7 +73,7 @@ extern "C" double tm_rate_clock(double seconds, uint32_t places)
     sum += seconds; if (is != was || tm_rate_now.since == 0) put(tm_rate_now.since, sum);
     if (is != was) sum = 0;
     put(tm_rate_now.k, k); put(tm_rate_now.ratio, k / before); put(tm_rate_now.half, 1 - pow(0.5, k));
-    put(tm_rate_now.tick, (uint32_t)(is != was)); put(tm_rate_now.behind, raw - is); put(tm_rate_now.uneven, (uint32_t)(k != 1 || before != 1));
+    put(tm_rate_now.tick, (uint32_t)(is != was)); put(tm_rate_now.behind, raw - is); put(tm_rate_now.uneven, (uint32_t)(k != 1 || before != 1)); springs(before);
     return seconds;
 }
 
@@ -180,6 +181,43 @@ static void near_store(void)
     if (++times < 6 || (!fix && times < 60) || times % 500 == 0) fprintf(stderr, "[near] %u of %u textures to be thrown out are not in the list (drawn in this tick), picture %u, time %d%s\n", count - n, count, vm_read32(PICTURE), times, fix ? ": left out" : "");
 }
 
+/* The clown's head on Sweet Tooth's car, and loose parts of any car: how far they lean comes from a weight on a spring that the car
+ * drags along (87A90; two a car, at +8550 and +8690). The spring takes the same step in every picture, however long that was, and
+ * then the weight goes on by its whole speed, which is therefore a way per PICTURE. At 150 pictures a second the head hardly leaned
+ * any more (.02 in a turn where the console has .47), and as no two pictures are of one length, it jumped to and fro in every one.
+ * Here, before the cars move: the forces are the part k of their own, so the speed stays a way per 1/30 s, and the weight begins
+ * where it would have been 1/30 s before the place it is about to reach, so that the game's whole step ends at the right one, and
+ * the spring is as long as the console's when the force is worked out. With k = 1 nothing is touched.
+ * k is that of the picture BEFORE: the spring hangs on the place the car reached then (with this picture's k the weight was ahead or
+ * behind by the difference of the two, and the head still trembled along the way).
+ * x: the place, u: the speed, +124: the step, +128 to +134: stiffness, damping, weight, air (their own values: table F3C190).
+ * TM_SPRINGS=0: as the console's code does it; 2: four seconds so, four seconds so. TM_SPRING_LOG=1: how the first car's leans,
+ * picture by picture. */
+static void springs(double k)
+{
+    struct Spring { uint32_t at; float base[3], put[3], u[3]; }; static Spring all[32];
+    static const int mode = []{ const char* e = getenv("TM_SPRINGS"); return e ? atoi(e) : 1; }(); static const bool say = getenv("TM_SPRING_LOG") != nullptr;
+    const bool fix = mode == 2 ? fmod(passed, 240) >= 120 : mode != 0; const double picture = k; if (!fix) k = 1;
+    const auto write = [](uint32_t to, float f) { uint32_t w; memcpy(&w, &f, 4); vm_write32(to, w); };
+    for (uint32_t i = 0; i < 32; i++) {
+        const uint32_t car = vm_read32(0x012BB0F0u + 4 * (i / 2)), at = car + 0x8550u + 0x140u * (i % 2); Spring& s = all[i];
+        if (car < 0x10000u || vm_read32(at) != car + 0x59F0u) { s.at = 0; continue; }           /* no car, or it was not made yet */
+        float x[3], u[3]; for (uint32_t j = 0; j < 3; j++) x[j] = as_float(vm_read32(at + 0x50 + 4 * j)), u[j] = as_float(vm_read32(at + 0x60 + 4 * j));
+        if (say && i == 0) {
+            const uint32_t now = at + 0x80 + 0x10 * std::min(vm_read32(at + 0x120), 9u);
+            fprintf(stderr, "[spring] %d k %.4f lean %.5f %.5f %.5f speed %.3f %.3f %.3f\n", fix, picture, as_float(vm_read32(now)), as_float(vm_read32(now + 4)), as_float(vm_read32(now + 8)), u[0], u[1], u[2]);
+        }
+        if (k == 1 && !s.at) continue;
+        /* a car that did not move since the last picture (it waits, or the game does) still has what was put there: begin from the same place */
+        const bool same = s.at == at && !memcmp(x, s.put, sizeof x) && !memcmp(u, s.u, sizeof u);
+        if (!same) memcpy(s.base, x, sizeof x);
+        const double back = (1 - k) * (1 + (double)as_float(vm_read32(at + 0x124)));
+        for (uint32_t j = 0; j < 3; j++) { s.u[j] = u[j]; s.put[j] = (float)(s.base[j] - back * u[j]); if (memcmp(&s.put[j], &x[j], 4)) write(at + 0x50 + 4 * j, s.put[j]); }
+        for (uint32_t j = 0; j < 4; j++) write(at + 0x128 + 4 * j, (float)(as_float(vm_read32(0x00F3C190u + 24 * (i % 2) + 4 + 4 * j)) * k));
+        s.at = k == 1 ? 0 : at;
+    }
+}
+
 /* Wheels near the ground: a car loses a tenth of its speed along the ground's normal, once a picture. One that leaves the ground
  * fast (a jump: 70 units a second) was too high for that after one picture of the console, after nine at 200 a second: it loses
  * only what the console's pictures take until it has risen by 2.2 units. A quarter of a picture less, because at 30 it starts 2
@@ -277,17 +315,28 @@ extern "C" void tm_rate_path(uint32_t path, uint32_t shot)
  * twice its speed with every ordinary unevenness; what is moved once in 1/30 s got 5 times its speed in one picture, then none.
  * Here a body has the speed of its place over the last 1/30 s or so, and of what it is behind it makes up a share: a third of what
  * belongs to this picture when that is short, all of it with k = 1, which is the game's own rule.
- * pictures: how many of these a second, in the game's time. v: speed and spin that make the whole way, and what they become. */
-static void drive(uint32_t body, double pictures, float v[6])
+ * A body that the game has PUT somewhere (it is not where its speed has taken it) starts anew there, without the speed of its old way.
+ * The last boss's truck drives round the desert, and for the fight inside it the game puts it back to its start, drives it once more
+ * (way 0, so speed 0) and never again. With the old speed left in that one time the 151 bodies of its obstacle course went off at
+ * 30 ft/s while the picture stood still, and the player fell through a course that was a mile away. (After "try again" the truck had
+ * not driven yet, so the course was there.)
+ * pictures: how many of these a second, in the game's time. v: speed and spin that make the whole way, and what they become. at: its middle. */
+static void drive(uint32_t body, double pictures, float v[6], const float at[3])
 {
-    struct Part { uint32_t body, last; double sum[6], time, left[6]; }; static Part all[128];
+    struct Part { uint32_t body, last; double sum[6], time, left[6], at[3], goes[3]; }; static Part all[256]; /* the last boss's truck alone has 151 */
     static uint32_t of; static double now, before;
     const uint32_t picture = vm_read32(PICTURE); const double k = tm_rate_now.k, dt = 1 / pictures;
     if (of != picture) { before = picture - of == 1 ? now : dt; now = dt; of = picture; }
-    Part* p = std::find_if(all, all + 128, [body](const Part& x) { return x.body == body; });
-    if (p == all + 128) p = std::max_element(all, all + 128, [picture](const Part& a, const Part& b) { return picture - a.last < picture - b.last; });
+    Part* p = std::find_if(all, all + 256, [body](const Part& x) { return x.body == body; });
+    if (p == all + 256) p = std::max_element(all, all + 256, [picture](const Part& a, const Part& b) { return picture - a.last < picture - b.last; });
     if (p->body == body && p->last == picture) return;      /* a second time in one picture: the game's way */
-    const bool goes_on = p->body == body && picture - p->last == 1; if (!goes_on) { *p = { body, picture }; p->time = dt / k; }
+    bool goes_on = p->body == body && picture - p->last == 1;
+    if (goes_on) {
+        double off = 0, far = 0; const double t = std::max(before, dt);
+        for (int j = 0; j < 3; j++) { const double d = at[j] - p->at[j] - p->goes[j] * t; off += d * d; far += p->goes[j] * p->goes[j]; }
+        goes_on = sqrt(off) < 10 + 2 * sqrt(far) * t;       /* (the physics' step is not to the hair as long as the picture) */
+    }
+    if (!goes_on) { *p = { body, picture }; p->time = dt / k; }
     const double fade = exp(-k), share = k * (1 + 2 * k) / 3, time = p->time * fade + dt * goes_on;
     for (int i = 0; i < 6; i += 3) {
         double way[3], went[3], size = 0, was = 0;
@@ -300,7 +349,7 @@ static void drive(uint32_t body, double pictures, float v[6])
             p->left[i + j] = way[j] - v[i + j] * dt;
         }
     }
-    p->time = time; p->last = picture;
+    p->time = time; p->last = picture; for (int j = 0; j < 3; j++) p->at[j] = at[j], p->goes[j] = v[j];
 }
 void func_00BC4400_lifted(ppu_context* ctx);
 void func_00BC4400(ppu_context* ctx)            /* place r3, turn r4, body r6, pictures a second f1 */
@@ -308,7 +357,8 @@ void func_00BC4400(ppu_context* ctx)            /* place r3, turn r4, body r6, p
     const uint32_t body = (uint32_t)ctx->gpr[6]; const double pictures = ctx->fpr[1]; func_00BC4400_lifted(ctx); drain(ctx);
     if (!rules() || !(pictures > 0 && pictures < 1e6)) return;
     uint32_t at[6]; float v[6]; for (int i = 0; i < 6; i++) v[i] = as_float(vm_read32(at[i] = body + 0x1B0 + 4 * i + (i > 2) * 4));
-    drive(body, pictures, v);
+    const float middle[3] = { as_float(vm_read32(body + 0x140)), as_float(vm_read32(body + 0x144)), as_float(vm_read32(body + 0x148)) };
+    drive(body, pictures, v, middle);
     if (tm_rate_on()) for (int i = 0; i < 6; i++) { uint32_t w; memcpy(&w, &v[i], 4); vm_write32(at[i], w); }
 }
 

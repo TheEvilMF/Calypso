@@ -16,6 +16,7 @@
 #include "../../libs/network/np_portmap.h"
 
 const char* psnr_client_version(void) { const char* v = getenv("NETTEST_VERSION"); return v ? v : ""; }
+void ps3_at_leave(void (*f)(void)) { atexit(f); }
 
 /* Never np_portmap.c itself: 60 players would ask the real router of this house for doors. */
 static np_portmap_fn s_door; static uint16_t s_door_port;

@@ -10,6 +10,7 @@
 
 #include "ps3emu/ps3types.h"
 #include "ps3emu/error_codes.h"
+#include "pad_ps.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -222,7 +223,7 @@ enum { PAD_DRIVE_CAR = 1, PAD_DRIVE_FLIES = 2, PAD_DRIVE_MOUSE_Y = 4, PAD_DRIVE_
        PAD_DRIVE_LOOK = 64 /* the title turns the view with cellPad_mouse_look: sideways the mouse moves no right stick */,
        PAD_DRIVE_DIRECT = 128 /* the title takes the mouse with cellPad_mouse_aim: it moves no stick at all */ };
 enum { PAD_ACT_GAS, PAD_ACT_REVERSE, PAD_ACT_BRAKE, PAD_ACT_TURN, PAD_ACT_TURBO, PAD_ACT_JUMP, PAD_ACT_FIRE, PAD_ACT_SIDEARM, PAD_ACT_PREV, PAD_ACT_NEXT, PAD_ACT_SPECIAL, PAD_ACT_TARGET, PAD_ACT_DETONATE, PAD_ACT_FLYUP, PAD_ACT_FLYDOWN,
-       PAD_ACT_DASH /* no button: a flick of the controller (pad_more.h). The title's hook is never asked about it. */ };
+       PAD_ACT_DASH /* no button: a flick of the controller (pad_more.h). The title's hook is never asked about it. */, PAD_ACT_TALK /* nor about this one: cellPad_talk_held */ };
 #define PAD_ACT_ASK 0xFFFFFFFFu
 extern int (*cellPad_driving_hook)(void);
 /* input.cfg's pad.* lines count while the player drives; in menus every controller has its usual buttons. Of this port: 1 = he drives, 0 = a page is before him, a film or a scene plays. Without
@@ -242,6 +243,16 @@ extern int (*cellPad_view_hook)(u32 port);
 extern int (*cellPad_lost_hook)(u32 port);
 /* What must not stay behind the program: its motors stand still. exit() and ps3_stop call it, a title's crash filter should. */
 void cellPad_at_end(void);
+/* ---- what a PlayStation pad can do that a DualShock 3 could not (pad_ps.h) ----
+ * The title says with every picture of a match what a player's triggers and light bar should do; half a second without a word (a pause, a menu, a loading screen, the end) and
+ * the triggers are loose and the light has the player's own colour. Any thread. All of it is nothing for other controllers and while the player's settings say so. */
+enum { PAD_FEELS_LIGHT = 1, PAD_FEELS_TRIGGERS = 2 };
+int  cellPad_feels(u32 port, u16* lt, u16* rt);          /* PAD_FEELS_* of the controller that plays this port now, and which PS3 buttons its two triggers are while driving (NULL: not asked) */
+void cellPad_feel(u32 port, const pad_feel* f);
+int  cellPad_battery(u32 port, int* cable);              /* percent, -1 = it does not say */
+u32  cellPad_touch_presses(u32 port);                    /* how often the touch pad was pressed so far, with input.cfg touch_pad=map */
+u32  cellPad_mic_presses(void);                          /* how often the microphone button of any DualSense went down so far, while our window was in front or not */
+void cellPad_mic_light(int on);                          /* its light: 1 = the microphone is off. Never called: left alone */
 void cellPad_mouse_move(int dx, int dy);                 /* raw mouse counts, from the window */
 void cellPad_mouse_wheel(int delta);                     /* WM_MOUSEWHEEL's */
 int  cellPad_mouse_taken(void);
@@ -256,8 +267,16 @@ int  cellPad_key_down(int key);                          /* a key of the keyboar
 const char* cellPad_pad_name_for(u16 button, int driving);      /* the controller's button (its pad.* name) that gives a PS3 button while driving or in a menu */
 int  cellPad_pad_own(void);                              /* 1 = the player's own layout: the buttons while driving are not those of the menus */
 int  cellPad_prompt_kind(void);
+/* Talking to the other players while a button is held: a key (TALK in input.cfg) or a button of a controller (talk_button). The button keeps its own job: pressed for a moment it is itself, held longer it
+ * is this one, and only while cellPad_talk_on is 1. cellPad_talk_arrows 1: BACK held with an arrow means something to the title, so the title gets both and nobody talks. held: from any thread, waits for nobody. key: the key for it while driving or in a menu, 0 = none; button: its pad.* name, "" = none. */
+extern volatile int cellPad_talk_on, cellPad_talk_arrows;
+int  cellPad_talk_held(void);
+int  cellPad_talk_key(int driving);
+const char* cellPad_talk_button(void);
 /* A page of the program's own takes the pad: called with each report (buttons: CELL_PAD_CTRL_* bits, left stick); while
- * it returns non-zero the title sees an idle pad. */
+ * it returns non-zero the title sees an idle pad; CELL_PAD_UI_BUTTONS | buttons: it sees these buttons instead, all else as it is
+ * (only SELECT and the arrows may differ). */
+#define CELL_PAD_UI_BUTTONS 0x10000
 typedef int (*cellPad_ui_hook_fn)(u32 port, u16 buttons, u8 left_x, u8 left_y);
 void cellPad_set_ui_hook(cellPad_ui_hook_fn fn);
 extern volatile int cellPad_keys_off;      /* 1: the keyboard is typing, it is no controller for now */

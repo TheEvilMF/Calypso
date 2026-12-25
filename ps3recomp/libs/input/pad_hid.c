@@ -5,8 +5,13 @@
  * device: it streams input reports (sticks, buttons, triggers at fixed byte offsets) and takes output reports
  * (rumble). One thread looks for new pads every two seconds while a slot is free; each pad found gets a thread
  * that waits on its reports. Nothing here runs on a game thread: pad_hid_get copies the last state.
+ *
+ * What a PlayStation pad is told (motors, triggers, lights) is put together in that thread too, from what the title wants just
+ * now (pad_ps.h has the bytes). It goes out when it is something else than the last time, a few milliseconds apart at least, and
+ * nobody waits for it: a report on its way does not hold up the ones that come in.
  */
 #include "pad_hid.h"
+#include "pad_sim.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,9 +99,20 @@ int pad_hid_flick(pad_flick* f, int nose, unsigned long long ms)
     return hit;
 }
 
+int pad_hid_silent(pad_silence* q, const pad_hid_state* r, unsigned long long ms)
+{
+    if (r) {
+        pad_hid_state s = *r; s.nose = 0; s.motion = s.flicks = 0;
+        if (q->at && !memcmp(&s, &q->was, sizeof s) && q->same < 100) q->same++;      /* the same thing again: it sends without a reason */
+        q->was = s; q->at = ms; q->told = 0; return 0;
+    }
+    if (q->same < 100 || q->told || ms - q->at < 500) return 0;
+    q->told = 1; return 1;
+}
+
 int pad_hid_parse(int kind, const pad_nsw_cal* cal, const u8* r, u32 n, pad_hid_state* s)
 {
-    memset(s, 0, sizeof *s);
+    memset(s, 0, sizeof *s); s->battery = PAD_BATTERY_UNKNOWN;
     if (kind == PAD_KIND_DS4) {
         const u8* p;
         if (n >= 10 && r[0] == 0x01) p = r + 1;            /* USB, and the short Bluetooth report */
@@ -105,13 +121,16 @@ int pad_hid_parse(int kind, const pad_nsw_cal* cal, const u8* r, u32 n, pad_hid_
         ps_sticks(p, s);
         s->buttons = ps_buttons(p[4], p[5]);
         s->lt = p[7]; s->rt = p[8];
+        s->touch = p[6] >> 1 & 1;
         if (p + 14 <= r + n) s->nose = s16le(p + 12);
+        if (r[0] == 0x11 ? n >= 33 : n == 64) {            /* on the cable 0 to 10 while it charges, 11 full */
+            const int l = p[29] & 15; s->cable = p[29] >> 4 & 1; s->battery = (u8)(l < 10 ? l * 10 + 5 : 100); }
         return 1;
     }
     if (kind == PAD_KIND_DS5) {
-        if (n >= 10 && r[0] == 0x01 && n < 64) {           /* the short Bluetooth report has the DualShock 4 order */
+        if (n >= 10 && r[0] == 0x01 && n != 64) {          /* the short Bluetooth report has the DualShock 4 order; Windows hands it over as long as the longest one */
             ps_sticks(r + 1, s);
-            s->buttons = ps_buttons(r[5], r[6]);
+            s->buttons = ps_buttons(r[5], r[6]); s->touch = r[7] >> 1 & 1;
             s->lt = r[8]; s->rt = r[9];
             return 1;
         }
@@ -122,7 +141,11 @@ int pad_hid_parse(int kind, const pad_nsw_cal* cal, const u8* r, u32 n, pad_hid_
         ps_sticks(p, s);
         s->lt = p[4]; s->rt = p[5];
         s->buttons = ps_buttons(p[7], p[8]);
+        s->touch = p[9] >> 1 & 1; s->mic = p[9] >> 2 & 1;
         if (p + 17 <= r + n) s->nose = s16le(p + 15);
+        if (p + 53 <= r + n) {                             /* tenths; above: 0 runs on its battery, 1 charges, 2 is full, the rest are faults */
+            const int l = p[52] & 15, how = p[52] >> 4;
+            if (how < 3) { s->battery = (u8)(how == 2 || l >= 10 ? 100 : l * 10 + 5); s->cable = how != 0; } }
         return 1;
     }
     if (kind == PAD_KIND_NSW) {
@@ -162,37 +185,6 @@ int pad_hid_parse(int kind, const pad_nsw_cal* cal, const u8* r, u32 n, pad_hid_
     return 0;
 }
 
-u32 pad_hid_crc32(u8 first, const u8* p, u32 n)
-{
-    u32 c = 0xFFFFFFFFu;
-    for (u32 i = 0; i <= n; i++) {
-        c ^= i ? p[i - 1] : first;
-        for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
-    }
-    return ~c;
-}
-
-/* Rumble report for a PlayStation pad; returns its length. lo = the large motor, hi = the small one. */
-u32 pad_hid_ps_rumble(int kind, int bluetooth, u8 lo, u8 hi, u8 out[78])
-{
-    memset(out, 0, 78);
-    u32 n;
-    if (kind == PAD_KIND_DS4) {
-        if (!bluetooth) { out[0] = 0x05; out[1] = 0x01; out[4] = hi; out[5] = lo; return 32; }
-        out[0] = 0x11; out[1] = 0xC4; out[3] = 0x01; out[6] = hi; out[7] = lo; n = 78;
-    } else {
-        const u32 at = bluetooth ? 2u : 1u;
-        out[0] = bluetooth ? 0x31 : 0x02;
-        if (bluetooth) out[1] = 0x02;
-        out[at] = 0x03;                                    /* motors driven as on a DualShock 4 */
-        out[at + 2] = hi; out[at + 3] = lo;
-        if (!bluetooth) return 48;
-        n = 78;
-    }
-    const u32 crc = pad_hid_crc32(0xA2, out, n - 4);
-    for (int i = 0; i < 4; i++) out[n - 4 + i] = (u8)(crc >> (8 * i));
-    return n;
-}
 
 /* Four bytes per side: high-band frequency and strength, low-band frequency and strength. */
 void pad_hid_nsw_rumble(double lo, double hi, u8 out[4])
@@ -264,9 +256,33 @@ typedef struct {
     PHIDP_PREPARSED_DATA pp;           /* a KIND_GUESS: how to read its reports, its axes' ends, which of them have been near their middle */
     LONG lo[6], hi[6]; u32 have, live; int cross_lo, cross_n;
     char name[256];
+    /* a PlayStation pad: what the title wants of it, under the lock, and what it was told */
+    pad_feel feel; ULONGLONG feel_at; volatile LONG player, mic_light; volatile LONG mic_presses;
+    pad_ps_state told; u8 seq, fine, lights_mine, writing, fails; ULONGLONG write_at, retry_at; OVERLAPPED wo; u8 wbuf[1024];
+    volatile LONG calm;                /* the end was asked for, and it has had its last report */
+    u8 mac[6]; u32 pid, clock; int sim; ULONGLONG since;
 } hid_slot;
 enum { KIND_GUESS = 5 };               /* not in PAD_KIND_*: the others see an Xbox pad */
 static hid_slot s_slot[PAD_HID_SLOTS];
+static volatile LONG s_quiet, s_triggers, s_lights;      /* the end; the player's settings */
+
+/* ---- the pad that is not there (pad_sim.h) ---- */
+static FILE* s_sim_log;
+static int sim_read(hid_slot* h, u8* buf, DWORD ms)
+{
+    static pad_sim_state s; static int there = 1; static ULONGLONG at; static const char* path; const ULONGLONG now = GetTickCount64();
+    WaitForSingleObject(h->wake, ms < 4 ? ms : 4);
+    if (!at || now - at >= 15) {
+        if (!at) { path = getenv("PAD_SIM_FILE"); pad_sim_read_line("0", &s); } at = now;
+        FILE* f = path ? fopen(path, "rb") : NULL; if (f) { char b[128]; b[fread(b, 1, sizeof b - 1, f)] = 0; fclose(f); if (b[0]) there = pad_sim_read_line(b, &s); } }
+    return there ? (int)pad_sim_report(h->kind, h->bluetooth, &s, (u32)(now - h->since), buf) : -1;
+}
+static void sim_write(hid_slot* h, const u8* r, u32 n)
+{
+    char say[400]; pad_ps_say(r, n, say, sizeof say); if (!s_sim_log) return;
+    fprintf(s_sim_log, "%llu", GetTickCount64() - h->since); for (u32 i = 0; i < n; i++) fprintf(s_sim_log, i ? "%02X" : " %02X", r[i]);
+    fprintf(s_sim_log, " %s\n", say); fflush(s_sim_log);
+}
 
 static int hid_write(hid_slot* h, const u8* data, u32 n)
 {
@@ -289,6 +305,7 @@ static int hid_write(hid_slot* h, const u8* data, u32 n)
 /* One input report, waiting up to `ms`; its length, 0 = none in time, -1 = the pad is gone. */
 static int hid_read(hid_slot* h, u8* buf, u32 cap, DWORD ms)
 {
+    if (h->sim) return sim_read(h, buf, ms);
     OVERLAPPED ov = {0};
     ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     DWORD got = 0; int r;
@@ -345,18 +362,79 @@ static void nsw_start(hid_slot* h)
     a = 0x30; nsw_command(h, 0x03, &a, 1, NULL, 0);        /* full reports, 60 a second */
 }
 
-static void hid_send_rumble(hid_slot* h, u32 v)
+static void nsw_send_rumble(hid_slot* h, u32 v)
 {
-    if (h->kind == PAD_KIND_NSW) {
-        u8 o[10] = { 0x10, (u8)(h->counter++ & 15u) };
-        pad_hid_nsw_rumble((v >> 16) / 65535.0, (v & 0xFFFFu) / 65535.0, o + 2);
-        memcpy(o + 6, o + 2, 4);
-        hid_write(h, o, 10);
+    u8 o[10] = { 0x10, (u8)(h->counter++ & 15u) };
+    pad_hid_nsw_rumble((v >> 16) / 65535.0, (v & 0xFFFFu) / 65535.0, o + 2);
+    memcpy(o + 6, o + 2, 4);
+    hid_write(h, o, 10);
+}
+
+/* ---- a PlayStation pad: what it should be told now ---- */
+enum { FEEL_LASTS = 500, LIGHT_SHOW = 4000 };
+static void ps_wanted(hid_slot* h, ULONGLONG now, pad_ps_state* s)
+{
+    static const u8 own[5][3] = { { 0, 0, 64 }, { 0, 32, 255 }, { 255, 0, 0 }, { 0, 255, 0 }, { 255, 0, 160 } };      /* the console's order: blue, red, green, pink */
+    static const pad_trigger loose; pad_feel f; const int over = s_quiet != 0; const u32 motors = over ? 0 : (u32)h->rumble; const int player = over ? 0 : (int)h->player;
+    AcquireSRWLockShared(&h->lock); f = h->feel; const int fresh = !over && h->feel_at && now - h->feel_at < FEEL_LASTS; ReleaseSRWLockShared(&h->lock);
+    *s = h->told; s->wake = 0;
+    if (motors || s->motors) { s->motors = h->fine ? 2 : 1; s->lo = (u8)(motors >> 24); s->hi = (u8)(motors >> 8); }
+    if (h->kind == PAD_KIND_DS5) {
+        const int percent = (int)s_triggers; if (percent > 0) s->triggers = 1;      /* also the first time: what another program left there goes */
+        if (s->triggers) { pad_ps_trigger(fresh ? &f.lt : &loose, percent, s->lt); pad_ps_trigger(fresh ? &f.rt : &loose, percent, s->rt); }
+        if (h->mic_light) s->mic = (u8)(over ? 1 : h->mic_light); }
+    if (s_lights || s->light) {                /* switched off, or the end: the blue it had before anybody asked */
+        const u8* c = own[s_lights && player >= 0 && player <= 4 ? player : 0]; const int mine = s_lights && fresh && f.light;
+        if (h->kind == PAD_KIND_DS5 && !h->lights_mine) {      /* over Bluetooth it shows its own blue first and listens to nobody until that is over (SDL's rule: 3.4 s on its own clock) */
+            if (h->bluetooth && h->clock < 10200000u && now - h->since < LIGHT_SHOW) return;
+            s->wake = 1; return; }
+        s->light = 1; s->r = mine ? f.r : c[0]; s->g = mine ? f.g : c[1]; s->b = mine ? f.b : c[2];
+        if (h->kind == PAD_KIND_DS5) s->lamps = (u8)(1 + (s_lights && player >= 0 && player <= 4 ? player : 0)); }
+}
+static void ps_failed(hid_slot* h, ULONGLONG now, DWORD error)      /* nobody knows what it has now: all of it again, in a moment; one that never takes any is left in peace */
+{
+    static int said; if (said++ < 4) { printf("[cellPad] the controller did not take a report (error %lu)\n", error); fflush(stdout); }
+    memset(&h->told, 0, sizeof h->told); h->told.motors = 1; h->told.lo = 1; if (h->fails < 255) h->fails++; h->retry_at = now + (h->fails < 5 ? 1000 : 30000);
+}
+/* Sends what is new. The write goes on by itself; the next report waits until this one is out. */
+static void ps_tell(hid_slot* h, ULONGLONG now)
+{
+    if (h->writing) {
+        DWORD done; const BOOL ok = GetOverlappedResult(h->dev, &h->wo, &done, FALSE);
+        if (!ok && GetLastError() == ERROR_IO_INCOMPLETE) { if (now - h->write_at > 1000) CancelIoEx(h->dev, &h->wo); return; }
+        h->writing = 0; if (ok) h->fails = 0; else ps_failed(h, now, GetLastError()); }
+    if (now < h->retry_at) return;
+    pad_ps_state s; ps_wanted(h, now, &s); const int motors = s.motors != h->told.motors || s.lo != h->told.lo || s.hi != h->told.hi;
+    if (!memcmp(&s, &h->told, sizeof s)) { if (s_quiet) InterlockedExchange(&h->calm, 1); return; }
+    if (now - h->write_at < (motors || s_quiet ? 8u : h->bluetooth ? 30u : 15u)) return;      /* motors first: the rest can wait for the next turn */
+    u8 o[78]; const u32 n = pad_ps_report(h->kind, h->bluetooth, &s, h->seq, o); h->seq = (h->seq + 1) & 15; h->write_at = now;
+    if (s.wake) { h->lights_mine = 1; s.wake = 0; }
+    h->told = s;
+    if (h->sim) { sim_write(h, o, n); return; }
+    const u32 len = h->out_len > n ? h->out_len : n; if (len > sizeof h->wbuf) { h->retry_at = ~0ull; return; }      /* Windows wants the device's full report length */
+    memset(h->wbuf, 0, len); memcpy(h->wbuf, o, n); const HANDLE e = h->wo.hEvent; memset(&h->wo, 0, sizeof h->wo); h->wo.hEvent = e; ResetEvent(e);
+    h->writing = 1; if (!WriteFile(h->dev, h->wbuf, len, NULL, &h->wo) && GetLastError() != ERROR_IO_PENDING) { h->writing = 0; ps_failed(h, now, GetLastError()); }
+}
+/* Reading the calibration switches a pad to its full reports over Bluetooth: motion, battery, touch pad. Some only answer the second time. */
+static int ps_full_reports(hid_slot* h, int tries)
+{
+    for (int i = 0; i < tries; i++) {
+        u8 f[64] = { (u8)(h->kind == PAD_KIND_DS4 ? 0x02 : 0x05) }; if (HidD_GetFeature(h->dev, f, h->kind == PAD_KIND_DS4 ? 37 : 41)) return 1; Sleep(20); }
+    return 0;
+}
+static void ps_start(hid_slot* h)
+{
+    h->fine = (u8)pad_ps_fine_motors(h->pid, NULL, 0); if (h->sim) { h->fine = h->kind == PAD_KIND_DS5; return; }
+    if (h->bluetooth) {
+        if (!ps_full_reports(h, 3)) { printf("[cellPad] the controller did not give its full reports yet\n"); fflush(stdout); }
+        wchar_t w[64] = L""; int k = 0;                    /* its address: twelve digits, whatever stands between them */
+        if (HidD_GetSerialNumberString(h->dev, w, sizeof w)) for (const wchar_t* c = w; *c && k < 12; c++) {
+            const int d = *c >= L'0' && *c <= L'9' ? *c - L'0' : (*c | 32) >= L'a' && (*c | 32) <= L'f' ? (*c | 32) - L'a' + 10 : -1; if (d >= 0) { h->mac[k / 2] = (u8)(h->mac[k / 2] << 4 | d); k++; } }
+        if (k != 12) memset(h->mac, 0, 6);
     } else {
-        u8 o[78];
-        const u32 n = pad_hid_ps_rumble(h->kind, h->bluetooth, (u8)(v >> 24), (u8)(v >> 8), o);
-        hid_write(h, o, n);
-    }
+        u8 f[64] = { (u8)(h->kind == PAD_KIND_DS4 ? 0x12 : 0x09) };
+        if (HidD_GetFeature(h->dev, f, h->kind == PAD_KIND_DS4 ? 16 : 20)) for (int i = 0; i < 6; i++) h->mac[i] = f[6 - i]; }
+    if (h->kind == PAD_KIND_DS5) { u8 f[64] = { 0x20 }; if (HidD_GetFeature(h->dev, f, 64)) h->fine = (u8)pad_ps_fine_motors(h->pid, f, 64); }
 }
 
 /* One report of an unknown controller. 0 = it holds nothing of ours. */
@@ -399,18 +477,19 @@ static DWORD WINAPI hid_pad_thread(LPVOID p)
 {
     hid_slot* h = (hid_slot*)p;
     static const char* const names[] = { "", "Xbox", "DualShock 4", "DualSense", "Switch Pro Controller", "a controller the game does not know" };
-    u8 buf[1024];
-    if (h->kind == PAD_KIND_NSW) nsw_start(h);
-    else if (h->kind != KIND_GUESS && h->bluetooth) {      /* reading the calibration switches to full reports */
-        u8 f[64] = { (u8)(h->kind == PAD_KIND_DS4 ? 0x02 : 0x05) };
-        HidD_GetFeature(h->dev, f, h->kind == PAD_KIND_DS4 ? 37 : 41);
-    }
-    printf("[cellPad] %s connected (%s), read directly\n", names[h->kind], h->kind == KIND_GUESS ? "its buttons guessed, from the first press on" : h->bluetooth ? "Bluetooth" : "USB");
+    u8 buf[1024]; const int ps = h->kind == PAD_KIND_DS4 || h->kind == PAD_KIND_DS5; h->since = GetTickCount64();
+    if (h->kind == PAD_KIND_NSW) nsw_start(h); else if (ps) ps_start(h);
+    printf("[cellPad] %s connected (%s%s), read directly\n", h->pid == 0x0DF2 ? "DualSense Edge" : names[h->kind], h->kind == KIND_GUESS ? "its buttons guessed, from the first press on" : h->bluetooth ? "Bluetooth" : "USB",
+           h->sim ? ", a simulated one" : h->fine ? ", the finer motors" : "");
     fflush(stdout);
-    ULONGLONG sent_at = 0; int silent = 0;
+    ULONGLONG sent_at = 0, short_at = 0; int silent = 0, asked = 0; pad_silence q; memset(&q, 0, sizeof q);
     for (;;) {
         const int n = hid_read(h, buf, sizeof buf, 100);
         if (n < 0) break;
+        if (ps && !n && pad_hid_silent(&q, NULL, GetTickCount64())) {      /* out of reach: it holds nothing, the gas neither */
+            AcquireSRWLockExclusive(&h->lock); pad_hid_state s = h->st; memset(&h->st, 0, sizeof h->st); h->st.motion = s.motion; h->st.flicks = s.flicks; h->st.battery = s.battery; h->st.cable = s.cable; ReleaseSRWLockExclusive(&h->lock); }
+        if (ps && n > 0 && h->bluetooth && buf[0] == 0x01 && asked < 2) {      /* still, or again, the short ones: ask again */
+            const ULONGLONG t = GetTickCount64(); if (!short_at) short_at = t; if (t - short_at > 2000) { short_at = t; asked++; ps_full_reports(h, 1); } }
         if (n > 0) {
             pad_hid_state s; silent = 0;
             if (h->kind == KIND_GUESS) {
@@ -421,6 +500,8 @@ static DWORD WINAPI hid_pad_thread(LPVOID p)
                 if (s.nose) h->motion = 1;                 /* copies of these pads have none: always 0 */
                 if (pad_hid_flick(&h->flick, s.nose, GetTickCount64())) h->flicks++;
                 s.motion = h->motion; s.flicks = h->flicks;
+                if (ps) { pad_hid_silent(&q, &s, GetTickCount64()); if (s.mic && !h->st.mic) InterlockedIncrement(&h->mic_presses); }
+                if (h->kind == PAD_KIND_DS5 && n >= 33 && buf[0] == 0x31) { const u8* t = buf + 2 + 27; h->clock = t[0] | (u32)t[1] << 8 | (u32)t[2] << 16 | (u32)t[3] << 24; }
                 AcquireSRWLockExclusive(&h->lock); h->st = s; ReleaseSRWLockExclusive(&h->lock);
                 InterlockedExchange(&h->connected, 1);
             } else if (h->kind == PAD_KIND_NSW && buf[0] == 0x3F) {   /* fell back to short reports */
@@ -430,18 +511,49 @@ static DWORD WINAPI hid_pad_thread(LPVOID p)
         const u32 want = (u32)InterlockedCompareExchange(&h->rumble, 0, 0);
         const ULONGLONG now = GetTickCount64();
         if (h->kind == KIND_GUESS) continue;                          /* no two of them shake the same way */
+        if (ps) { ps_tell(h, now); continue; }
         /* a Switch pad's motors run out by themselves: renewed while they should turn */
-        if (want != (u32)h->sent || (want && h->kind == PAD_KIND_NSW && now - sent_at > 40)) {
-            if (now - sent_at >= 8) { hid_send_rumble(h, want); h->sent = (LONG)want; sent_at = now; }
+        if (want != (u32)h->sent || (want && now - sent_at > 40)) {
+            if (now - sent_at >= 8) { nsw_send_rumble(h, want); h->sent = (LONG)want; sent_at = now; }
         }
+        if (s_quiet && !h->sent) InterlockedExchange(&h->calm, 1);
     }
     InterlockedExchange(&h->connected, 0);
     printf("[cellPad] %s gone\n", names[h->kind]); fflush(stdout);
-    CloseHandle(h->dev); CloseHandle(h->wake);
+    if (h->writing) { DWORD done; CancelIoEx(h->dev, &h->wo); GetOverlappedResult(h->dev, &h->wo, &done, TRUE); h->writing = 0; }
+    if (h->wo.hEvent) { CloseHandle(h->wo.hEvent); h->wo.hEvent = NULL; }
+    if (!h->sim) CloseHandle(h->dev); CloseHandle(h->wake);
     if (h->pp) { HidD_FreePreparsedData(h->pp); h->pp = NULL; }
     h->rumble = h->sent = 0; h->path[0] = 0;
     InterlockedExchange(&h->used, 0);
     return 0;
+}
+
+/* A slot as it is before its pad has said anything. The counts of presses go on: a page may be waiting for the next one. */
+static void hid_fresh(hid_slot* h, int kind, HANDLE d, u32 pid)
+{
+    h->kind = kind; h->dev = d; h->pid = pid; h->wake = CreateEventW(NULL, FALSE, FALSE, NULL); h->wo.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    h->connected = 0; h->rumble = h->sent = 0; h->counter = h->motion = h->flicks = 0; memset(&h->flick, 0, sizeof h->flick);
+    memset(&h->st, 0, sizeof h->st); h->st.battery = PAD_BATTERY_UNKNOWN; pad_hid_nsw_default_cal(&h->cal);
+    memset(&h->feel, 0, sizeof h->feel); h->feel_at = 0; h->player = 0; h->calm = 0; memset(&h->told, 0, sizeof h->told);
+    h->seq = h->fine = h->lights_mine = h->writing = h->fails = 0; h->write_at = h->retry_at = 0; memset(h->mac, 0, 6); h->clock = 0; h->sim = 0;
+}
+static int hid_run(hid_slot* h)
+{
+    HANDLE t = CreateThread(NULL, 0, hid_pad_thread, h, 0, NULL);
+    if (t) { SetThreadPriority(t, THREAD_PRIORITY_ABOVE_NORMAL); CloseHandle(t); return 1; }
+    CloseHandle(h->wake); CloseHandle(h->wo.hEvent); h->wo.hEvent = NULL; if (h->pp) { HidD_FreePreparsedData(h->pp); h->pp = NULL; } InterlockedExchange(&h->used, 0);
+    return 0;
+}
+static void sim_look(void)      /* PAD_SIM: put in at the start, and again when its file no longer says it is gone */
+{
+    const char* e = getenv("PAD_SIM"); if (!e || strncmp(e, "ds", 2) || (e[2] != '4' && e[2] != '5')) return;
+    for (int i = 0; i < PAD_HID_SLOTS; i++) if (s_slot[i].used && s_slot[i].sim) return;
+    const char* path = getenv("PAD_SIM_FILE"); FILE* f = path ? fopen(path, "rb") : NULL; if (f) { char b[8] = ""; (void)fread(b, 1, 4, f); fclose(f); if (!strcmp(b, "gone")) return; }
+    if (!s_sim_log && getenv("PAD_SIM_LOG")) s_sim_log = fopen(getenv("PAD_SIM_LOG"), "w");
+    for (int i = 0; i < PAD_HID_SLOTS; i++) {
+        hid_slot* h = &s_slot[i]; if (InterlockedCompareExchange(&h->used, 1, 0) != 0) continue;
+        h->pp = NULL; h->name[0] = 0; h->path[0] = 0; hid_fresh(h, e[2] == '5' ? PAD_KIND_DS5 : PAD_KIND_DS4, NULL, e[2] == '5' ? 0x0CE6 : 0x09CC); h->bluetooth = strstr(e, "bt") != NULL; h->sim = 1; hid_run(h); return; }
 }
 
 static int hid_guesses(void) { static int on = -1; if (on < 0) { const char* e = getenv("PAD_GUESS"); on = e && e[0] == '1'; } return on; }      /* off until such a pad has been tried */
@@ -453,7 +565,7 @@ static int hid_try_open(const wchar_t* path, const char* unknown)
     HANDLE q = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     if (q == INVALID_HANDLE_VALUE) return 0;
     HIDD_ATTRIBUTES at; at.Size = sizeof at;
-    int kind = HidD_GetAttributes(q, &at) ? pad_hid_kind_of(at.VendorID, at.ProductID) : 0;
+    int kind = HidD_GetAttributes(q, &at) ? pad_hid_kind_of(at.VendorID, at.ProductID) : 0; const u32 pid = kind ? at.ProductID : 0;
     CloseHandle(q);
     if (!kind && unknown) kind = KIND_GUESS;
     if (!kind) return 0;
@@ -461,7 +573,11 @@ static int hid_try_open(const wchar_t* path, const char* unknown)
                            FILE_FLAG_OVERLAPPED, NULL);
     if (d == INVALID_HANDLE_VALUE && kind == KIND_GUESS)   /* some take nothing */
         d = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
-    if (d == INVALID_HANDLE_VALUE) return 0;               /* another program keeps it to itself (DS4Windows) */
+    if (d == INVALID_HANDLE_VALUE) {                       /* another program keeps it to itself (DS4Windows): its own copy of it plays */
+        static u32 told[8]; static int n; u32 x = 2166136261u; for (const wchar_t* c = path; *c; c++) x = (x ^ (u32)*c) * 16777619u;
+        int new_one = kind != KIND_GUESS && n < 8; for (int i = 0; i < n; i++) if (told[i] == x) new_one = 0;
+        if (new_one) { told[n++] = x; printf("[cellPad] maker 054C or 057E number %04X is there, but another program keeps it to itself (error %lu)\n", pid, GetLastError()); fflush(stdout); }
+        return 0; }
     PHIDP_PREPARSED_DATA pp = NULL; HIDP_CAPS caps = {0};
     if (!HidD_GetPreparsedData(d, &pp) || HidP_GetCaps(pp, &caps) != HIDP_STATUS_SUCCESS ||
         caps.UsagePage != 1 || (caps.Usage != 4 && caps.Usage != 5) || !caps.InputReportByteLength) {
@@ -474,16 +590,12 @@ static int hid_try_open(const wchar_t* path, const char* unknown)
         if (InterlockedCompareExchange(&h->used, 1, 0) != 0) continue;
         h->pp = NULL; h->name[0] = 0;
         if (kind == KIND_GUESS) { strncpy_s(h->name, sizeof h->name, unknown, _TRUNCATE); if (!guess_open(h, d)) { InterlockedExchange(&h->used, 0); CloseHandle(d); return 0; } }
-        h->kind = kind; h->dev = d; h->wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+        hid_fresh(h, kind, d, pid);
         h->in_len = caps.InputReportByteLength; h->out_len = caps.OutputReportByteLength;
-        h->bluetooth = kind == PAD_KIND_NSW ? h->in_len != 64 : h->in_len != 64;
-        h->connected = 0; h->rumble = h->sent = 0; h->counter = h->motion = h->flicks = 0; memset(&h->flick, 0, sizeof h->flick);
-        memset(&h->st, 0, sizeof h->st); pad_hid_nsw_default_cal(&h->cal);
+        h->bluetooth = h->in_len != 64;
         wcsncpy_s(h->path, 512, path, _TRUNCATE);
         HidD_SetNumInputBuffers(d, 8);
-        HANDLE t = CreateThread(NULL, 0, hid_pad_thread, h, 0, NULL);
-        if (t) { SetThreadPriority(t, THREAD_PRIORITY_ABOVE_NORMAL); CloseHandle(t); return 1; }
-        CloseHandle(h->wake); if (h->pp) { HidD_FreePreparsedData(h->pp); h->pp = NULL; } InterlockedExchange(&h->used, 0);
+        if (hid_run(h)) return 1;
         break;
     }
     CloseHandle(d);
@@ -528,7 +640,7 @@ static DWORD WINAPI hid_scan_thread(LPVOID p)
     (void)p; static struct { wchar_t path[512]; char name[256]; int told; } others[8]; static int n_others;      /* the unknown ones seen so far */
     GUID g; HidD_GetHidGuid(&g);
     for (;;) {
-        int free_slot = 0;
+        int free_slot = 0; sim_look();
         for (int i = 0; i < PAD_HID_SLOTS; i++) free_slot |= !s_slot[i].used;
         HDEVINFO di = free_slot ? SetupDiGetClassDevsW(&g, NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) : INVALID_HANDLE_VALUE;
         if (di != INVALID_HANDLE_VALUE) {
@@ -569,12 +681,29 @@ int pad_hid_get(int slot, pad_hid_state* out, int* kind)
     *kind = h->kind == KIND_GUESS ? PAD_KIND_XBOX : h->kind;
     return 1;
 }
-static volatile LONG s_quiet;
 void pad_hid_quiet(u32 ms)
 {
     int turns = 1; InterlockedExchange(&s_quiet, 1);
-    for (int i = 0; i < PAD_HID_SLOTS; i++) { InterlockedExchange(&s_slot[i].rumble, 0); if (s_slot[i].used && s_slot[i].wake) SetEvent(s_slot[i].wake); }
-    for (u32 t = 0; turns && t < ms; t += 5) { turns = 0; for (int i = 0; i < PAD_HID_SLOTS; i++) turns |= s_slot[i].used && s_slot[i].sent; if (turns) Sleep(5); }
+    for (u32 t = 0; turns && t < ms; t += 5) {
+        turns = 0; for (int i = 0; i < PAD_HID_SLOTS; i++) { hid_slot* h = &s_slot[i]; InterlockedExchange(&h->rumble, 0); if (h->used && h->connected && !h->calm && h->kind != KIND_GUESS) { turns = 1; if (h->wake) SetEvent(h->wake); } }
+        if (turns) Sleep(5); }
+}
+void pad_hid_set(int trigger_percent, int lights) { s_triggers = trigger_percent; s_lights = !!lights; }
+void pad_hid_player(int slot, int player) { s_slot[slot].player = player; }
+void pad_hid_feel(int slot, const pad_feel* f)
+{
+    static const pad_feel none; hid_slot* h = &s_slot[slot]; if (!f) f = &none;
+    if (!h->used || !h->connected || s_quiet) return;
+    AcquireSRWLockExclusive(&h->lock); const int fresh = memcmp(&h->feel, f, sizeof *f) != 0; h->feel = *f; h->feel_at = GetTickCount64(); ReleaseSRWLockExclusive(&h->lock);
+    if (fresh && h->wake) SetEvent(h->wake);
+}
+u32 pad_hid_mic_presses(int slot) { u32 n = 0; for (int i = 0; i < PAD_HID_SLOTS; i++) if (slot < 0 || i == slot) n += (u32)s_slot[i].mic_presses; return n; }
+void pad_hid_mic_light(int slot, int on) { for (int i = 0; i < PAD_HID_SLOTS; i++) if (slot < 0 || i == slot) s_slot[i].mic_light = on ? 2 : 1; }
+int pad_hid_same(int slot)
+{
+    const hid_slot* h = &s_slot[slot]; static const u8 none[6]; if (!h->used || !h->connected || !h->bluetooth || !memcmp(h->mac, none, 6)) return 0;
+    for (int i = 0; i < PAD_HID_SLOTS; i++) { const hid_slot* o = &s_slot[i]; if (i != slot && o->used && o->connected && !o->bluetooth && !memcmp(h->mac, o->mac, 6)) return i + 1; }
+    return 0;
 }
 void pad_hid_rumble(int slot, u16 lo, u16 hi)
 {
@@ -588,4 +717,10 @@ void pad_hid_start(void) {}
 int  pad_hid_get(int slot, pad_hid_state* out, int* kind) { (void)slot; (void)out; (void)kind; return 0; }
 void pad_hid_rumble(int slot, u16 lo, u16 hi) { (void)slot; (void)lo; (void)hi; }
 void pad_hid_quiet(u32 ms) { (void)ms; }
+void pad_hid_set(int trigger_percent, int lights) { (void)trigger_percent; (void)lights; }
+void pad_hid_player(int slot, int player) { (void)slot; (void)player; }
+void pad_hid_feel(int slot, const pad_feel* f) { (void)slot; (void)f; }
+u32  pad_hid_mic_presses(int slot) { (void)slot; return 0; }
+void pad_hid_mic_light(int slot, int on) { (void)slot; (void)on; }
+int  pad_hid_same(int slot) { (void)slot; return 0; }
 #endif

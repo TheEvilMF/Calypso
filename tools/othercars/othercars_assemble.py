@@ -1,4 +1,4 @@
-"""Makes the full cars the others are shown as (fullcar.py) on the player's PC, from his own disc and, for the three new cars, from newcars\\.
+"""Makes the full cars the others are shown as (fullcar.py) on the player's PC, from his own disc and, for the new cars, from newcars\\.
 
   python -I othercars_assemble.py <disc> <newcars> <out> [--check] [--jobs n]      e.g.  game\\disc  newcars  othercars
   python -I othercars_assemble.py --root <folder> [--check]                        the same three places below <folder>
@@ -8,7 +8,7 @@ othercars.stamp goes away first and comes last; the program takes only what stan
 Output: `cars <done> <total> <name>` for the bar; every other line is a sentence for the player. Ends with 0 all there | 1 some could not be made (or, with --check, something is to be made) | 2 the game's files are missing | 4 no room | 6 no writing."""
 import argparse, errno, glob, hashlib, json, os, shutil, sys, tempfile, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-CARS = 'darkside crimson bullet tankcar sweet towtruck cab muscle suv roadboat classic esport ambu commvan hearse axel heli'.split(); NEW = ('crazy8', 'yjacket', 'twister')
+CARS = 'darkside crimson bullet tankcar sweet towtruck cab muscle suv roadboat classic esport ambu commvan hearse axel heli'.split()
 HOMES = ('game/BCUS98106/USRDIR', 'PS3_GAME/USRDIR'); STAMP, LIST = 'othercars.stamp', 'othercars.json'
 
 def print_of(paths):
@@ -39,14 +39,20 @@ def one(name, near, far, out):
     except Exception as e: return name, 0, '%s: %s' % (type(e).__name__, e)
     finally: shutil.rmtree(tmp, ignore_errors=True)
 
+def ours(new):
+    """the new cars there are: those in newcars.stamp, whatever their number"""
+    try: L = open(os.path.join(new, 'newcars.stamp'), encoding='utf-8').read().split('\n')[1:]
+    except (OSError, ValueError): return []
+    return list(dict.fromkeys(l.split(' ')[0] for l in L if l.count(' ') > 3 and l.split(' ')[0].isalnum()))
+
 def find(disc, new):
     L = {}
     for c in CARS:
         p = [next((q for h in HOMES for q in [os.path.join(disc, h, k, c + '.psarc')] if os.path.isfile(q)), None) for k in ('cars', 'rcars')]
         if all(p): L[c] = p
-    for c in NEW:
+    for c in ours(new):
         p = [os.path.join(new, c, k, c + '.psarc') for k in ('cars', 'rcars')]
-        if os.path.isfile(os.path.join(new, 'newcars.stamp')) and all(map(os.path.isfile, p)): L[c] = p
+        if all(map(os.path.isfile, p)): L[c] = p
     return L
 
 def main():

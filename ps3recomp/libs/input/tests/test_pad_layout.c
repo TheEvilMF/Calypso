@@ -1,7 +1,7 @@
 /* The controller's own layout (input.cfg pad.*) belongs to driving: in menus every controller has its usual buttons. With the layout of the player who could no longer reach the tab CREATE GAME: what the
  * title reads (cellPadGetData) from an Xbox controller and from a PlayStation one, a button held across the change, triggers as buttons, two players of whom one has a page, and no pad line at all.
  *
- *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_layout.c user32.lib /Fe:test_pad_layout.exe && test_pad_layout.exe
+ *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_layout.c libs/input/pad_hid.c libs/input/pad_ps.c libs/input/pad_sim.c user32.lib /Fe:test_pad_layout.exe && test_pad_layout.exe
  */
 #define pad_hid_get    test_hid_get
 #define pad_hid_start  test_hid_start
@@ -28,6 +28,7 @@ u32 cellGcm_flip_request_count(void) { return 0; }
 void spu_coh_notify_write(uint32_t a) { (void)a; }
 void spu_lockline_lock(void) {}
 void spu_lockline_unlock(void) {}
+void ps3_at_leave(void (*f)(void)) { (void)f; }
 
 static XINPUT_GAMEPAD xb; static struct { int on; pad_hid_state s; } ds;
 static DWORD WINAPI xi_get(DWORD i, XINPUT_STATE* st) { if (i) return ERROR_DEVICE_NOT_CONNECTED; memset(st, 0, sizeof *st); st->Gamepad = xb; return ERROR_SUCCESS; }

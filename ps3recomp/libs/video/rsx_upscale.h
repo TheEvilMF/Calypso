@@ -52,7 +52,7 @@ extern int g_ups_on;                                        /* 0: nothing below 
 extern int g_ups_bias;                                      /* of the draw in hand: which mip bias its samplers take (0: none) */
 extern int g_ups_sun;                                       /* the draw in hand overwrites the stencil: ups_numbers first */
 float ups_bias(int index);
-void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready);       /* the frame border. q: of the finished picture, quarters of the title's, 0: there is no place for a library now; ready: the finishing chain is there (until then a library is only opened) */
+void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready);       /* the frame border. q: of the finished picture, quarters of the title's (above bit 8 what a wide picture has more across: LD_SA in rsx_live_draw.c), 0: there is no place for a library now; ready: the finishing chain is there (until then a library is only opened) */
 uint32_t ups_scene_q(void);                                 /* the size of the next frame's scene in quarters, 0: the same as the picture's */
 extern int g_ups_scene;                                     /* the scene is being drawn: from its first draw with a depth test to ups_picture */
 void ups_live(const char* text);                            /* the test keys of the live-settings file */

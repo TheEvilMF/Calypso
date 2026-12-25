@@ -108,7 +108,7 @@ static int evl_lays_particles(void) { g_evl_own = 0; if (!ev_on() || g_ups_on ||
     for (u32 i = 0; i < g_ev.n_part; i++) if (g_ev.part[i].run == evl_run) return g_evl_own = ev_live("light.edges", 1.0f) > 0.0f; return 0; }
 static void evl_run(int stage)
 {
-    enum { AW = 640, AH = 352 };      /* the air's picture, at every size of the scene */
+    enum { AH = 352 }; const u32 CW = LD_SA(LD_SQ(&g.surfaces[g_ev.sa])), AW = 4u * CW;      /* the air's picture, at every size of the scene: 640 x 352 at 16:9, as many more across as the picture is wider; the cells' is a quarter of it */
     static u32 sun_frame = ~0u, air_frame = ~0u, flip; ev_pass* P = g_evl_pass; ev_tex *t[6], *x[6];
     const float sun = ev_live("light.sun", 1.0f), lamp = ev_live("light.lamp", 1.0f), fire = ev_live("light.fire", 1.0f), bounce = ev_live("light.bounce", 1.0f), glow = ev_live("light.glow", 1.0f), debug = ev_live("light.debug", 0.0f);
     float u[64] = {0};
@@ -121,8 +121,8 @@ static void evl_run(int stage)
         static LARGE_INTEGER last, fq; LARGE_INTEGER now; if (!fq.QuadPart) QueryPerformanceFrequency(&fq); QueryPerformanceCounter(&now); const double gone = (double)(now.QuadPart - last.QuadPart) * 1000.0 / (double)fq.QuadPart; last = now;
         const float ms = gone > 0.5 ? gone < 50.0 ? (float)gone : 50.0f : 0.5f;      /* what comes and goes does so in ms, at every frame rate */
         evl_balls(); flip ^= 1u; const int fires = fire > 0.0f && g_ev.nfire[0] > 0.0f;
-        ev_tex *cells = evl_get("evl cells", 160, 88), *flux = evl_get(flip ? "evl flux 1" : "evl flux 0", 80, 4), *flux_old = evl_get(flip ? "evl flux 0" : "evl flux 1", 80, 4), *shade = ev_get("evl shade", AW, AH, DXGI_FORMAT_R8G8B8A8_UNORM), *shade2 = ev_get("evl shade 2", AW, AH, DXGI_FORMAT_R8G8B8A8_UNORM);
-        ev_tex *src[2] = { evl_get("evl src", 64, 36), evl_get("evl src at", 64, 36) }, *bn[2] = { evl_get("evl bounce", 160, 88), evl_get("evl bounce to", 160, 88) }, *air[4] = { evl_get("evl air", AW, AH), evl_get("evl air fire", AW, AH), evl_get("evl round", AW, AH), evl_get("evl round to", AW, AH) }, *sa = evl_get("evl sun", AW, AH);
+        ev_tex *cells = evl_get("evl cells", CW, 88), *flux = evl_get(flip ? "evl flux 1" : "evl flux 0", 80, 4), *flux_old = evl_get(flip ? "evl flux 0" : "evl flux 1", 80, 4), *shade = ev_get("evl shade", AW, AH, DXGI_FORMAT_R8G8B8A8_UNORM), *shade2 = ev_get("evl shade 2", AW, AH, DXGI_FORMAT_R8G8B8A8_UNORM);
+        ev_tex *src[2] = { evl_get("evl src", 64, 36), evl_get("evl src at", 64, 36) }, *bn[2] = { evl_get("evl bounce", CW, 88), evl_get("evl bounce to", CW, 88) }, *air[4] = { evl_get("evl air", AW, AH), evl_get("evl air fire", AW, AH), evl_get("evl round", AW, AH), evl_get("evl round to", AW, AH) }, *sa = evl_get("evl sun", AW, AH);
         if (!cells || !flux || !flux_old || !shade || !shade2 || !src[0] || !src[1] || !bn[0] || !bn[1] || !air[0] || !air[1] || !air[2] || !air[3] || !sa) return;
         float four[4] = { -1, -1, -1, -1 }; if (fires) evl_four(four);
         const float much = fires ? fire * ev_live("light.fire.much", 16.0f) : 0.0f; const int sun_there = sun_frame == g_ld_frames;

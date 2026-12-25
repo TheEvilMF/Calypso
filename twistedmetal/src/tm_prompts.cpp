@@ -50,6 +50,7 @@ extern void (*ppu_fs_path_hook)(const char* guest, char* host, size_t cap);
 uint32_t tm_mouse_act(int a, int layout);      /* tm_mouse.cpp: PS3 buttons, and the sticks from bit 16 on */
 void tm_newcars_movie(std::vector<uint8_t>& movie);      /* tm_newcars_movie.cpp: names and pictures of the new cars */
 void tm_designs_movie(std::vector<uint8_t>& movie);      /* tm_designs_film.cpp: the paint shop, one line higher */
+void tm_quit_movie(std::vector<uint8_t>& movie);         /* tm_quit_row.cpp: the fifth row of the main menu */
 void tm_balance_movie(std::vector<uint8_t>& movie);      /* tm_balance.cpp: the lines that say which numbers a room plays with */
 
 bool tm_lobby_tag(std::vector<uint8_t>& o, const uint8_t* tag, size_t n);      /* tm_lobby.cpp: the bars of the list of online games */
@@ -125,7 +126,7 @@ bool patch_movie(const std::string& from, const std::string& to)
     if (const char* e = getenv("LD_FULL_FRAME"); e && atoi(e)) {      /* DISPLAY without its row Screen Borders (tm_game_pages.cpp): Radar Options stands 43 higher, no gap. Here and not by script: a clip a script has moved is out of the page's fade and stays unseen */
         static const uint8_t row[] = { 0x2E,0x5C,0,0x5E,5,0xC9,0x29,0xD4,0x4A,0x75,0x0E,0x0C,9,0x90,0,0x69,0,0x40,0x10,0,0,'r','a','d','a','r',0 };      /* in sprite 1392: x 38.5, y 320 */
         const auto at = std::search(o.begin(), o.end(), row, row + sizeof row); if (at != o.end()) { at[13] = 0x5A; at[14] = 0x40; } }      /* y 277 */
-    tm_balance_movie(o); tm_newcars_movie(o); tm_designs_movie(o);
+    tm_balance_movie(o); tm_newcars_movie(o); tm_designs_movie(o); tm_quit_movie(o);
     memcpy(o.data(), "GFX", 3); const uint32_t n = (uint32_t)o.size(); for (int i = 0; i < 4; i++) o[4 + i] = (uint8_t)(n >> (8 * i));
     const int e = write_file_safely_to(to.c_str(), o.data(), o.size(), nullptr); if (!e) return true;
     size_t was = 0; int no = 0; void* const old = read_file_safely(to.c_str(), &was, &no);      /* a full disc, or another program holds it: the one of the last start is as good */

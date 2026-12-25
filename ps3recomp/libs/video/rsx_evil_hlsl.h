@@ -20,7 +20,7 @@ static const char g_ev_head[] =
 "  float4 ev_cas[4][4];/* near shadow maps: rows for world.x, .y, .z and the rest: uv = p.x*[0] + p.y*[1] + p.z*[2] + [3], p from the eye; [i][3].w = 1: there */\n"
 "  float4 ev_casr[4];  /* their distances: begin, full, fade, end */\n"
 "  float4 ev_u[16];    /* the pass's own numbers */\n"
-"  float4 ev_nlamp;    /* x = how many lamps shine in this view (from EV_SUN on), at most 64 */\n"
+"  float4 ev_nlamp;    /* x = how many lamps shine in this view (from EV_SUN on), at most 64; y = width of the picture in square pixels / 1280 (2 at 32:9), z = 1 / y */\n"
 "  float4 ev_lamp[192];/* three each: place in the world, range | colour, cosine where the cone ends (-2: a round lamp) | way the light goes, cosine where it is full */\n"
 "  float4 ev_nfire;    /* x = how many places of ev_fire are in use (from EV_OPAQUE on; before that they are the last frame's) */\n"
 "  float4 ev_fire[32]; /* where fire, explosions and glows are: place in the world, radius (0 = nothing here, below 0 = it has just gone out) */\n"

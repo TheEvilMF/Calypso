@@ -41,23 +41,25 @@ TmCard tm_card_here(void)
     return c;
 }
 
-int tm_screen_lines(void* window)
+TmScreenSize tm_screen_size(void* window)
 {
     MONITORINFOEXW mi = {}; mi.cbSize = sizeof mi; DEVMODEW m = {}; m.dmSize = sizeof m;
     GetMonitorInfoW(MonitorFromWindow((HWND)window, MONITOR_DEFAULTTOPRIMARY), &mi);
-    if (!EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &m)) return 1080;
-    /* The mode's lines, whatever the scaling in Windows. A screen wider than 16:9 counts as the 16:9 one of its width: the scene is always 1280 x the scale across, however wide the picture. */
-    return (int)(std::max)(m.dmPelsHeight, m.dmPelsWidth * 9 / 16);
+    if (!EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &m)) return { 1920, 1080 };
+    return { (int)m.dmPelsWidth, (int)m.dmPelsHeight };      /* the mode's, whatever the scaling in Windows */
 }
 
-int tm_preset_best(const TmCard& c, int lines)
+int tm_preset_best(const TmCard& c, TmScreenSize s)
 {
     const uint64_t MB = 1ull << 20;
+    /* The lines count: a wide picture has more pixels across by itself (rsx_live_draw_across). On a screen that stands on its side the picture is no higher than 4:3.
+     * Those more pixels need a stronger card: 5120 x 1440 takes 1.4 times as long as 2560 x 1440 (12-24, RTX 4070 SUPER: 5.3 and 3.7 ms), so HIGH from 8.8 GB on there, from 6.6 at 3440 x 1440. */
+    const int lines = s.w ? (std::min)(s.h, s.w * 3 / 4) : s.h; const double more = s.w && s.h ? std::clamp(s.w / (s.h * 16.0 / 9), 1.0, 2.0) : 1.0;
     if (c.shared || c.own < 1000 * MB) return TM_PRESET_LOW;
-    return c.own < 5500 * MB || lines <= 1080 ? TM_PRESET_MEDIUM : TM_PRESET_HIGH;      /* a card sold with 6 GB says a little under 6000 MB */
+    return c.own < (uint64_t)(5500 + 3300 * (more - 1)) * MB || lines <= 1080 ? TM_PRESET_MEDIUM : TM_PRESET_HIGH;      /* a card sold with 6 GB says a little under 6000 MB */
 }
 
-std::string tm_presets_json(const TmCard& c, int lines)
+std::string tm_presets_json(const TmCard& c, TmScreenSize screen)
 {
     std::string name; for (char ch : c.name) if ((unsigned char)ch >= 0x20) { if (ch == '"' || ch == '\\') name += '\\'; name += ch; }
     std::string s = "\"card\":{\"name\":\"" + name + "\",\"memory\":" + std::to_string(c.own >> 20) + ",\"shared\":" + (c.shared ? "true" : "false") + "},\"sets\":[";
@@ -65,5 +67,5 @@ std::string tm_presets_json(const TmCard& c, int lines)
         s += std::string(&p == tm_presets ? "" : ",") + "{\"id\":\"" + p.id + "\"";
         for (int i = 0; i < TM_PRESET_KEYS; i++) s += std::string(",\"") + tm_preset_key[i] + "\":" + p.val[i];
         s += "}"; }
-    return s + "],\"best\":\"" + tm_presets[tm_preset_best(c, lines)].id + "\"";
+    return s + "],\"best\":\"" + tm_presets[tm_preset_best(c, screen)].id + "\"";
 }

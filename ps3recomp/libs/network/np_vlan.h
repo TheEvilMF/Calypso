@@ -45,6 +45,8 @@ void     np_vlan_handlers(np_vlan_packet_fn packet);
 int      np_vlan_side(const uint8_t ip[4], const void* data, uint32_t len);
 typedef void (*np_vlan_side_fn)(const uint8_t from_ip[4], const void* data, uint32_t len);
 void     np_vlan_side_handler(np_vlan_side_fn fn);
+#define NP_VLAN_VOICE 'V'     /* those that begin with this byte are speech (voice_chat.h) and have a handler of their own; np_share.h's begin with 1 to 5 */
+void     np_vlan_voice_handler(np_vlan_side_fn fn);
 
 /* How good the connection to a player is. */
 typedef struct {

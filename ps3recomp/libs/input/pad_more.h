@@ -25,6 +25,10 @@ void pad_ports_give(const u8* there, int controllers, int* of_port, int ports, i
 /* Port 0 has the keyboard with the mouse, too: 1 = they play, 0 = the controller. What was used last plays: key / button = one went
  * down just now (a moved mouse or stick is none); at most one change a second. As long as nothing was used: the controller. */
 int  pad_keys_play(int controller, int key, int button, unsigned long long ms);
+/* One controller seen twice: a PlayStation pad read directly, and the copy of it that Steam or DS4Windows makes. With every sweep, the buttons of the two:
+ * they are one when three presses in a row came on both within an eighth of a second, and until they are of two minds for half a second. */
+typedef struct { u16 same; u8 n, one, apart; unsigned long long at; } pad_twin;
+int  pad_twins(pad_twin* t, u16 a, u16 b, unsigned long long ms);
 
 /* ---- a controller that is gone in the middle of a match ----
  * The title pauses only when somebody presses START, so its port stays for some more packets, with START in the first of them. */

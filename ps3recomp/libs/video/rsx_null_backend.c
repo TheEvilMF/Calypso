@@ -311,6 +311,8 @@ int rsx_null_backend_init(u32 width, u32 height, const char* title)
             } }
         MONITORINFO mi; mi.cbSize = sizeof mi;
         const int have_mi = GetMonitorInfoA(mon, &mi);
+        if (!e && have_mi) {      /* no size of the player's on an ultrawide screen: three quarters of it, so in its shape; any other: the title's own size */
+            const u32 sw = (u32)(mi.rcMonitor.right - mi.rcMonitor.left), sh = (u32)(mi.rcMonitor.bottom - mi.rcMonitor.top); if (sw > 2u * sh && sh >= 720u) { width = sw * 3u / 4u; height = sh * 3u / 4u; } }
         const char* f = getenv("PS3_FULLSCREEN");
         if (f && atoi(f)) {
             if (have_mi) {

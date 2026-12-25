@@ -2,7 +2,9 @@
 #define RSX_LAYERS_H
 /* What lies over the finished frame, drawn into the back buffer in its own size just before Present. From below:
  *   RSX_LAYER_PAGE       the program's own page (PC SETTINGS): g_ovl in rsx_live_draw.c, in an HDR window part of the last pass (rsx_hdr.h)
+ *   RSX_LAYER_VOICE      who speaks
  *   RSX_LAYER_PLATE      a trophy just won
+ *   RSX_LAYER_SONG       the name of a new song (the player's own music)
  *   RSX_LAYER_DIALOG     dialogs and text fields
  *   RSX_LAYER_QUESTION   a question that has to be answered
  *   the performance display (rsx_perf.h)

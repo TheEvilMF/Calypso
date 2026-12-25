@@ -115,6 +115,7 @@ static void tm_abort_handler(int)
     void* frames[32];
     char name[160]; USHORT n = RtlCaptureStackBackTrace(0, 32, frames, NULL);
     for (USHORT i = 0; i < n; i++) fprintf(stderr, "[ABORT]   #%-2u %s\n", i, ps3_code_name(frames[i], name, sizeof name));
+    cellPad_at_end();      /* neither exit() nor the crash filter comes by here: the triggers of the controller would stay stiff */
     ps3_stdio_flush_crash();
     _exit(3);
 }
@@ -1162,6 +1163,8 @@ static DWORD WINAPI vblank_ticker(LPVOID)
             }
         }
         if (!rsx_ok && r == -2) tm_start_fail("THIS GRAPHICS CARD IS TOO OLD", "The game needs a newer one: on this card its picture would stay black.");
+        else if (HWND any = rsx_ok ? nullptr : CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, 8, 8, nullptr, nullptr, nullptr, nullptr); !rsx_ok && !any)      /* Linux without a screen for Wine: not the card's fault */
+            tm_start_fail("NO WINDOW COULD BE OPENED", "This desktop gave the game no window. On Linux it needs X11 or XWayland: see that DISPLAY is set.");
         else if (!rsx_ok) tm_start_fail("THE GRAPHICS CARD CANNOT RUN THE GAME", "The game needs a graphics card with DirectX 12.\nInstall the newest driver for your card, then start again.");
     } else {
         rsx_ok = (rsx_d3d12_backend_init(rsx_w, rsx_h, TM_WINDOW_TITLE) == 0);
@@ -1894,7 +1897,7 @@ int main(int argc, char** argv)
             fprintf(stderr,"\n[STACKOVERFLOW] infinite recursion detected; backtrace (RVAs):\n");
             void* fr[62]; char name[160]; USHORT n=ps3_backtrace_from(ep->ContextRecord,62,fr);
             for(USHORT i=0;i<n;i++) fprintf(stderr," %s",ps3_code_name(fr[i],name,sizeof name));
-            fprintf(stderr,"\n"); ps3_stdio_flush_crash(); ExitProcess(7);
+            fprintf(stderr,"\n"); cellPad_at_end(); ps3_stdio_flush_crash(); ExitProcess(7);
         }
         if (ep->ExceptionRecord->ExceptionCode == 0xC0000374u /*STATUS_HEAP_CORRUPTION: Windows ends the program without asking the filter*/) {
             tm_crash_filter(ep); ps3_stdio_flush_crash(); TerminateProcess(GetCurrentProcess(), 0xC0000374u);
@@ -1909,6 +1912,7 @@ int main(int argc, char** argv)
         USHORT n = RtlCaptureStackBackTrace(0, 32, fr, NULL); for (USHORT i = 0; i < n; i++) fprintf(stderr, "[CRT]   #%-2u %s\n", i, ps3_code_name(fr[i], name, sizeof name)); });
     _set_purecall_handler([] { fprintf(stderr, "\n[CRT] pure virtual call\n"); abort(); });
     fprintf(stderr, "[calypso] version %s\n", TM_VERSION);
+    if (const auto wine = (const char*(__cdecl*)(void))(void*)GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version")) fprintf(stderr, "[calypso] on Linux, Wine %s\n", wine());
     ps3_session_end_watch("Twisted Metal");
     setvbuf(stdout, NULL, _IONBF, 0);   /* unbuffered: don't lose prints on kill */
     /* The render thread first: window, graphics device and shaders come up while the game is loaded below. */

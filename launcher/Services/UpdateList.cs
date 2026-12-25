@@ -11,6 +11,9 @@ namespace Calypso;
 public sealed class UpdateList
 {
     public const string Mark = "CALYPSO-UPDATE-1";
+    /// <summary>The launcher itself. On Linux it lies in engine/, and its list says so: neither takes the other's.</summary>
+    public static string Launcher => Os.Linux ? "engine/linux/calypso" : "Calypso.exe";
+    static string Product => Os.Linux ? "Calypso-Linux" : "Calypso";
     public required string Version; public required string Id; public required string[] News;
     public required SortedDictionary<string, (long Bytes, string Sha)> Files;
     /// <summary>What is loaded: a zip with these files in it (each named by its checksum).</summary>
@@ -53,7 +56,7 @@ public sealed class UpdateList
             if (ec.KeySize != 256 || !ec.VerifyData(Encoding.ASCII.GetBytes(Mark + "\n").Concat(json).ToArray(), sig, HashAlgorithmName.SHA256)) throw new InvalidDataException("not signed by us");
         }
         var o = JsonNode.Parse(json)!.AsObject(); var version = o["version"]!.GetValue<string>();
-        if (o["product"]?.GetValue<string>() != "Calypso" || Number(version) == null) throw new InvalidDataException("not a version of Calypso");
+        if (o["product"]?.GetValue<string>() != Product || Number(version) == null) throw new InvalidDataException("not a version of Calypso");
         var files = new SortedDictionary<string, (long, string)>(StringComparer.OrdinalIgnoreCase); long all = 0;
         foreach (var (p, what) in o["files"]!.AsObject())
         {
@@ -69,7 +72,7 @@ public sealed class UpdateList
             packs.Add(k); inside.UnionWith(k.Inside);
         }
         if (files.FirstOrDefault(f => !inside.Contains(f.Value.Item2)) is { Key: not null } lost) throw new InvalidDataException("in no pack: " + lost.Key);
-        foreach (var must in new[] { "Calypso.exe", "engine/release.json", "ui/index.html" }) if (!files.ContainsKey(must)) throw new InvalidDataException(must + " is not in it");
+        foreach (var must in new[] { Launcher, "engine/release.json", "ui/index.html" }) if (!files.ContainsKey(must)) throw new InvalidDataException(must + " is not in it");
         return new UpdateList { Version = version, Id = o["id"]?.GetValue<string>() ?? "", News = (o["news"] as JsonArray ?? new()).Select(n => n!.GetValue<string>()).Take(2).ToArray(), Files = files, Packs = packs.ToArray() };
     }
 }

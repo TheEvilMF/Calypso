@@ -24,7 +24,8 @@ struct Donor { const char *engine, *fold; float semis; const char* without; };
 constexpr Donor DONORS[TM_NEWCARS] = {
     { "roadboat", "classic", 0.0f, nullptr },            /* Crazy 8: lumpy old hot rod */
     { "suv",      "muscle", -2.5f, "siren_outlaw" },     /* Yellow Jacket: big lazy V8 */
-    { "crimson",  "crimson", 4.0f, nullptr } };          /* Twister: racing engine */
+    { "crimson",  "crimson", 4.0f, nullptr },            /* Twister: racing engine */
+    { "muscle",   "muscle", -3.0f, nullptr } };          /* Dragula: Death Warrant's V8 with the blower, three semitones bigger (loops and gear changes as clean as the donor's: our notes) */
 
 /* Which of ours is called like the text at `name`? -1 = none. */
 int which(uint32_t name)
@@ -32,7 +33,7 @@ int which(uint32_t name)
     if (!name) return -1;
     char s[9]; uint32_t n = 0; while (n < 9 && (s[n] = (char)vm_read8(name + n))) n++;
     if (n == 9) return -1;                 /* ours have 8 letters at most */
-    for (uint32_t k = 0; k < TM_NEWCARS; k++) if (const TmNewCar* c = tm_newcar(TM_NEWCAR_FIRST + k)) if (!strcmp(s, c->file)) return (int)k;
+    for (uint32_t k = 0; k < TM_NEWCARS; k++) if (const TmNewCar* c = tm_newcar(tm_newcar_type(k))) if (!strcmp(s, c->file)) return (int)k;
     return -1;
 }
 /*
@@ -68,7 +69,7 @@ constexpr uint32_t XF_TABLE = 0x0191D528u, XF_ENTRY = 0x98u, XF_PLACES = 64u, XF
 bool reads(uint32_t at, const char* t) { do if (vm_read8(at++) != (uint8_t)*t) return false; while (*t++); return true; }
 bool shorter(int k)
 {
-    char his[40], ours[40]; snprintf(his, sizeof his, "audio/rcars/%s.xfx", DONORS[k].engine); snprintf(ours, sizeof ours, "audio/rcars/%s.xfx", tm_newcar(TM_NEWCAR_FIRST + (uint32_t)k)->file);
+    char his[40], ours[40]; snprintf(his, sizeof his, "audio/rcars/%s.xfx", DONORS[k].engine); snprintf(ours, sizeof ours, "audio/rcars/%s.xfx", tm_newcar(tm_newcar_type((uint32_t)k))->file);
     const uint32_t n = vm_read32(XF_COUNT), to = XF_TABLE + XF_ENTRY * n; uint32_t from = 0; if (n >= XF_PLACES) return false;
     for (uint32_t i = 0; i < n; i++) { const uint32_t e = XF_TABLE + XF_ENTRY * i; if (reads(e, ours)) return true; if (reads(e, his)) from = e; }
     const uint32_t d = from ? vm_read32(from + 0x80u) : 0, size = from ? vm_read32(from + 0x84u) : 0;
@@ -85,7 +86,7 @@ bool shorter(int k)
     for (uint32_t i = 0; i < XF_ENTRY; i += 4) vm_write32(to + i, i < 0x80u ? 0 : vm_read32(from + i));
     for (uint32_t i = 0; ours[i]; i++) vm_write8(to + i, (uint8_t)ours[i]);
     vm_write32(to + 0x80u, XF_COPY); vm_write32(XF_COUNT, n + 1u);
-    fprintf(stderr, "[newcars] sound: %s's engine, as others hear it, is %s without %s\n", tm_newcar(TM_NEWCAR_FIRST + (uint32_t)k)->file, his, DONORS[k].without); return true;
+    fprintf(stderr, "[newcars] sound: %s's engine, as others hear it, is %s without %s\n", tm_newcar(tm_newcar_type((uint32_t)k))->file, his, DONORS[k].without); return true;
 }
 /* The four functions spell the car's name (vehicle+0x79, 9 bytes, live fields behind it) into the name of the sound: it reads as the donor's while one of them runs. */
 void folding(ppu_context* ctx, void (*lifted)(ppu_context*))
@@ -118,7 +119,7 @@ void func_009C6070(ppu_context* ctx)
         const uint32_t b = 0x01926FD0u + 0x2Cu * i; if (vm_read32(b + 0x24u) != mem) continue;
         if (const int k = which(vm_read32(b + 8u)); k >= 0) {
             const bool ok = retune(mem, DONORS[k].semis); const uint32_t dir = vm_read32(b + 4u);
-            fprintf(stderr, "[newcars] sound: %s has the engine of %s/%s, %+.2f semitones (bank %u)%s\n", tm_newcar(TM_NEWCAR_FIRST + (uint32_t)k)->file, folder[dir < 5u ? dir : 0u], DONORS[k].engine, DONORS[k].semis, i,
+            fprintf(stderr, "[newcars] sound: %s has the engine of %s/%s, %+.2f semitones (bank %u)%s\n", tm_newcar(tm_newcar_type((uint32_t)k))->file, folder[dir < 5u ? dir : 0u], DONORS[k].engine, DONORS[k].semis, i,
                     ok ? "" : ": NOT a bank, left as it is"); }
         break; }
     func_009C6070_lifted(ctx); drain(ctx);

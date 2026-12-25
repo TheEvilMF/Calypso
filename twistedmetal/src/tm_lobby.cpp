@@ -25,6 +25,7 @@ bool tm_question_pointer(ppu_context* ctx, uint32_t page);      /* the same: the
 bool tm_menu_pointer(ppu_context* ctx, uint32_t page);          /* the same: the mouse on a page with a list */
 extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 extern "C" int cellPad_keyboard_player(int on); extern "C" int cellPad_controllers(void); extern "C" void cellPad_page_asks(uint32_t ports);      /* cellPad.h */
+void tm_quit_hook(void); void tm_quit_open(ppu_context* ctx, uint32_t page); bool tm_quit_chosen(ppu_context* ctx, uint32_t page);      /* tm_quit_row.cpp: the row QUIT GAME */
 bool tm_lobby_clip;                      /* the movie in use has the clip (set by tm_prompts.cpp) */
 
 namespace {
@@ -263,7 +264,7 @@ static void no_sony(ppu_context* ctx, uint32_t page)
     f.call(0x005E30CCu, page, menu, legend, put(f.local(0x40), "btn_select"), 0); f.call(0x005DEBC8u, page, menu, put(f.local(0x50), "legend.lgd4"), none, 0);
 }
 static void (*s_main_open)(ppu_context*), (*s_main_triangle)(ppu_context*);
-static void main_open(ppu_context* ctx) { const uint32_t page = (uint32_t)ctx->gpr[3]; s_main_open(ctx); drain(ctx); no_sony(ctx, page); }
+static void main_open(ppu_context* ctx) { const uint32_t page = (uint32_t)ctx->gpr[3]; tm_quit_open(ctx, page); s_main_open(ctx); drain(ctx); no_sony(ctx, page); }
 static void main_triangle(ppu_context*) {}      /* 0x0048FC10: the log in to Sony's network, or its page when one is in */
 void func_0048F1A8_lifted(ppu_context* ctx);
 void func_0048F1A8(ppu_context* ctx)      /* once a frame: which rows can be chosen */
@@ -278,6 +279,7 @@ void func_0048F1A8(ppu_context* ctx)      /* once a frame: which rows can be cho
 void func_0048FAA4_lifted(ppu_context* ctx);
 void func_0048FAA4(ppu_context* ctx)      /* a row is chosen */
 {
+    if (tm_quit_chosen(ctx, (uint32_t)ctx->gpr[3])) return;
     one_player(); s_page.wanted = 0; const uint32_t list = open_rows() || np_vlan_on() ? vm_read32((uint32_t)ctx->gpr[3] + 0x88u) : 0; const uint8_t row = list ? vm_read8(list + 0x30u) : 0;
     if (row == 1u && !np_vlan_on()) { tm_notice(SWITCHED_OFF); return; }
     if ((row == 1u || (row == 2u && !open_rows() && vm_read32(PADS) < 2u)) && !net_up()) { tm_notice(STARTING); return; }      /* MULTI-PLAYER would close again at once */
@@ -346,7 +348,7 @@ void tm_lobby_hook(void)      /* tm_game_pages.cpp: once, when the loader has re
 {
     const auto found = [](uint32_t a, void (*&was)(ppu_context*)) { was = (void (*)(ppu_context*))ppu_lookup_function(a); return was != nullptr; };
     if (!found(0x0048E9F0u, s_main_open) || !found(0x0048FC10u, s_main_triangle)) { fprintf(stderr, "[lobby] the main menu is not where it was: triangle is left alone\n"); fflush(stderr); }      /* both are called through the page's table only (0x00D07124, 0x00D07148) */
-    else { ppu_register_function(0x0048E9F0u, main_open); ppu_register_function(0x0048FC10u, main_triangle); }
+    else { ppu_register_function(0x0048E9F0u, main_open); ppu_register_function(0x0048FC10u, main_triangle); tm_quit_hook(); }
     if (!open_rows()) return;
     if (!found(0x004AA088u, s_mp_open) || !found(0x004AA644u, s_mp_update) || !found(0x004AAB08u, s_mp_select)) { fprintf(stderr, "[lobby] the page MULTI-PLAYER is not where it was: left alone\n"); fflush(stderr); return; }
     ppu_register_function(0x004AA088u, mp_open); ppu_register_function(0x004AA644u, mp_update); ppu_register_function(0x004AAB08u, mp_select);

@@ -13,6 +13,7 @@
 #include "tm_display.h"
 #include "tm_pc_options.h"
 #include "tm_perf.h"
+#include "tm_music.h"
 #include "tm_pointer.h"
 #include "../../ps3recomp/libs/input/cellPad.h"
 #include "ps3emu/ps3_notice.h"
@@ -227,7 +228,7 @@ LRESULT on_msg(HWND w, UINT msg, WPARAM wp, LPARAM lp, int* done)
         *done = 1; return 0;
     }
     if (msg == WM_SYSCHAR && wp == VK_RETURN) { *done = 1; return 0; }      /* no beep */
-    if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && !(lp & (1 << 29)) && !((lp >> 30) & 1) && tm_perf_key((int)wp)) { *done = 1; return 0; }      /* not with Alt: Alt+F10 belongs to the recorder of the graphics card */
+    if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && !(lp & (1 << 29)) && !((lp >> 30) & 1) && (tm_perf_key((int)wp) || tm_music_key((int)wp))) { *done = 1; return 0; }      /* not with Alt: Alt+F10 belongs to the recorder of the graphics card */
     static bool listens;
     if (!listens && msg != WM_NCCREATE && msg != WM_GETMINMAXINFO && msg != WM_NCDESTROY && msg != WM_DESTROY) {
         listens = true; const HANDLE h = CreateThread(nullptr, 0, mouse_thread, nullptr, 0, nullptr); if (h) CloseHandle(h); else ask_for_moves(w); }
@@ -255,6 +256,7 @@ bool tm_mouse_drives(void) { return !(s_flies || s_rides || s_aims || s_turret);
 bool tm_mouse_page(void) { return tm_pc_options_is_open() || page_open(); }      /* a page is before him while the match may go on: there the mouse turns nothing */
 
 /* From the options page (any thread). */
+HWND tm_screen_window(void) { return s_window; }
 void tm_screen_set(bool full) { if (s_window) PostMessageA(s_window, SCREEN_MSG, full ? 1 : 0, 0); }
 int tm_screen_full(void) { return s_window ? whole_screen(s_window) : -1; }
 void tm_screen_move(HMONITOR to) { if (s_window) PostMessageA(s_window, SCREEN_MSG, 2, (LPARAM)to); }

@@ -27,10 +27,12 @@ extern "C" {
 void rsx_live_draw_window_size(uint32_t* w, uint32_t* h);
 void rsx_live_draw_wide(float shape);
 void rsx_live_draw_wide_menus(int on);
+void rsx_live_draw_wide_arrows(float further);
 int  rsx_live_draw_tm_gpufx(void);
 }
 double tm_wide_shape(const char* v);
 double tm_fov_share(int percent);
+double tm_hud_further(void);      /* tm_hud.h */
 void func_006C08B8_lifted(ppu_context* ctx);    /* (corner, view, x out, y out; f1): how far in from a corner the screen's 3D parts sit, how large they are */
 void func_00680DB8_lifted(ppu_context* ctx);    /* (camera, point, .., .., rectangle, x out, y out): a point of the world to the screen, for labels */
 void func_006C02C0(ppu_context* ctx);           /* (split layout): every view's camera gets its shape */
@@ -55,6 +57,8 @@ double gain() { const float s = rf(SHAPE); return s > 0.05f && s < TITLE - 0.000
 
 /* The player's field of view: how much larger the piece of the world in the picture is than the title's. s_more: as the cameras have it. */
 volatile double s_more_want = -1; double s_more = 1;
+/* A new shape or field of view while the match is paused: the camera "of the frame before" would keep the old one until play goes on, and the motion blur would smear the whole view. */
+bool s_new_in_pause; bool paused() { return vm_read8(0x017DFD98u) || vm_read8(0x017DFD9Au); }
 bool s_again;      /* while all cameras are gone through for a new field of view: 680A20 does nothing for a shape it already has, so their matrices would wait until the title sets a lens itself, which it does not while paused */
 constexpr uint32_t LEVEL = 0x00F3EB44u;      /* 0: no match is loaded: the garage and the menus keep the title's */
 double more_wanted() { if (!vm_read32(LEVEL)) return 1; if (s_more_want < 0) { const char* e = getenv("TM_FOV"); s_more_want = tm_fov_share(e ? atoi(e) : 100); } return s_more_want; }
@@ -113,10 +117,10 @@ void tm_wide_set(double shape) { s_shape = shape; }
 void tm_wide_frame(ppu_context* ctx)
 {
     const float now = rf(SHAPE); if (!(now > 0.05f && now < 2.0f)) return;       /* the title has not set itself up yet */
-    rsx_live_draw_wide_menus(!vm_read32(LEVEL)); const float s = wanted(); const double more = more_wanted();
+    rsx_live_draw_wide_menus(!vm_read32(LEVEL)); rsx_live_draw_wide_arrows((float)tm_hud_further()); const float s = wanted(); const double more = more_wanted();
     if (std::fabs(s - now) < 0.0002f && more == s_more) return;
     ppu_context* c = (ppu_context*)malloc(sizeof *ctx); if (!c) return;
-    memcpy(c, ctx, sizeof *ctx);
+    memcpy(c, ctx, sizeof *ctx); s_new_in_pause = paused();
     if (more != s_more) { s_again = true;      /* the HUD's 3D parts stand 20 feet x these two before the camera: with this they keep their size */
         s_more = more; wf(0x00137AF4u, (float)(1 / more)); wf(0x000D6D30u, (float)(1 / more)); fprintf(stderr, "[wide] field of view %.0f %%\n", more * 100); }
     wf(SHAPE, s); ctx->gpr[3] = vm_read32(LAYOUT); func_006C02C0(ctx); s_again = false;
@@ -179,8 +183,9 @@ void func_0066AF60(ppu_context* ctx)
 {
     const uint32_t base = TABLE + (vm_read32(TABLE_NEXT) & 3u) * 0x2D70u;
     func_0066AF60_lifted(ctx);
-    if (gain() * s_more == 1.0) return;
     const uint32_t n = vm_read32(base + 4u);
+    if (s_new_in_pause && (s_new_in_pause = paused())) for (uint32_t k = 0; k < n && k < 4u; k++) { const uint32_t c = base + 0x20u + 0x340u * k; memcpy(vm_base + c + 0x100u, vm_base + c + 0x140u, 0x40); }      /* before = now */
+    if (gain() * s_more == 1.0) return;
     for (uint32_t k = 0; k < n && k < 4u; k++) {             /* the renderer's copies: how far they really see across */
         const uint32_t c = base + 0x20u + 0x340u * k; const double t = rf(c + 0x32Cu), s = rf(c + 0x320u);
         if (s > 0.01 && t > 0.0) wf(c + 0x324u, (float)(2.0 * std::atan(t / s) * DEG));

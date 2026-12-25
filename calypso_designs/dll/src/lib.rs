@@ -1,4 +1,4 @@
-//! The C side of `cdz`: three functions, the only unsafe lines. Header: calypso_designs.h.
+//! The C side of `cdz`: five functions, the only unsafe lines. Header: calypso_designs.h.
 use std::panic::catch_unwind;
 
 #[repr(C)]
@@ -31,7 +31,7 @@ pub unsafe extern "C" fn cdz_pictures(d: *const u8, n: u32, small: i32, out: *mu
     let r = calm(|| {
         let g = cdz::open(d).ok()?;
         let mut t = cdz::textures(&g).ok()?;
-        if small != 0 { t.colour = half(t.colour, t.w, t.sheets); t.w /= 2; t.finish = if t.fw > 4 { t.fw /= 2; half(t.finish, t.fw * 2, t.sheets) } else { t.finish }; }
+        if small != 0 { t.colour = half(t.colour, t.w, t.sheets); t.w /= 2; t.finish = if t.fw > 4 { t.fw /= 2; half(t.finish, t.fw * 2, t.fsheets) } else { t.finish }; }
         Some((g.vehicle, g.look, t))
     });
     let Some((vehicle, look, t)) = r else { return 0 };
@@ -40,6 +40,15 @@ pub unsafe extern "C" fn cdz_pictures(d: *const u8, n: u32, small: i32, out: *mu
     out.write(Pics { vehicle, sheets, look, w, fw, colour, colour_len, finish, finish_len });
     1
 }
+/// 1 = a ready coat of pearl or colour shift for this car as a design file, made from its two paint files (coat.rs). colours: 3 x r, g, b. A third of a second.
+#[no_mangle]
+pub unsafe extern "C" fn cdz_coat(colr: *const u8, nc: u32, prot: *const u8, np: u32, vehicle: u16, pearl: i32, colours: *const u8, file: *mut *mut u8, len: *mut u32) -> i32 {
+    let (c, p) = (bytes(colr, nc), bytes(prot, np)); let k: [u8; 9] = std::array::from_fn(|i| *colours.add(i));
+    let paint = cdz::coat::Paint { pearl: pearl != 0, colour: [[k[0], k[1], k[2]], [k[3], k[4], k[5]], [k[6], k[7], k[8]]] };
+    match calm(|| cdz::coat::coat(c, p, vehicle, &paint)) { Some(f) => { let (d, n) = hand_out(f); *file = d; *len = n; 1 } None => 0 }
+}
+#[no_mangle]
+pub unsafe extern "C" fn cdz_free_file(d: *mut u8, n: u32) { if !d.is_null() { drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(d, n as usize))); } }
 #[no_mangle]
 pub unsafe extern "C" fn cdz_free(p: *mut Pics) {
     let p = &mut *p;

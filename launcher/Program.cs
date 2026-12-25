@@ -45,6 +45,9 @@ static class Program
         string? shotDir = null, buildOverride = null;
         bool dryRun = false, envOnly = false, mods = false, help = false, badArgs = false, updated = false;
         if (args.Length == 2 && args[0] == "--update-step") { Log.Write("start " + Bridge.Version + " --update-step"); return UpdateStep.Run(args[1]); }      // (UpdateStep.cs: started by the launcher only)
+#if LINUX
+        if (LinuxStart.Take(args) is { } code) return code;      // --check, --seed (Linux\LinuxStart.cs)
+#endif
         var devTools = Environment.GetEnvironmentVariable("CALYPSO_DEVTOOLS") == "1";
         for (var i = 0; i < args.Length; i++)
         {
@@ -128,12 +131,16 @@ static class Program
         var wv = WinHost.RuntimeVersion();
         if (wv == null)
         {
-            Log.Write("no WebView2 runtime"); if (updated) return 3;
+            Log.Write(Os.Linux ? "nothing to draw a window with" : "no WebView2 runtime"); if (updated) return 3;
+#if LINUX
+            WinHost.ShowError(WinHost.NoWindow); return 3;
+#else
             const string msg = "A part of Windows is missing: Microsoft Edge WebView2. Install it, then start Calypso again.";
             if (shotDir == null) WinHost.ShowError(msg, "Open Microsoft\u2019s page", "https://developer.microsoft.com/microsoft-edge/webview2/"); else Console.Error.WriteLine(msg);
             return 3;
+#endif
         }
-        Log.Write("WebView2 runtime " + wv);
+        Log.Write((Os.Linux ? "window by " : "WebView2 runtime ") + wv);
 
         var ui = FindUi();
         if (ui == null)
@@ -227,6 +234,8 @@ static class Program
         if (File.Exists(Path.Combine(here, "index.html"))) return here;
         try
         {
+            var beside = Path.Combine(Paths.Root, "ui");                    // (Linux: the launcher lies in engine/linux)
+            if (Os.Linux && File.Exists(Path.Combine(beside, "index.html"))) return beside;
             var dev = Path.Combine(Paths.Root, "launcher", "ui");
             if (File.Exists(Path.Combine(dev, "index.html"))) return dev;
         }
@@ -235,7 +244,7 @@ static class Program
     }
 
     /// <summary>WebView2's own data (cache, local storage): %LOCALAPPDATA%\Calypso\WebView2.</summary>
-    static string DataDir() =>
+    static string DataDir() => Os.Linux ? Path.Combine(Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } c ? c : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache"), "calypso", "window") :
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Calypso", "WebView2");
 
     static string SafeRoot() => Safe(() => Paths.Root);

@@ -1,4 +1,4 @@
-"""Puts the three new cars together on the player's PC: our own pieces (part of the download) and what is the game's, taken from his own disc.
+"""Puts the new cars together on the player's PC: our own pieces (part of the download) and what is the game's, taken from his own disc.
 
   python -I newcars_assemble.py <set> <disc> <out> [--check]       e.g.  engine\\newcars.pack  game\\disc  newcars
   python -I newcars_assemble.py --root <folder> [--check]          the same three places below <folder> (a tree of the project: the set from lab/cars/ship)

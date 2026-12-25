@@ -39,38 +39,39 @@ enum { EVW_FRAMES = 8, EVW_ROW = (sizeof(evw_params) + 255) & ~255, EVW_SET = EV
 #define EVW_TM_MAP 0x0121B620u              /* 1 .. 20, the number of its name: text 100 + it */
 #define EVW_TM_MAP_NOW 0x016519D7u          /* a byte: the same, in a room */
 
-/* What lies where. fine: leaves (only where there is sky or a lawn), dry stalks, powder snow (only on white ground), bits of foil: how likely each; coarse: how the rest is shared out. */
+/* No cups since 1.1.3 (all 0): striped paper with eight corners, near by it looked like a popcorn bucket that somebody had left on the car (the owner, 12-24: out).
+ * What lies where. fine: leaves (only where there is sky or a lawn), dry stalks, powder snow (only on white ground), bits of foil: how likely each; coarse: how the rest is shared out. */
 typedef struct { float much, leaf, twig, snow, foil, news, flyer, ball, cup, can, bag, shred; } evw_place;
 static const evw_place g_evw_place[21] = {
     /*                                 much  leaf  twig  snow  foil   news flyer ball  cup   can   bag  shred */
-    [0]  = /* Training */            { .35f, .10f, .15f, 0,    0,     .10f, .05f, .10f, .08f, .20f, .10f, .37f },
-    [1]  = /* Diesel City */         { .80f, .16f, .05f, 0,    0,     .20f, .08f, .13f, .06f, .12f, .11f, .30f },
-    [2]  = /* Watkyn's Harbor */     { .60f, .30f, .38f, 0,    0,     .13f, .04f, .08f, .06f, .16f, .15f, .38f },
-    [3]  = /* Diablo Pass */         { .45f, .06f, .66f, 0,    0,     .08f, .03f, .06f, .06f, .25f, .14f, .38f },
-    [4]  = /* Metro Square, snow */  { .75f, 0,    .02f, 1.0f, 0,     .18f, .14f, .12f, .09f, .09f, .10f, .28f },
-    [5]  = /* Black Rock Stadium */  { .50f, 0,    0,    0,    .34f,  .03f, .20f, .08f, .16f, .13f, .04f, .36f },
-    [6]  = /* Sunsprings */          { .37f, .95f, .05f, 0,    0,     .15f, .22f, .10f, .06f, .06f, .05f, .36f },
-    [7]  = /* Thrills and Spills */  { .80f, .60f, .06f, 0,    .03f,  .06f, .30f, .11f, .15f, .07f, .05f, .26f },
-    [8]  = /* LA Skyline */          { .50f, .05f, .02f, 0,    0,     .18f, .08f, .12f, .08f, .10f, .12f, .32f },
-    [9]  = /* The Killing Field */   { .50f, .10f, .25f, 0,    .06f,  .06f, .20f, .08f, .16f, .14f, .06f, .30f },
-    [10] = /* Brothers Grimm */      { .60f, .80f, .12f, 0,    0,     .14f, .18f, .10f, .06f, .08f, .06f, .38f },
-    [11] = /* Dead Man's Crossing */ { .45f, .06f, .66f, 0,    0,     .08f, .03f, .06f, .06f, .25f, .14f, .38f },
-    [12] = /* Grindhouse */          { .70f, .80f, .06f, 0,    0,     .15f, .22f, .10f, .08f, .07f, .06f, .32f },
-    [13] = /* Final Boss */          { .45f, .04f, .10f, 0,    0,     .10f, .10f, .10f, .05f, .12f, .10f, .43f },
-    [14] = /* Trench Warfare */      { .60f, .30f, .38f, 0,    0,     .13f, .04f, .08f, .06f, .16f, .15f, .38f },
-    [15] = /* Ghetto Blaster */      { .80f, .16f, .05f, 0,    0,     .20f, .08f, .13f, .06f, .12f, .11f, .30f },
-    [16] = /* Vertigo */             { .45f, .05f, .02f, 0,    0,     .18f, .08f, .12f, .08f, .10f, .12f, .32f },
-    [17] = /* Merlin's Madness */    { .75f, .60f, .06f, 0,    .03f,  .06f, .30f, .11f, .15f, .07f, .05f, .26f },
-    [18] = /* Killosseum */          { .50f, 0,    0,    0,    .34f,  .03f, .20f, .08f, .16f, .13f, .04f, .36f },
-    [19] = /* Museum Massacre */     { .50f, 0,    0,    0,    0,     .16f, .30f, .14f, .06f, .02f, .02f, .30f },
-    [20] = /* Ghost Town Gulch */    { .45f, .06f, .66f, 0,    0,     .08f, .03f, .06f, .06f, .25f, .14f, .38f },
+    [0]  = /* Training */            { .35f, .10f, .15f, 0,    0,     .10f, .05f, .10f, 0,    .20f, .10f, .37f },
+    [1]  = /* Diesel City */         { .80f, .16f, .05f, 0,    0,     .20f, .08f, .13f, 0,    .12f, .11f, .30f },
+    [2]  = /* Watkyn's Harbor */     { .60f, .30f, .38f, 0,    0,     .13f, .04f, .08f, 0,    .16f, .15f, .38f },
+    [3]  = /* Diablo Pass */         { .45f, .06f, .66f, 0,    0,     .08f, .03f, .06f, 0,    .25f, .14f, .38f },
+    [4]  = /* Metro Square, snow */  { .75f, 0,    .02f, 1.0f, 0,     .18f, .14f, .12f, 0,    .09f, .10f, .28f },
+    [5]  = /* Black Rock Stadium */  { .50f, 0,    0,    0,    .34f,  .03f, .20f, .08f, 0,    .13f, .04f, .36f },
+    [6]  = /* Sunsprings */          { .37f, .95f, .05f, 0,    0,     .15f, .22f, .10f, 0,    .06f, .05f, .36f },
+    [7]  = /* Thrills and Spills */  { .80f, .60f, .06f, 0,    .03f,  .06f, .30f, .11f, 0,    .07f, .05f, .26f },
+    [8]  = /* LA Skyline */          { .50f, .05f, .02f, 0,    0,     .18f, .08f, .12f, 0,    .10f, .12f, .32f },
+    [9]  = /* The Killing Field */   { .50f, .10f, .25f, 0,    .06f,  .06f, .20f, .08f, 0,    .14f, .06f, .30f },
+    [10] = /* Brothers Grimm */      { .60f, .80f, .12f, 0,    0,     .14f, .18f, .10f, 0,    .08f, .06f, .38f },
+    [11] = /* Dead Man's Crossing */ { .45f, .06f, .66f, 0,    0,     .08f, .03f, .06f, 0,    .25f, .14f, .38f },
+    [12] = /* Grindhouse */          { .70f, .80f, .06f, 0,    0,     .15f, .22f, .10f, 0,    .07f, .06f, .32f },
+    [13] = /* Final Boss */          { .45f, .04f, .10f, 0,    0,     .10f, .10f, .10f, 0,    .12f, .10f, .43f },
+    [14] = /* Trench Warfare */      { .60f, .30f, .38f, 0,    0,     .13f, .04f, .08f, 0,    .16f, .15f, .38f },
+    [15] = /* Ghetto Blaster */      { .80f, .16f, .05f, 0,    0,     .20f, .08f, .13f, 0,    .12f, .11f, .30f },
+    [16] = /* Vertigo */             { .45f, .05f, .02f, 0,    0,     .18f, .08f, .12f, 0,    .10f, .12f, .32f },
+    [17] = /* Merlin's Madness */    { .75f, .60f, .06f, 0,    .03f,  .06f, .30f, .11f, 0,    .07f, .05f, .26f },
+    [18] = /* Killosseum */          { .50f, 0,    0,    0,    .34f,  .03f, .20f, .08f, 0,    .13f, .04f, .36f },
+    [19] = /* Museum Massacre */     { .50f, 0,    0,    0,    0,     .16f, .30f, .14f, 0,    .02f, .02f, .30f },
+    [20] = /* Ghost Town Gulch */    { .45f, .06f, .66f, 0,    0,     .08f, .03f, .06f, 0,    .25f, .14f, .38f },
 };
 
 typedef struct { float at[3], since, far_, hard, hot, no; } evw_blast;
 static struct {
     volatile LONG state;                  /* 0 nobody has asked, 1 being made, 2 there, 3 there will be none */
     ID3D12RootSignature* rs; ID3D12PipelineState *cs[EVW_CS], *gs[EVW_GS]; ID3D12CommandSignature* cmd; ID3D12DescriptorHeap* heap; UINT step;
-    ID3D12Resource *buf[EVW_US], *cb; u8* cb_map; u32 at, seen, frame, views; int anew, drawn, readable;      /* readable: the pools are as the drawing left them */
+    ID3D12Resource *buf[EVW_US], *cb; u8* cb_map; u32 at, seen, frame, views; int anew, drawn, readable, match;      /* readable: the pools are as the drawing left them */
     u32 time; float clock; u32 ring;
     struct { u32 v; float at[3], speed[3]; int there; } car[EVW_MOVERS];
     struct { u32 id; float left; u8 on, was; float owed; } em[128];
@@ -200,7 +201,7 @@ static void evw_cars(evw_params* p, float dt)
 /* Every player's camera, and the light of the place; 0: there are none to be had. */
 static int evw_cameras(evw_params* p)
 {
-    const u32 t = ev_table(0); if (!t) return 0; float jx = 0, jy = 0; if (g_ups_on) ups_offset(&jx, &jy); jx *= g_ev.f[0].time[2]; jy *= g_ev.f[0].time[2]; p->more[0] = g_ev.views < EVW_VIEWS ? g_ev.views : EVW_VIEWS;
+    const u32 t = ev_table(0); if (!t) return 0; float jx = 0, jy = 0; if (g_ups_on) ups_offset(&jx, &jy); jx *= LD_KA(LD_SQ(&g.surfaces[g_ev.sa])); jy *= g_ev.f[0].time[2]; p->more[0] = g_ev.views < EVW_VIEWS ? g_ev.views : EVW_VIEWS;
     p->pic[0] = g_ev.f[0].size[0]; p->pic[1] = g_ev.f[0].size[1]; p->pic[2] = g_ev.f[0].size[2]; p->pic[3] = g_ev.f[0].size[3];
     for (u32 k = 0; k < p->more[0]; k++) {
         evw_view* const v = &p->v[k]; const ev_cb* const f = &g_ev.f[k]; const u32 a = t + 0x20u + k * 0x340u; float tl[3], tr[3], bl[3]; memcpy(v->vp, f->clip, 64); memcpy(v->last, f->clip_last, 64);
@@ -221,6 +222,7 @@ static void evw_mix(evw_params* p)
 {
     u32 map = (u32)ev_live("live.map", -1); if (map > 20u) { map = ld_tm_be_u32(EVW_TM_MAP); if (!map || map > 20u) map = vm_base[EVW_TM_MAP_NOW]; if (map > 20u) map = 1; } const evw_place* const m = &g_evw_place[map];
     p->wind[2] = m->much * ev_live("live.much", 1); p->wind[3] = ev_live("live.white", 0); p->fine[0] = m->leaf; p->fine[1] = m->twig; p->fine[2] = m->snow; p->fine[3] = m->foil; p->coarse[0] = m->news; p->coarse[1] = m->flyer; p->coarse[2] = m->ball; p->coarse[3] = m->cup; p->coarse2[0] = m->can; p->coarse2[1] = m->bag; p->coarse2[2] = m->shred;
+    if (!g_evw.match) p->wind[2] = p->fine[2] = 0;      /* the menus: their cars stand in no list and carry no mark, so to the map of the ground they are ground, and what lies on the ground lay on their hoods */
 }
 /* The tornadoes of rsx_storm.h (Twister's), when that is in the program. */
 static void evw_storms(evw_params* p)
@@ -313,6 +315,7 @@ static void evw_step(void)
             if (t != when) { when = t; FILE* f = fopen(f_, "rb"); char* s = f ? (char*)malloc(a.nFileSizeLow + 1u) : NULL; const size_t n = s ? fread(s, 1, a.nFileSizeLow, f) : 0; if (f) fclose(f); ID3D12PipelineState *c[EVW_CS] = {0}, *d[EVW_GS] = {0}; if (n && evw_pipelines(c, d, s, n)) { ld_replay_drain(); memcpy(g_evw.cs, c, sizeof c); memcpy(g_evw.gs, d, sizeof d); g_evw.anew = 1; fprintf(stderr, "[evil2] live: shaders from LD_EVIL_LIVE_HLSL\n"); } free(s); } }
     }
     evw_params* const p = &g_evw.p; memset(p, 0, sizeof *p); if (!evw_cameras(p)) { static int said; if (!said++) fprintf(stderr, "[evil2] live, frame %u: no camera for the title's frame\n", g_ld_frames); return; }
+    { const int match = g_ev_replay || rsx_live_draw_in_match(); if (match != g_evw.match) { g_evw.match = match; g_evw.anew = 1; } }      /* a match begins or is over: what lay there and the map of the ground are gone */
     const u32 now = ld_tm_be_u32(EVW_TM_CLOCK); const float slow = ld_tm_be_float(EVW_TM_TIME_SCALE); double step = evw_double(EVW_TM_STEP) * (slow >= 0 && slow <= 4 ? slow : 1);
     if (now < g_evw.time || g_ld_frames - g_evw.seen > 40u || g_evw.views != p->more[0]) { g_evw.anew = 1; memset(g_evw.car, 0, sizeof g_evw.car); memset(g_evw.blast, 0, sizeof g_evw.blast); step = 0; }      /* another match */
     if (!(step >= 0 && step < 1)) step = 0;
@@ -330,5 +333,7 @@ static void evw_run(int stage)
     if (stage == EV_OPAQUE) evw_step();
     else if (stage == EV_SCENE && g_evw.drawn) { g_evw.drawn = 0; evw_do(2); if (g_ups_on) ups_more(evw_motion); }      /* over smoke and fire: the light of the sparks, and the sparks */
 }
+/* Not under Wine: its sparks come out of the buffer with wrong numbers there (kind and whole life 0, too large) and one fire effect becomes a white ball over the driver, seen 2026-12-24. Everything
+ * else of Evil HD is right there. LD_EVIL2_LITTER=1 brings this part back for whoever looks for the reason; what was measured is in our notes. */
 static void evw_add(void) { const char* const e = getenv("LD_EVIL2_LIVE"); if (!(e && !strcmp(e, "0"))) ev_add("live", "LD_EVIL2_LITTER", evw_run); }      /* LD_EVIL2_LIVE is also the file of the live numbers */
 #endif

@@ -31,7 +31,7 @@ static struct {
     int state;                                                  /* 0 not made yet, 1 good, -1 cannot be made */
     ID3D12QueryHeap* heap; ID3D12Resource* back; const u64* count;
     u64 next, resolved;                                         /* queries given out; of those, the ones a resolve is recorded for */
-    u64 fence[ZP_QUERIES]; u8 scale4[ZP_QUERIES];
+    u64 fence[ZP_QUERIES]; u32 scale4[ZP_QUERIES];
     ID3D12Resource* cond; int cond_state;                       /* the counts for the card's own eyes; 0 not made yet, 1 good, -1 cannot be made */
     u64 cond_fence;                                             /* the last list that looked at it: it is in the state PREDICATION there */
     unsigned long long known, hidden;
@@ -93,7 +93,7 @@ u32 rsx_zpass_draw(ID3D12Device* dev, u32 scale4, u64 fence, u64 done, u32 clear
         if (z.fence[at] > done || (z.r_n && z.next - z.report[z.r_first].from >= ZP_QUERIES)) { z.lost = 1; return RSX_ZPASS_NONE; }
     }
     if (z.next - z.from >= ZP_QUERIES) z.from = z.next - ZP_QUERIES + 1u;      /* a title that never starts anew: the newest ones */
-    z.fence[at] = fence; z.scale4[at] = (u8)scale4;
+    z.fence[at] = fence; z.scale4[at] = scale4;
     z.next++;
     return at;
 }
@@ -147,8 +147,8 @@ void rsx_zpass_collect(u64 done)
         if (z.report[r].lost) continue;                         /* a part is missing: the number before stays */
         double sum = 0.0;
         for (u64 q = z.report[r].from; q < z.report[r].to; q++) {
-            const u32 at = (u32)(q % ZP_QUERIES), s = z.scale4[at];
-            sum += (double)z.count[at] * 16.0 / (double)(s * s);
+            const u32 at = (u32)(q % ZP_QUERIES), s = z.scale4[at] & 255u, a = z.scale4[at] >> 8;
+            sum += (double)z.count[at] * 16.0 / (double)(s * s) * (a ? 160.0 / (double)a : 1.0);
         }
         u32 v = sum < 4294967295.0 ? (u32)(sum + 0.5) : 0xFFFFFFFFu;
         if (!v && sum > 0.0) v = 1u;                            /* a sliver at 3x is still something */

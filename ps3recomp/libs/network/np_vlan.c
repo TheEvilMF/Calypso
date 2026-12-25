@@ -43,7 +43,7 @@ static char s_name[256]; static uint16_t s_port = 36100;                        
 static SOCKET s_udp = INVALID_SOCKET, s_udp6 = INVALID_SOCKET; static uint16_t s_here;      /* both on this port */
 static struct sockaddr_in s_via; static uint32_t s_bind;                          /* tests; 0 = not set */
 static volatile LONG s_state = NP_VLAN_CONNECTING, s_have_ip /* the four bytes of our address, 0 = none yet */, s_up, s_over, s_started, s_told /* the program says who the host is */; static int s_off, s_doors = 1, s_six = 1;
-static np_vlan_packet_fn volatile s_packet; static np_vlan_side_fn volatile s_side;
+static np_vlan_packet_fn volatile s_packet; static np_vlan_side_fn volatile s_side, s_voice;
 static HANDLE s_wake, s_ctl;                                                      /* for the network's thread, for the server's */
 static volatile LONG s_ground, s_again, s_self;                                   /* for the server's: the PC's addresses changed; connect anew; there is something new for LAN_SELF */
 
@@ -195,7 +195,7 @@ static void datagram_in(box_t* x, const np_addr* from, uint8_t* b, uint32_t len)
     const np_vlan_packet_fn to_title = s_packet; if (len < 11) return;
     if (b[0] == 0xCA) {
         np_got g; hold(x); const int his = np_net_packet(&s_np, clock_us(), from, b, len, &g); let_go(x); if (!his) return;
-        const uint8_t ip[4] = { 10, 77, (uint8_t)(g.from >> 8), (uint8_t)g.from }; const np_vlan_side_fn side = s_side;
+        const uint8_t ip[4] = { 10, 77, (uint8_t)(g.from >> 8), (uint8_t)g.from }; const np_vlan_side_fn side = g.len && *(const uint8_t*)g.data == NP_VLAN_VOICE ? s_voice : s_side;
         if (his == 2) { if (side) side(ip, g.data, g.len); } else if (to_title && !find(g.data, g.len)) to_title(ip, g.port, g.port + 2, g.data, g.len);
         return; }
     if (memcmp(b, "PSNR", 4)) return;
@@ -537,6 +537,7 @@ int np_vlan_send(const uint8_t ip[4], const uint16_t from[2], const uint16_t to[
     hold(&x); const int r = np_net_send(&s_np, clock_us(), (uint16_t)g16(ip + 2), port, data, len); let_go(&x); return r;
 }
 void np_vlan_side_handler(np_vlan_side_fn fn) { s_side = fn; }
+void np_vlan_voice_handler(np_vlan_side_fn fn) { s_voice = fn; }
 int np_vlan_side(const uint8_t ip[4], const void* data, uint32_t len)
 {
     if (!s_have_ip || s_over || ip[0] != 10 || ip[1] != 77 || len > 1200) return 0;
@@ -571,6 +572,7 @@ int  np_vlan_quality(const uint8_t ip[4], np_vlan_quality_t* q) { (void)ip; q->s
 void np_vlan_look(const uint8_t ip[4]) { (void)ip; }
 int  np_vlan_side(const uint8_t ip[4], const void* data, uint32_t len) { (void)ip; (void)data; (void)len; return 0; }
 void np_vlan_side_handler(np_vlan_side_fn fn) { (void)fn; }
+void np_vlan_voice_handler(np_vlan_side_fn fn) { (void)fn; }
 void np_vlan_set_host(const uint8_t ip[4]) { (void)ip; }
 uint32_t np_vlan_lists(void) { return 0; }
 int  np_vlan_listed(const uint8_t ip[4]) { (void)ip; return -1; }

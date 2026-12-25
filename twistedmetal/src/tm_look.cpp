@@ -43,7 +43,9 @@ void func_000D6D60_lifted(ppu_context* ctx);    /* (ring, view, number, colour, 
 void func_000ABAA8_lifted(ppu_context* ctx);    /* (screen part): the mark on the target of the car with the gunner */
 void func_0099BD50_lifted(ppu_context* ctx);    /* (camera, v2: a ball, its middle and radius): 1 when some of it can be in the camera's picture */
 bool tm_mouse_drives(void);                     /* tm_mouse.cpp */
+void tm_music_before(void); void tm_music_after(void);          /* tm_music.cpp: the title's music while the player's own plays */
 bool tm_mouse_page(void);
+void tm_keep_view(bool before);                 /* tm_keep_view.cpp: the view he has chosen stays, around the function that makes the cameras */
 void tm_wide_name(bool before, uint32_t out, bool answer);      /* tm_wide.cpp */
 extern "C" int rsx_live_draw_tm_gpufx(void);    /* rsx_live_draw.c: effects on the graphics card */
 
@@ -267,7 +269,9 @@ void walls(ppu_context* ctx, double dt)
             for (int i = 0; i < 2; i++) s_soon[i][s_next] = { s_time + k_ahead[i], std::max(feel(s_angle + std::clamp(s_spin * k_ahead[i], -60.0, 60.0), s_go * std::min(k_ahead[i], free)), 0.0), s_angle };
             s_next = (s_next + 1) % SOON; }
         if (std::fabs(s_angle) >= 15 || room(f, from, rp(s_w.c + C_EYE)) >= 1) most = 0;      /* nothing in the way of the title's own: walls count from the first degree on */
-        out = feel(s_angle, {}); s_squarely = hit.squarely; most = std::max(most, out < 1 ? out + 1.2 / (far_out * hit.squarely) : 1.0);      /* the ball is 2.2 ft: never nearer to the wall than 1 ft */
+        /* The ball is 2.2 ft: never nearer to the wall than 1 ft, in a picture that sees further to the sides not nearer than its near plane (1 ft ahead) reaches there: beside that one would look into the house. */
+        const double beside = std::clamp(1.05 * rf(s_w.v + CAM_LENS + 0xCu) / std::max((double)rf(s_w.v + CAM_LENS), 0.1) - 1, 0.0, 1.0);
+        out = feel(s_angle, {}); s_squarely = hit.squarely; most = std::max(most, out < 1 ? out + (1.2 - beside) / (far_out * hit.squarely) : 1.0);
         if (seen) vm_write8(node + 0xFu, vm_read8(node + 0xFu) | 0x40u);
         QueryPerformanceCounter(&q1); QueryPerformanceFrequency(&qf); s_cost = 1e6 * (double)(q1.QuadPart - q0.QuadPart) / (double)qf.QuadPart;
     }
@@ -472,12 +476,12 @@ void func_00672AC8(ppu_context* ctx) { const bool on = before_scene(ctx); if (on
 void func_0010B79C(ppu_context* ctx) { s_making = true; func_0010B79C_lifted(ctx); s_making = false; if (s_in) take_off("the particles"); }
 void func_0004A78C(ppu_context* ctx)
 {
-    func_0004A78C_lifted(ctx); raise_views(ctx); if (!s_on || !s_making) return;
+    tm_keep_view(true); func_0004A78C_lifted(ctx); tm_keep_view(false); raise_views(ctx); if (!s_on || !s_making) return;
     Where w; if (!find(w) || w.c != s_w.c || w.car != s_w.car) { jump_back(); return; }      /* the title's camera went elsewhere: the car is wrecked, a weapon has the view */
     gun_marks(); goal_arrows();
     memcpy(s_turned + CAM_LENS, vm_base + w.v + CAM_LENS, CAM - CAM_LENS); s_cam = turned(s_angle, true); rise(ctx, false); rows(); lay_over();
 }
-void func_00621EF8(ppu_context* ctx) { const bool on = s_on && !s_in; if (on) lay_over(); func_00621EF8_lifted(ctx); if (on) take_off("the ears"); }
+void func_00621EF8(ppu_context* ctx) { const bool on = s_on && !s_in; if (on) lay_over(); tm_music_before(); func_00621EF8_lifted(ctx); tm_music_after(); if (on) take_off("the ears"); }
 void func_000B4C98(ppu_context* ctx)
 {
     const uint32_t c = (uint32_t)ctx->gpr[3] - VIEW_SCREEN + VIEW_CAR_CAMERA; if (!s_on || s_in || c != s_w.c) { names_from_above(ctx, c); return; }
@@ -488,11 +492,16 @@ void func_000B4C98(ppu_context* ctx)
     carry(6, vm_read32(0x010F6BC4u + 0x30u * (uint32_t)s_w.view), s_cam, s_w.v);      /* the arrow to a team's goal: it stands before the camera of now */
     s_hits = -(int)std::lround(s_angle / 45); turn_hits(s_hits);      /* drawn next, turned back before anything else uses them */
 }
+float tm_newcars_name_up(float x, float y, float z);      /* tm_newcars_special.cpp */
 void func_001382B8(ppu_context* ctx)
 {
+    const uint32_t at_ = (uint32_t)ctx->gpr[4]; const float z_ = rf(at_ + 8), up_ = tm_newcars_name_up(rf(at_), rf(at_ + 4), z_); if (up_ > 0) wf(at_ + 8, z_ + up_);
     const uint32_t screen = (uint32_t)ctx->gpr[5]; const bool on = s_on && !s_in && ok(screen) && (int8_t)vm_read8(screen + 0x174u) == s_w.view;
     const uint32_t out = (uint32_t)ctx->gpr[3]; tm_wide_name(true, out, false);
     if (on) lay_over_for_marks(); func_001382B8_lifted(ctx); if (on) take_off_marks();
+    if (up_ > 0) {      /* never higher on the screen than right under the program's line "Soul Dragger 26 damage": held before one's own nose the name would stand in the middle of it */
+        wf(at_ + 8, z_); const uint32_t rect = 0x01A41520u + 16u * (ok(screen) ? vm_read8(screen + 0x174u) & 3u : 3u); constexpr float UNDER = 152;
+        if (rf(out + 8) == 1 && rf(rect + 12) - 8388608.f > 700 && rf(out + 4) < UNDER) wf(out + 4, UNDER); }
     tm_wide_name(false, out, (uint32_t)ctx->gpr[3] == 1);
 }
 void func_000D6D60(ppu_context* ctx)

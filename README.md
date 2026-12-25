@@ -82,7 +82,7 @@
 <a name="inside"></a>
 <p align="center"><img src="art/sign-inside.webp" width="100%" alt="What is in it"></p>
 
-<p align="center"><i>Three new cars. None of them has a warranty. Neither do you.</i></p>
+<p align="center"><i>Four new cars. None of them has a warranty. Neither do you.</i></p>
 
 <table>
 <tr><td width="166"><img src="art/car-crazy8.webp" width="140" alt="Crazy 8"></td>
@@ -91,21 +91,25 @@
 <td><b>Stingers:</b> eight stakes stand out of him. Let them fly, or ram somebody.<br><b>Molotov Cocktail:</b> one to the front, or three in a row to the rear.</td></tr>
 <tr><td><img src="art/car-twister.webp" width="140" alt="Twister"></td>
 <td><b>Tornado Spin:</b> up on her nose, round and round, and everybody near her goes flying.<br><b>Tornado Cyclone:</b> a storm of its own, sent ahead of her.</td></tr>
+<tr><td><img src="art/car-dragula.webp" width="140" alt="Dragula"></td>
+<td><b>Soul Dragger:</b> a horned skull that catches a car, drags it in and blows it up.<br><b>Hell Turbine:</b> fire out of the back. Whoever he rams with it burns.</td></tr>
 </table>
 
 **The whole game**
 
 - Story, challenges, split screen and online, with the official update 1.06
 - Story for two players on one screen, too
-- Bots drive the three new cars as well
+- Bots drive the four new cars as well
 
 **Paint shop**
 
 - Paint your cars, with letters, stickers and your own pictures
+- Pearl and color shift paint that changes as the car turns
 - Other players see your design online. You can switch theirs off, all of them or just one player's
 
 **Online**
 
+- Voice chat, in the lobby and in the match. Hold <kbd>T</kbd>, or View / Select on a controller
 - Nothing to open in your router. A list of games with bars for the connection, and quick join
 - Up to 14 bots in three strengths. They make room when real players come
 - Join a match that already runs. When the host leaves, it goes on
@@ -126,17 +130,19 @@
 - Keyboard and mouse with your own keys. The mouse works in the menus, too
 - Xbox, PlayStation or Switch symbols, as on your controller
 - Vibration, dead zones and the speed of the stick can be set
+- PS5 controller: the triggers push back when you shoot, the light shows your health, the touch pad opens the big map
 - Change between controller and keyboard at any time
 
 **And**
 
 - PC SETTINGS inside the game, from the main menu and from the pause menu
+- Your own music: a folder with your songs, Spotify or any other player. Only the game's songs go quiet
 - Move the HUD and change its size
 - A display for fps, 1 % lows, processor, graphics card and memory
 - Mods for playing offline: put them in the folder `mods`, the `README.txt` in there tells how (songs only in the game's own format, `.xvag`)
 
 > [!NOTE]
-> So far Calypso has been seen on **one PC, with an NVIDIA RTX 4070 SUPER**. AMD and Intel graphics cards have not been tried. If you play on one, please [tell us how it goes](https://github.com/TheEvilMF/Calypso/issues).
+> Calypso was made on a PC with an NVIDIA card, and people play it on AMD cards, too. A few of them get the message that the graphics card stopped responding. We are working on it. If it happens to you, please [tell us](https://github.com/TheEvilMF/Calypso/issues) and add your logs.
 
 <a name="broken"></a>
 <p align="center"><img src="art/sign-broken.webp" width="100%" alt="When it breaks"></p>
@@ -191,7 +197,7 @@ You need Windows, Python 3.11 or newer, Rust, LLVM (`clang-cl`), CMake, Ninja an
    dotnet publish launcher\Calypso.Launcher.csproj -c Release
    ```
 
-The models of the three new cars are not in the source. Take `engine\newcars.pack` from an installed Calypso and put it into `engine` before step 2. FSR and XeSS need their makers' SDKs in the folder `sdk`; their names are in `ps3recomp/CMakeLists.txt`. Without them the game is built without them.
+The models of the new cars are not in the source. Take `engine\newcars.pack` from an installed Calypso and put it into `engine` before step 2. FSR and XeSS need their makers' SDKs in the folder `sdk`; their names are in `ps3recomp/CMakeLists.txt`. Without them the game is built without them.
 
 | Folder | What it is |
 |---|---|

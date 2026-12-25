@@ -15,6 +15,14 @@
 # trigger_threshold=30
 # Vibration strength, percent (0 = off, default 100)
 # vibration=100
+# DualSense: how strongly the triggers push back, percent (0 = off, default 100)
+# trigger_effects=100
+# DualSense, DualShock 4: the light bar shows your health (0 = it is left alone)
+# light_bar=1
+# DualSense, DualShock 4: pressing the touch pad in a match: map (the big map), camera or off
+# touch_pad=map
+# The button you hold to talk to the other players online: BACK, LS, RS, any other button, or none. A short press does what it always does
+# talk_button=BACK
 
 # Controller remap. It counts while you drive or fly; the menus always keep the usual buttons (A is OK, B is back).
 # The names are those of the game's Classic controls: with a line of yours the game uses these, whatever is picked under OPTIONS, CONTROLS.
@@ -37,7 +45,7 @@
 # Keys: letters, digits, F1..F12, NUM0..NUM9, UP DOWN LEFT RIGHT SPACE ENTER TAB ESC SHIFT CTRL ALT BACKSPACE CAPSLOCK INSERT DELETE
 #       HOME END PAGEUP PAGEDOWN NUMPLUS NUMMINUS NUMPERIOD NUMSTAR NUMSLASH, the signs COMMA PERIOD MINUS PLUS LBRACKET RBRACKET
 #       SEMICOLON QUOTE SLASH BACKSLASH GRAVE LESS (called as on a US keyboard), MOUSE1 (left) MOUSE2 (right) MOUSE3 (middle) MOUSE4 MOUSE5 WHEELUP WHEELDOWN
-# What they do: GAS REVERSE BRAKE TURN TURBO DASH JUMP FIRE SIDEARM PREV NEXT SPECIAL TARGET DETONATE (bomb, wheelie) FLYUP FLYDOWN,
+# What they do: GAS REVERSE BRAKE TURN TURBO DASH JUMP FIRE SIDEARM PREV NEXT SPECIAL TARGET DETONATE (bomb, wheelie) FLYUP FLYDOWN TALK (voice chat),
 #       or a PS3 button (two at once: L1+R1), or a stick: LS_UP LS_DOWN LS_LEFT LS_RIGHT RS_UP RS_DOWN RS_LEFT RS_RIGHT, or NONE
 # Any of these lines replaces the whole default map, so list every key you want.
 # drive.W=GAS

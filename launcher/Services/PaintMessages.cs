@@ -43,7 +43,7 @@ public sealed partial class Bridge
 
     /// <summary>A command that waits for the player in a window of Windows: on a thread of its own, or every other message would wait with it.</summary>
     static bool IsPaintDialog(string cmd) => cmd is "paint.saveAs" or "paint.pick";
-    static void OnOwnThread(Action a) { var t = new Thread(() => a()) { IsBackground = true, Name = "Calypso file window" }; t.SetApartmentState(ApartmentState.STA); t.Start(); }
+    static void OnOwnThread(Action a) { var t = new Thread(() => a()) { IsBackground = true, Name = "Calypso file window" }; if (!Os.Linux) t.SetApartmentState(ApartmentState.STA); t.Start(); }
 
     /// <summary>A game that may have the files of the designs open. (Tests: with CALYPSO_DESIGNS it is a copy somewhere else, so any counts.)</summary>
     static bool Playing() => GameLauncher.RunningGamePid() != 0 || (Environment.GetEnvironmentVariable("CALYPSO_DESIGNS") is { Length: > 0 } && System.Diagnostics.Process.GetProcessesByName("twistedmetal").Length > 0);

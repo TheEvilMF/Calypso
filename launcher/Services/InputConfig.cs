@@ -26,6 +26,8 @@ public static class InputConfig
         ("invert_right_y", 0, 1, 0, 0),
         ("trigger_threshold", 0, 254, 30, 0),
         ("vibration", 0, 200, 100, 0),
+        ("trigger_effects", 0, 200, 100, 0),
+        ("light_bar", 0, 1, 1, 0),
         ("mouse_speed", 5, 1000, 100, 0),
         ("mouse_invert_y", 0, 1, 0, 0),
     };
@@ -38,6 +40,8 @@ public static class InputConfig
     static readonly (string Key, string[] Values)[] words =
     {
         ("prompts", new[] { "auto", "xbox", "ps", "switch", "keys" }),
+        ("touch_pad", new[] { "map", "camera", "off" }),
+        ("talk_button", new[] { "back", "ls", "rs", "none", "a", "b", "x", "y", "lb", "rb", "lt", "rt", "start", "up", "down", "left", "right" }),
         ("mouse_stick", new[] { "right", "left", "off" }),
     };
 
@@ -52,7 +56,7 @@ public static class InputConfig
         ("fly", "W", "LS_UP"), ("fly", "S", "LS_DOWN"), ("fly", "SPACE", "FLYUP"), ("fly", "CTRL", "FLYDOWN"), ("fly", "SHIFT", "L3"),
         ("drive", "1", "UP"), ("drive", "2", "RIGHT"), ("drive", "3", "DOWN"), ("drive", "4", "LEFT"),
         ("key", "UP", "UP"), ("key", "DOWN", "DOWN"), ("key", "LEFT", "LEFT"), ("key", "RIGHT", "RIGHT"),
-        ("key", "TAB", "SELECT"), ("drive", "V", "SELECT"), ("key", "P", "START"), ("drive", "ESC", "START"),
+        ("key", "T", "TALK"), ("key", "TAB", "SELECT"), ("drive", "V", "SELECT"), ("key", "P", "START"), ("drive", "ESC", "START"),
         ("menu", "ENTER", "CROSS"), ("menu", "SPACE", "CROSS"), ("menu", "ESC", "CIRCLE"), ("menu", "BACKSPACE", "CIRCLE"), ("menu", "F", "SQUARE"),
         ("menu", "W", "UP"), ("menu", "S", "DOWN"), ("menu", "A", "LEFT"), ("menu", "D", "RIGHT"), ("menu", "1", "L2"), ("menu", "2", "R2"),
         ("menu", "Q", "L1"), ("menu", "E", "R1"), ("menu", "R", "TRIANGLE"), ("menu", "C", "L3"), ("menu", "V", "R3"),
@@ -83,7 +87,7 @@ public static class InputConfig
     static readonly HashSet<string> keyActions = new(StringComparer.Ordinal)
     {
         "LS_UP", "LS_DOWN", "LS_LEFT", "LS_RIGHT", "RS_UP", "RS_DOWN", "RS_LEFT", "RS_RIGHT",
-        "GAS", "REVERSE", "BRAKE", "TURN", "TURBO", "JUMP", "FIRE", "SIDEARM", "PREV", "NEXT", "SPECIAL", "TARGET", "DETONATE", "FLYUP", "FLYDOWN", "DASH",
+        "GAS", "REVERSE", "BRAKE", "TURN", "TURBO", "JUMP", "FIRE", "SIDEARM", "PREV", "NEXT", "SPECIAL", "TARGET", "DETONATE", "FLYUP", "FLYDOWN", "DASH", "TALK",
     };
     const int MaxKeys = 128;     // (the game's)
 
@@ -111,6 +115,11 @@ public static class InputConfig
             }
             if (!there) keys.Add(new JsonObject { ["when"] = "menu", ["key"] = key, ["to"] = to });
         }
+    }
+    /// <summary>A map from before there was voice chat: T talks when nothing else is on T, as in the game (cellPad.c, pad_cfg_talk).</summary>
+    static void TalkKey(JsonArray keys)
+    {
+        if (!keys.Any(k => (string?)k!["to"] == "TALK" || (string?)k["key"] == "T") && keys.Count < MaxKeys) keys.Add(new JsonObject { ["when"] = "key", ["key"] = "T", ["to"] = "TALK" });
     }
     static bool KeyTarget(string v) => keyActions.Contains(v) || ps3Buttons.Contains(v) || (v.Contains('+') && v.Split('+') is { Length: 2 } two && two.All(b => b != "NONE" && ps3Buttons.Contains(b)));
 
@@ -188,7 +197,7 @@ public static class InputConfig
         var pad = new JsonArray();
         foreach (var p in padDefaults) pad.Add(new JsonObject { ["button"] = p.Pad, ["ps3"] = map[p.Pad] });
         if (keyLines == 0) foreach (var d in keyDefaults) keys.Add(new JsonObject { ["when"] = d.When, ["key"] = AtPlace(d.Key), ["to"] = d.To });
-        else FixedKeys(keys);
+        else { FixedKeys(keys); TalkKey(keys); }
         return new JsonObject
         {
             ["keys"] = keys, ["exists"] = exists, ["path"] = file, ["values"] = values, ["given"] = given, ["pad"] = pad, ["keyLines"] = keyLines, ["signs"] = Signs(),
@@ -196,8 +205,8 @@ public static class InputConfig
     }
 
     /// <summary>The player's keyboard: Windows' number of the key at a place, and the sign it writes. (A test puts another keyboard here.)</summary>
-    internal static Func<int, int> KeyAt = scan => MapVirtualKeyEx((uint)scan, 1 /* MAPVK_VSC_TO_VK */, Keyboard());
-    internal static Func<int, int> SignOf = vk => MapVirtualKeyEx((uint)vk, 2 /* MAPVK_VK_TO_CHAR; the top bit: a dead key */, Keyboard());
+    internal static Func<int, int> KeyAt = scan => Os.Linux ? Os.KeyAt(scan) : MapVirtualKeyEx((uint)scan, 1 /* MAPVK_VSC_TO_VK */, Keyboard());
+    internal static Func<int, int> SignOf = vk => Os.Linux ? Os.SignOf(vk) : MapVirtualKeyEx((uint)vk, 2 /* MAPVK_VK_TO_CHAR; the top bit: a dead key */, Keyboard());
     static IntPtr Keyboard() => GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero));
 
     static string AtPlace(string key)

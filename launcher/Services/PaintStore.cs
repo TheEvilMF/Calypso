@@ -25,7 +25,8 @@ public sealed class PaintException(string message) : Exception(message);
 /// </summary>
 public static partial class PaintStore
 {
-    const int ColourSize = 44_739_444, FinishSize = 11_185_012;      // BC7, two sides, all sizes: 4096 and 2048
+    const int ColourSize = 44_739_444, FinishSize = 11_185_012, Head = 148;      // BC7, two sides, all sizes: 4096 and 2048
+    const int Coats = 990_000_000;      // numbers in `chosen` from here on: the ready coats of the game's own paint shop (tm_designs_store.cpp), no designs of the player's
     const int MostCdz = 1 << 20, MostFile = 64 << 20, MostJson = 16 << 20;      // the page's own limits (engine\doc.js, netexport.js)
 
     static readonly object gate = new();
@@ -78,7 +79,7 @@ public static partial class PaintStore
             if (ChosenLine().Match(s) is { Success: true } m) l.Chosen[(Num(m.Groups[1].Value), Num(m.Groups[2].Value))] = Num(m.Groups[3].Value);
             else l.MoreChosen.Add(s);
         // a number stands for one finished picture for ever, also should the list be lost
-        l.Next = Math.Max(l.Next, 1 + l.Designs.Select(d => d.Number).Concat(l.Chosen.Values).DefaultIfEmpty(0).Max());
+        l.Next = Math.Max(l.Next, 1 + l.Designs.Select(d => d.Number).Concat(l.Chosen.Values.Where(n => n < Coats)).DefaultIfEmpty(0).Max());
         return l;
     }
 
@@ -275,7 +276,8 @@ public static partial class PaintStore
     /// <param name="pads">who wears it from now on, besides those who wore the design already</param>
     public static int PutOnCar(string design, string name, int type, string words, IReadOnlyList<int> pads, byte[] colour, byte[] finish, byte[] cdz)
     {
-        if (!IsSheets(colour, ColourSize, 4096) || !IsSheets(finish, FinishSize, 2048) || cdz.Length is < 24 or > MostCdz || !cdz.AsSpan(0, 4).SequenceEqual("CDZ1"u8) || BinaryPrimitives.ReadUInt16LittleEndian(cdz.AsSpan(4)) != type)
+        // several mixtures of pearl and colour shift in one design: their second and third colour lie behind the finish, two sides each (engine\film.js; byte 17 of the .cdz says so)
+        if (cdz.Length is < 24 or > MostCdz || !IsSheets(colour, ColourSize, 4096, 2) || !IsSheets(finish, FinishSize, 2048, cdz[17] == 2 ? 6 : 2) || !cdz.AsSpan(0, 4).SequenceEqual("CDZ1"u8) || BinaryPrimitives.ReadUInt16LittleEndian(cdz.AsSpan(4)) != type)
             throw new PaintException("The finished paint is not what the game expects. Nothing on your car has changed.");
         lock (gate)
         {
@@ -295,11 +297,11 @@ public static partial class PaintStore
         }
     }
 
-    static bool IsSheets(byte[] d, int size, int side)
+    static bool IsSheets(byte[] d, int size, int side, int count)
     {
-        if (d.Length != size) return false;
+        if (d.Length != Head + (long)(size - Head) / 2 * count) return false;      // size: of a file with two sheets
         uint At(int i) => BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(i));
-        return At(0) == 0x20534444 /* DDS */ && At(12) == side && At(16) == side && At(84) == 0x30315844 /* DX10 */ && At(128) is 98 or 99 /* BC7 */ && At(140) == 2;
+        return At(0) == 0x20534444 /* DDS */ && At(12) == side && At(16) == side && At(84) == 0x30315844 /* DX10 */ && At(128) is 98 or 99 /* BC7 */ && At(140) == count;
     }
 
     /// <summary>These pads wear the car's factory paint.</summary>
@@ -351,7 +353,7 @@ public static partial class PaintStore
     /// <summary>The name as the game's menus write it: capital letters without their accents, at most 24 (as many as the paint shop lets him type), never empty.</summary>
     public static string MenuName(string name, int number)
     {
-        var apart = new char[2048]; int n = name.Length == 0 ? 0 : NormalizeString(6 /* a letter and its accent are two */, name, Math.Min(name.Length, 100), apart, apart.Length);
+        var apart = new char[2048]; if (Os.Linux) name = Os.Plain(name); int n = name.Length == 0 || Os.Linux ? 0 : NormalizeString(6 /* a letter and its accent are two */, name, Math.Min(name.Length, 100), apart, apart.Length);
         var s = new StringBuilder();
         foreach (char c in n > 0 ? new string(apart, 0, n) : name)
             s.Append(c switch
@@ -419,8 +421,9 @@ public static partial class PaintStore
     /// <summary>Why a file could not be written, for the player.</summary>
     public static string Why(Exception e, string path) => (e.HResult & 0xFFFF) switch
     {
-        112 or 39 => "Drive " + Path.GetPathRoot(path) + " is full. Make some room, then try again.",
-        5 or 19 => "Windows does not let Calypso write into " + Path.GetDirectoryName(path) + ".",
+        112 or 39 => Os.DriveName(path) + " is full. Make some room, then try again.",
+        28 or 122 when Os.Linux => "Your drive is full. Make some room, then try again.",
+        5 or 13 or 19 => Os.Name + " does not let Calypso write into " + Path.GetDirectoryName(path) + ".",
         32 or 33 => "Another program holds a file in " + Path.GetDirectoryName(path) + ". Try again in a moment.",
         _ => e.Message,
     };

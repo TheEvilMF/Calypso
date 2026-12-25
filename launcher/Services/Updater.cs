@@ -31,13 +31,13 @@ public static class Updater
     static string Env(string n, string or) => Environment.GetEnvironmentVariable(n) is { Length: > 0 } v ? v : or;
     public static string Server => Env("CALYPSO_UPDATE_SERVER", Paths.UpdateServer);
     public static string Key => Env("CALYPSO_UPDATE_KEY", Paths.UpdateKey);
-    static long Free() => long.TryParse(Env("CALYPSO_UPDATE_FREE", ""), out var n) ? n : new DriveInfo(Path.GetPathRoot(Paths.Root)!).AvailableFreeSpace;
+    static long Free() => long.TryParse(Env("CALYPSO_UPDATE_FREE", ""), out var n) ? n : Os.Drive(Paths.Root).AvailableFreeSpace;
     static readonly long fullAt = long.TryParse(Env("CALYPSO_UPDATE_FULL_AT", ""), out var n) ? n : long.MaxValue;
     static bool Allowed(Uri u) => u.Scheme == "https" || u.Scheme == "http" && u.Host.StartsWith("127.0.0.");
 #else
     public static string Server => Paths.UpdateServer;
     public static string Key => Paths.UpdateKey;
-    static long Free() => new DriveInfo(Path.GetPathRoot(Paths.Root)!).AvailableFreeSpace;
+    static long Free() => Os.Drive(Paths.Root).AvailableFreeSpace;
     static bool Allowed(Uri u) => u.Scheme == "https";
 #endif
 
@@ -71,10 +71,13 @@ public static class Updater
         }
     }
 
+    /// <summary>Both lists lie in the same release. What is the same in them travels in the same packs; the Linux one has the Linux launcher in the place of Calypso.exe.</summary>
+    static string ListName => Os.Linux ? "update-list-linux.txt" : "update-list.txt";
+
     // ---------------- is there something newer? ----------------
     static async Task<byte[]> Newest(CancellationToken c)
     {
-        using var r = await Get("update-list.txt", 0, c); r.EnsureSuccessStatusCode();
+        using var r = await Get(ListName, 0, c); r.EnsureSuccessStatusCode();
         using var s = await r.Content.ReadAsStreamAsync(c); using var m = new MemoryStream(); var b = new byte[65536];
         for (int n; (n = await s.ReadAsync(b, c)) > 0;) { m.Write(b, 0, n); if (m.Length > 8 << 20) throw new InvalidDataException("the list has no end"); }
         return m.ToArray();
@@ -154,7 +157,7 @@ public static class Updater
 
     sealed class Damaged(string what) : Exception(what);
     sealed class Room(long need, long free) : Exception("needs " + need + ", free " + free) { public readonly long Need = need, Free = free; }
-    static bool Full(Exception e) => e is IOException && (e.HResult & 0xFFFF) is 0x70 or 0x27;
+    static bool Full(Exception e) => Os.FullDisc(e);
     static string Mb(long n) => Math.Max(1, (n + 999_999) / 1_000_000) + " MB";
     static string Why(Exception e) => e switch
     {
@@ -238,7 +241,7 @@ public static class Updater
             {
                 quiet.CancelAfter(30000); if ((at += n) > f.Bytes) break;                                          // longer than the list says: seen as damaged
 #if UPDATE_TEST
-                if (Interlocked.Read(ref done) > fullAt) throw new IOException("There is not enough space on the disk.", unchecked((int)0x80070070));
+                if (Interlocked.Read(ref done) > fullAt) throw new IOException("There is not enough space on the disk.", Os.Linux ? 28 : unchecked((int)0x80070070));
 #endif
                 o.Write(b, 0, n); Add(n);
             }
@@ -264,7 +267,7 @@ public static class Updater
         lock (gate) phase = "placing";
         Tell();
         try { UpdateStep.Begin(); Go?.Invoke(); }
-        catch (Exception e) { GameLauncher.Open(); Log.Write("update: the second step did not start: " + e); lock (gate) { phase = "failed"; trouble = "Windows did not let the update start. A virus scanner may be in the way."; } Tell(); }
+        catch (Exception e) { GameLauncher.Open(); Log.Write("update: the second step did not start: " + e); lock (gate) { phase = "failed"; trouble = Os.Linux ? "The update did not start. The log is logs/launcher.log." : "Windows did not let the update start. A virus scanner may be in the way."; } Tell(); }
     }
     /// <summary>Calypso is about to close for the update: no game starts now.</summary>
     public static bool Placing { get { lock (gate) return phase == "placing"; } }
@@ -283,18 +286,18 @@ public static class Updater
         var was = ""; lock (gate) { was = phase; phase = "placing"; }
         Tell();
         try { UpdateStep.GoBack(); Go?.Invoke(); return null; }
-        catch (Exception e) { Log.Write("update: the way back: " + e); GameLauncher.Open(); lock (gate) phase = was; Tell(); return e is UpdateStep.Elsewhere ? Why(e) : "Windows did not let it start. A virus scanner may be in the way."; }
+        catch (Exception e) { Log.Write("update: the way back: " + e); GameLauncher.Open(); lock (gate) phase = was; Tell(); return e is UpdateStep.Elsewhere ? Why(e) : Os.Linux ? "It did not start. The log is logs/launcher.log." : "Windows did not let it start. A virus scanner may be in the way."; }
     }
 
     // ---------------- the page ----------------
-    /// <summary>null: there are no updates (no address). Else {phase, version, news, total, done, text, anew, said, arrived, back, here}; anew: this version prepares the game again; back: the game of
+    /// <summary>null: there are no updates (no address). Else {phase, version, news, total, done, text, anew, said, arrived, back, here}; anew: this version prepares the game again; cars: only its new cars are made; back: the game of
     /// this version (here) did not get to its title, and the version of this number is still there.</summary>
     public static JsonObject? Status()
     {
         var back = Paths.Player ? UpdateStep.WayBack : null; if (!On && back == null) return null;
         lock (gate)
         {
-            var o = new JsonObject { ["phase"] = phase, ["version"] = list?.Version, ["total"] = total, ["done"] = Interlocked.Read(ref done), ["text"] = trouble, ["anew"] = list != null && PlayerSetup.Id.Length > 0 && list.Id != PlayerSetup.Id && PlayerSetup.WasDone, ["said"] = said, ["arrived"] = arrived, ["back"] = back, ["here"] = back == null ? null : Installed };
+            var o = new JsonObject { ["phase"] = phase, ["version"] = list?.Version, ["total"] = total, ["done"] = Interlocked.Read(ref done), ["text"] = trouble, ["anew"] = list != null && PlayerSetup.Id.Length > 0 && list.Id != PlayerSetup.Id && PlayerSetup.WasDone, ["cars"] = list != null && PlayerSetup.WasDone && list.Files.TryGetValue("engine/newcars.pack", out var pack) && pack.Sha != PlayerSetup.Cars(Paths.Root), ["said"] = said, ["arrived"] = arrived, ["back"] = back, ["here"] = back == null ? null : Installed };
             var n = new JsonArray(); foreach (var x in list?.News ?? []) n.Add(x); o["news"] = n; return o;
         }
     }
@@ -317,7 +320,7 @@ public static class Updater
             if (UpdateStep.Works() is { } v)
             {
                 arrived = v; Log.Write("update: " + v + " works");
-                try { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Calypso", true); if (k?.GetValue("InstallLocation") is string at && at.Equals(Paths.Root, StringComparison.OrdinalIgnoreCase)) k.SetValue("DisplayVersion", v); } catch (Exception e) { Log.Write("update: Windows' list: " + e.Message); }      // (put there by Calypso-Setup.exe)
+                if (!Os.Linux) try { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Calypso", true); if (k?.GetValue("InstallLocation") is string at && at.Equals(Paths.Root, StringComparison.OrdinalIgnoreCase)) k.SetValue("DisplayVersion", v); } catch (Exception e) { Log.Write("update: Windows' list: " + e.Message); }      // (put there by Calypso-Setup.exe)
                 try { var l = UpdateList.Read(File.ReadAllBytes(ListFile), Key); if (l.Version == v) { var n = new JsonArray(); foreach (var x in l.News) n.Add(x); SafeFile.Write(NowFile, System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["version"] = v, ["news"] = n }.ToJsonString())); } } catch (Exception e) { Log.Write("update: its news: " + e.Message); }
             }
             var told = File.Exists(SaidFile);

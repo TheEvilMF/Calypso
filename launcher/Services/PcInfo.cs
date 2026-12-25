@@ -19,10 +19,10 @@ public static class PcInfo
         var at = monitor > 0 && monitor <= all.Count ? all[monitor - 1] : all.FirstOrDefault(d => d.Primary);
         try
         {
-            var psi = new ProcessStartInfo(tool) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8 };
+            var psi = Os.Program(tool); psi.UseShellExecute = false; psi.CreateNoWindow = psi.RedirectStandardOutput = true; psi.StandardOutputEncoding = Encoding.UTF8;
             psi.ArgumentList.Add("describe");
             if (screen.Length > 0) psi.ArgumentList.Add(screen);
-            else if (at != null) psi.ArgumentList.Add(at.Height.ToString(CultureInfo.InvariantCulture));
+            else if (at != null) psi.ArgumentList.Add(string.Create(CultureInfo.InvariantCulture, $"{at.Width}x{at.Height}"));
             using var p = Process.Start(psi)!;
             var text = p.StandardOutput.ReadToEndAsync();
             if (!text.Wait(10000)) { p.Kill(); Log.Write("calypso_pc.exe does not answer"); return null; }

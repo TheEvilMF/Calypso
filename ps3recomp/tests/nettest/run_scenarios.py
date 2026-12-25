@@ -377,6 +377,25 @@ def evening():
 
 
 @scenario
+def voices():
+    """Eight in a room, two of them behind strict routers, home lines of 2 to 20 Mbit/s up; nobody talks, two talk, all talk at once (voice_chat.c: 3 frames of 20 ms in a packet, some 100 bytes, to everybody). Does the match feel it?"""
+    kinds = ['port door=same', 'port', 'sym', 'full', 'port', 'sym', 'addr', 'port']; r = random.Random(3)
+    with World('voices', server='delay=20') as w:
+        for i, k in enumerate(kinds): w.house(i + 1, f"{k} delay={r.randint(5, 40)} jitter={r.choice([0, 1, 2, 4])} kbit={r.choice([2000, 5000, 10000, 20000]) if i else 5000}")
+        w.player(1, 'host'); w.joined([1])
+        for i in range(2, 9): w.player(i, 'join 1'); time.sleep(0.15)
+        w.mesh(seconds=20); time.sleep(3); w.all('rate 30'); time.sleep(1); up = {}
+        for k, who in ((1, []), (2, [3, 5]), (3, list(range(1, 9)))):
+            if who: w.all('talk 100 60', who)
+            time.sleep(0.5); a = traffic(w); w.window(k, 15); b = traffic(w); up[k] = {n: (b[n][1] - a[n][1]) / ((b['t'] - a['t']) / 1000) / 1000 for n in range(1, 9)}
+            if who: w.all('talk 0 0', who); time.sleep(0.5)
+        w.end(); w.sides(0.05); base = w.pairs(1); say = {1: 'nobody talks: ', 2: 'two talk: ', 3: 'all talk at once: '}
+        for k in (1, 2, 3): p = w.whole(k, loss=0.02, what=say[k]); w.note(say[k] + 'kbit/s up', 'host %.0f, the others %.0f to %.0f' % (up[k][1], min(up[k][n] for n in range(2, 9)), max(up[k][n] for n in range(2, 9))))
+        for k in (2, 3):
+            p = w.pairs(k); more = [p[x]['avg'] - base[x]['avg'] for x in p]; late = [p[x]['p99'] - base[x]['p99'] for x in p]; w.check(f"{say[k]}the match's packets come as before", max(more) < own(k - 1) and max(late) < own(5 * (k - 1)), f'{statistics.mean(more):+.2f} ms on average, the worst pair {max(more):+.2f}; 99 % of the packets: {max(late):+.1f}')
+
+
+@scenario
 def delays():
     """Round trips of 20, 80, 150 and 250 ms with jitter: what is measured, how many bars, what our code adds."""
     cases = [(20, 1, 5), (80, 3, 4), (150, 5, 2), (250, 8, 1), (120, 0, 3), (60, 14, None)]      # round trip, jitter (one way each), bars

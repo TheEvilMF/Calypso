@@ -209,14 +209,14 @@ static u32 ev_table(int before)
 }
 static void ev_camera(int before)
 {
-    const u32 t = ev_table(before); u32 nv = t ? ld_tm_be_u32(t + 4u) : 0u; const surface_t* a = &g.surfaces[g_ev.sa]; const float k = (float)LD_SQ(a) * 0.25f;
+    const u32 t = ev_table(before); u32 nv = t ? ld_tm_be_u32(t + 4u) : 0u; const surface_t* a = &g.surfaces[g_ev.sa]; const float k = LD_KV(LD_SQ(a)), ka = LD_KA(LD_SQ(a));      /* ka: across, more in a wide picture */
     if (nv < 1u || nv > 4u) nv = 0;
     for (u32 v = 0; v < (nv ? nv : 1u); v++) {
         ev_cb* f = &g_ev.f[v]; const u32 c = t + 0x20u + v * 0x340u, r = t + 0xD20u + v * 0x10u;
-        if (nv) for (u32 q = 0; q < 4u; q++) f->rect[q] = (float)(ld_tm_be_u32(r + q * 4u) & 0x7FFFFFu) * k; else { f->rect[0] = f->rect[1] = 0; f->rect[2] = 1280.0f * k; f->rect[3] = 704.0f * k; }
-        f->size[0] = (float)LD_PX(1280u, LD_SQ(a)); f->size[1] = (float)LD_PX(704u, LD_SQ(a)); f->size[2] = 1.0f / f->size[0]; f->size[3] = 1.0f / f->size[1];
+        if (nv) for (u32 q = 0; q < 4u; q++) f->rect[q] = (float)(ld_tm_be_u32(r + q * 4u) & 0x7FFFFFu) * (q & 1u ? k : ka); else { f->rect[0] = f->rect[1] = 0; f->rect[2] = 1280.0f * ka; f->rect[3] = 704.0f * k; }
+        f->size[0] = (float)LD_PXA(1280u, LD_SQ(a)); f->size[1] = (float)LD_PX(704u, LD_SQ(a)); f->size[2] = 1.0f / f->size[0]; f->size[3] = 1.0f / f->size[1];
         f->nearfar[0] = nv ? ev_be(c + 0x330u) : 1.0f; f->nearfar[1] = nv ? ev_be(c + 0x334u) : 25000.0f; f->nearfar[2] = (float)v; f->nearfar[3] = nv ? 1.0f : 0.0f;
-        f->time[0] = (float)(g_ld_frames & 4095u); f->time[1] = (float)((double)GetTickCount64() * 1e-3 - floor((double)GetTickCount64() * 1e-3 / 4096.0) * 4096.0); f->time[2] = k; f->time[3] = ev_be(g_tmpa.blk + 0x1D0u + v * 0x20u); f->eye[3] = (float)(nv ? nv : 1u);
+        f->time[0] = (float)(g_ld_frames & 4095u); f->time[1] = (float)((double)GetTickCount64() * 1e-3 - floor((double)GetTickCount64() * 1e-3 / 4096.0) * 4096.0); f->time[2] = k; f->nlamp[1] = (float)LD_SA(LD_SQ(a)) / 160.0f; f->nlamp[2] = 1.0f / f->nlamp[1]; f->time[3] = ev_be(g_tmpa.blk + 0x1D0u + v * 0x20u); f->eye[3] = (float)(nv ? nv : 1u);
         if (!nv) continue;
         for (u32 q = 0; q < 16u; q++) { f->view[q] = ev_be(c + 0x80u + q * 4u); f->clip_last[q] = ev_be(c + 0x100u + q * 4u); f->clip[q] = ev_be(c + 0x140u + q * 4u); }
         if (g_ev.last_frame + 1u == g_ld_frames) memcpy(f->clip_last, g_ev.last[v], 64);      /* the last picture's own camera; the table's belongs to the camera object, which may have changed */
@@ -239,7 +239,7 @@ static int ev_targets(void)
 /* a copy of one of the title's targets, for the parts that need it after the title has drawn over it */
 static void ev_keep(const char* name, u32 si, int at)
 {
-    const surface_t* s = &g.surfaces[si]; ev_tex* t = ev_get(name, LD_PX(s->w, LD_SQ(s)), LD_PX(s->h, LD_SQ(s)), s->fmt); if (!t) return;
+    const surface_t* s = &g.surfaces[si]; ev_tex* t = ev_get(name, LD_PXA(s->w, LD_SQ(s)), LD_PX(s->h, LD_SQ(s)), s->fmt); if (!t) return;
     (void)rtv_handle(LD_SWAP_BUFFERS + si); ev_turn(t, D3D12_RESOURCE_STATE_COPY_DEST);
     D3D12_RESOURCE_BARRIER b = ld_turn(s->tex, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE); g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
     const float* q = g_ev.f[g_ev.cur].rect; D3D12_BOX x = { (UINT)q[0], (UINT)q[1], 0, (UINT)(q[0] + q[2]), (UINT)(q[1] + q[3]), 1 }; if (x.right > t->w) x.right = t->w; if (x.bottom > t->h) x.bottom = t->h;
@@ -253,7 +253,7 @@ static void ev_keep(const char* name, u32 si, int at)
 static int ev_put(ev_tex* t, int at)
 {
     const u32 si = at == EV_T_NORMAL ? g_ev.sd : at == EV_T_ALBEDO ? g_ev.sb : at == EV_T_SPEC ? g_ev.sc : at == EV_T_A ? g_ev.sa : at == EV_T_P ? g_ev.sp : LD_INVALID_SURFACE; if (!t || si == LD_INVALID_SURFACE || g_ev.stage >= EV_OPAQUE) return 0;
-    const surface_t* s = &g.surfaces[si]; const float* q = g_ev.f[g_ev.cur].rect; if (t->fmt != s->fmt || t->w != LD_PX(s->w, LD_SQ(s)) || t->h != LD_PX(s->h, LD_SQ(s))) { static int said; if (!said++) fprintf(stderr, "[evil2] ev_put %s: not the target's size or format\n", t->name); return 0; }
+    const surface_t* s = &g.surfaces[si]; const float* q = g_ev.f[g_ev.cur].rect; if (t->fmt != s->fmt || t->w != LD_PXA(s->w, LD_SQ(s)) || t->h != LD_PX(s->h, LD_SQ(s))) { static int said; if (!said++) fprintf(stderr, "[evil2] ev_put %s: not the target's size or format\n", t->name); return 0; }
     const D3D12_RESOURCE_STATES now = g_ev.stage != EV_GBUF && (at == EV_T_ALBEDO || at == EV_T_SPEC) ? D3D12_RESOURCE_STATE_RENDER_TARGET : EV_READ; if (now != EV_READ) (void)rtv_handle(LD_SWAP_BUFFERS + si);
     ev_turn(t, D3D12_RESOURCE_STATE_COPY_SOURCE); D3D12_RESOURCE_BARRIER b = ld_turn(s->tex, now, D3D12_RESOURCE_STATE_COPY_DEST); g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
     D3D12_BOX x = { (UINT)q[0], (UINT)q[1], 0, (UINT)(q[0] + q[2]), (UINT)(q[1] + q[3]), 1 }; if (x.right > t->w) x.right = t->w; if (x.bottom > t->h) x.bottom = t->h;
@@ -267,7 +267,7 @@ static const struct { u64 prog; int at, colour, way, cone; } g_ev_lamps[] = {
     { 0x9EFE8F90566D2CF7ull, 4, 21, 13, 8 },  { 0xBBE837C10AA42C06ull, 6, 24, 15, 14 } };                                          /* cones with a shadow */
 static void ev_lamps(u32 v)
 {
-    ev_cb* f = &g_ev.f[v]; float worth[EV_LAMPS]; u32 n = 0; memset(f->nlamp, 0, sizeof f->nlamp);
+    ev_cb* f = &g_ev.f[v]; float worth[EV_LAMPS]; u32 n = 0; f->nlamp[0] = 0;
     for (u32 i = 0; i < g_ev.n_lamp; i++) {
         const ev_lamp* l = &g_ev.lamp[i]; if (l->view != v || l->into != 0x0AB0000u) continue;
         u32 k = 0; while (k < sizeof g_ev_lamps / sizeof *g_ev_lamps && g_ev_lamps[k].prog != l->prog) k++; if (k == sizeof g_ev_lamps / sizeof *g_ev_lamps) continue;

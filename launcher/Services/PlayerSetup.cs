@@ -27,8 +27,16 @@ public static class PlayerSetup
     /// <summary>The game file this Calypso plays with (engine\release.json).</summary>
     public static string Id { get; } = Text(Path.Combine(Paths.Root, "engine", "release.json"), "id");
 
-    /// <summary>Everything is there: the setup ran to its end for exactly this Calypso.</summary>
-    public static bool Done => Id.Length > 0 && Text(DoneFile, "id") == Id && Whole(Path.Combine(Paths.Root, "game", "code", Id + ".dat"), Text(DoneFile, "datBytes")) && Whole(Paths.Eboot, "");
+    /// <summary>The pack of new cars in the Calypso of this folder: its checksum in engine\release.json. Empty: none.</summary>
+    public static string Cars(string root) { try { return JsonNode.Parse(File.ReadAllText(Path.Combine(root, "engine", "release.json")))?["files"]?["engine/newcars.pack"]?[1]?.GetValue<string>() ?? ""; } catch (Exception) { return ""; } }
+    static readonly string cars = Cars(Paths.Root);
+
+    /// <summary>Everything is there: the setup ran to its end for exactly this Calypso, with its game and with its new cars.</summary>
+    public static bool Done => Built && (cars.Length == 0 || Text(DoneFile, "cars") == cars);
+    /// <summary>The game is there, but the setup made the new cars of another pack (an update brought a car and left the game's code as it is; before 1.1.3 nobody wrote down which pack it was).
+    /// Without them made again the game hides all new cars. The setup finds everything else ready and needs about two minutes.</summary>
+    public static bool OnlyCars => Built && !Done;
+    static bool Built => Id.Length > 0 && Text(DoneFile, "id") == Id && Whole(Path.Combine(Paths.Root, "game", "code", Id + ".dat"), Text(DoneFile, "datBytes")) && Whole(Paths.Eboot, "");
 
     /// <summary>There, and as long as the setup says (nothing said: not empty).</summary>
     static bool Whole(string file, string bytes) => new FileInfo(file) is { Exists: true, Length: > 0 } f && (bytes.Length == 0 || f.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) == bytes);
@@ -61,12 +69,10 @@ public static class PlayerSetup
 
     static ProcessStartInfo Script(params string[] args)
     {
-        var p = new ProcessStartInfo(Path.Combine(Kit, "python", "python.exe"))
-        {
-            WorkingDirectory = Paths.Root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-        };
-        foreach (var a in new[] { "-I", "-X", "utf8", Path.Combine(Kit, "src", "tools", "player", "setup_player.py") }.Concat(args)) p.ArgumentList.Add(a);
+        var p = Os.Program(Path.Combine(Kit, "python", "python.exe"));
+        p.WorkingDirectory = Paths.Root; p.UseShellExecute = false; p.CreateNoWindow = p.RedirectStandardInput = p.RedirectStandardOutput = p.RedirectStandardError = true;
+        p.StandardOutputEncoding = p.StandardErrorEncoding = Encoding.UTF8;
+        foreach (var a in new[] { "-I", "-X", "utf8", Path.Combine(Kit, "src", "tools", "player", "setup_player.py") }.Concat(args)) p.ArgumentList.Add(Os.Arg(a));
         return p;
     }
 
@@ -81,8 +87,8 @@ public static class PlayerSetup
         if (!p.WaitForExit(60000)) p.Kill(true);
         try
         {
-            var o = JsonNode.Parse(line)!.AsObject(); var drive = new DriveInfo(Path.GetPathRoot(Paths.Root)!);
-            o["free"] = long.TryParse(Environment.GetEnvironmentVariable("CALYPSO_FREE_MB"), out var made) ? made * 1_000_000 : drive.AvailableFreeSpace; o["home"] = Paths.Root;
+            var o = JsonNode.Parse(line)!.AsObject(); var drive = Os.Drive(Paths.Root);
+            o["free"] = long.TryParse(Environment.GetEnvironmentVariable("CALYPSO_FREE_MB"), out var made) ? made * 1_000_000 : drive.AvailableFreeSpace; o["home"] = Paths.Root; if (Os.Linux && (string?)o["path"] is { } at) o["path"] = Os.Back(at);
             if (o["needKey"] == null && o["ok"]?.GetValue<bool>() != true) key = null;
             return o;
         }
@@ -112,14 +118,14 @@ public static class PlayerSetup
                 if (File.Exists(LogFile) && new FileInfo(LogFile).Length > 4 << 20) File.Delete(LogFile);
                 File.AppendAllText(LogFile, "---- " + DateTime.Now.ToString("s") + " Calypso " + Bridge.Version + "\n");
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("setup: " + e.Message); return "Calypso cannot write in its folder. Move it to a place of its own, for example C:\\Games."; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("setup: " + e.Message); return "Calypso cannot write in its folder. Move it to a place of its own" + (Os.Linux ? "." : ", for example C:\\Games."); }
             lanes = new(); stop = null; note = ""; left = -1; paused = asked = false;
             var p = new Process { StartInfo = Script(string.IsNullOrEmpty(key) || Source(path) != path ? new[] { "run", Source(path) } : new[] { "run", path, key }), EnableRaisingEvents = true };
             p.OutputDataReceived += (_, e) => Take(p, e.Data);
             p.ErrorDataReceived += (_, e) => Keep(e.Data);
             p.Exited += (_, _) => Ended(p);
             try { p.Start(); }
-            catch (Exception e) { Log.Write("setup: " + e.Message); return "Windows did not let the setup start. A virus scanner may be in the way."; }
+            catch (Exception e) { Log.Write("setup: " + e.Message); return Os.Linux ? "Wine did not start the setup. The log is logs/launcher.log." : "Windows did not let the setup start. A virus scanner may be in the way."; }
             p.BeginOutputReadLine(); p.BeginErrorReadLine(); proc = p;
             Log.Write("setup started: pid " + p.Id);
             return null;
@@ -181,14 +187,14 @@ public static class PlayerSetup
         }
     }
 
-    /// <summary>For the page: {player, running, paused, done, again (the game of the Calypso before is here: no disc needed), disc, lanes{disc|update|build|last{done, total, text}}, left, note, stop{code, head, text}}</summary>
+    /// <summary>For the page: {player, running, paused, done, again (the game of the Calypso before is here: no disc needed), cars (only its new cars are missing), disc, lanes{disc|update|build|last{done, total, text}}, left, note, stop{code, head, text}}</summary>
     public static JsonObject Status()
     {
-        bool done = Done;
+        bool done = Done, only = OnlyCars;
         lock (gate)
             return new JsonObject
             {
-                ["player"] = true, ["running"] = proc is { HasExited: false }, ["paused"] = paused, ["done"] = done, ["again"] = !done && LastDisc is { } d && Source(d) != d, ["disc"] = LastDisc, ["lanes"] = lanes.DeepClone(), ["left"] = left, ["note"] = note,
+                ["player"] = true, ["running"] = proc is { HasExited: false }, ["paused"] = paused, ["done"] = done, ["again"] = !done && LastDisc is { } d && Source(d) != d, ["cars"] = only, ["disc"] = LastDisc, ["lanes"] = lanes.DeepClone(), ["left"] = left, ["note"] = note,
                 ["stop"] = stop?.DeepClone(), ["failed"] = stop != null, ["lines"] = new JsonArray(),
             };
     }
@@ -197,13 +203,14 @@ public static class PlayerSetup
     public static string Report()
     {
         string log = ""; try { log = string.Join("\n", File.ReadAllLines(LogFile).TakeLast(60)); } catch (Exception) { }
-        var s = "Calypso " + Bridge.Version + ", Windows " + Environment.OSVersion.Version + ", " + Environment.ProcessorCount + " threads, " + (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >> 30) + " GB\n" + log;
+        var s = "Calypso " + Bridge.Version + ", " + Os.About + ", " + Environment.ProcessorCount + " threads, " + (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >> 30) + " GB\n" + log;
         foreach (var (what, name) in new[] { (Paths.Root, "<folder>"), (LastDisc ?? "", "<disc>"), (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "<user>"), (Environment.UserName, "<user>") })
             if (what.Length > 2) s = s.Replace(what, name, StringComparison.OrdinalIgnoreCase).Replace(what.Replace('\\', '/'), name, StringComparison.OrdinalIgnoreCase);
         return s;
     }
 
     /// <summary>Disc images and unpacked discs that lie about on his own drives, by their names only: [{name, path, bytes}], the likely ones first. Five seconds at most.</summary>
+    static readonly EnumerationOptions AsIs = new() { AttributesToSkip = 0, IgnoreInaccessible = false }, AnyCase = new() { AttributesToSkip = 0, IgnoreInaccessible = true };
     public static JsonArray Found()
     {
         var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); var until = Environment.TickCount64 + 5000;
@@ -215,12 +222,12 @@ public static class PlayerSetup
             if (Environment.TickCount64 > until || got.Count > 40) return;
             try
             {
-                foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*.iso*"))      // (a file that OneDrive keeps online only is not opened)
+                foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", Os.Linux ? AnyCase : AsIs).Where(f => f.Name.Contains(".iso", StringComparison.OrdinalIgnoreCase)))      // (a file that OneDrive keeps online only is not opened)
                     if (f.Length > 1L << 30 && f.Length < 60L << 30 && f.Name.ToLowerInvariant() is var n && (n.EndsWith(".iso") || n.EndsWith(".iso.0"))) got[f.FullName] = (f.Name, f.Length);
                 if (File.Exists(Path.Combine(dir, "PS3_GAME", "PARAM.SFO")) && !dir.StartsWith(Path.Combine(Paths.Root, "game"), StringComparison.OrdinalIgnoreCase)) got[dir] = (Path.GetFileName(dir) + " (folder)", 0);
                 if (deep > 0)
                     foreach (var d in new DirectoryInfo(dir).EnumerateDirectories())
-                        if ((d.Attributes & (FileAttributes.System | FileAttributes.Hidden | FileAttributes.ReparsePoint)) == 0 && d.Name is not ("Windows" or "Program Files" or "Program Files (x86)" or "ProgramData" or "Users")) In(d.FullName, deep - 1);
+                        if ((d.Attributes & (FileAttributes.System | FileAttributes.Hidden | FileAttributes.ReparsePoint)) == 0 && d.Name is not ("proc" or "sys" or "dev" or "run" or "snap" or "Windows" or "Program Files" or "Program Files (x86)" or "ProgramData" or "Users")) In(d.FullName, deep - 1);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
@@ -235,13 +242,25 @@ public static class PlayerSetup
     public static string? Pick(IntPtr window, string what)
     {
         if (what != "folder") return PaintDialogs.OpenFile(window, what == "key" ? "The key file of your disc image" : "Your disc image", what == "key" ? "Key file\0*.dkey;*.key;*.txt\0Every file\0*.*\0" : "Disc image\0*.iso;*.iso.0\0Every file\0*.*\0");
+        return Folder(window, "The folder with PS3_GAME in it");
+    }
+    /// <summary>The system's window for choosing a folder. now: where it opens. Null: closed without a choice.</summary>
+    public static string? Folder(IntPtr window, string title, string? now = null)
+    {
         if (PaintDialogs.Silent) return PaintDialogs.SilentFile;
+#if LINUX
+        return Desk.Ask(false, title, "", "", folder: true);
+#else
         var o = (IFileOpenDialog)new FileOpenDialog();
-        o.SetOptions(0x20 | 0x40 | 0x800); o.SetTitle("The folder with PS3_GAME in it");      // folders, only real ones, that exist
+        o.SetOptions(0x20 | 0x40 | 0x800); o.SetTitle(title); if (now != null && SHCreateItemFromParsingName(now, IntPtr.Zero, typeof(IShellItem).GUID, out var at) == 0) o.SetFolder(at);      // folders, only real ones, that exist
         if (o.Show(window) != 0) return null;
         o.GetResult(out var item); item.GetDisplayName(0x80058000, out var name); return name;
+#endif
     }
 
+#if !LINUX
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHCreateItemFromParsingName(string path, IntPtr context, in Guid kind, [MarshalAs(UnmanagedType.Interface)] out IShellItem item);
+#endif
     [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class FileOpenDialog { }
     [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IFileOpenDialog

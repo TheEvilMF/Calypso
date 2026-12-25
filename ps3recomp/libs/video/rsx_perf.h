@@ -213,7 +213,7 @@ int rsx_live_draw_perf_facts(rsx_perf_facts* f)
     if (!g.ready || !g.dev) return 0;
     const u32 sq = ld_scale_for(g.width, g.height); LUID luid; g.dev->lpVtbl->GetAdapterLuid(g.dev, &luid);
     f->target = rsx_live_draw_target_fps(); f->refresh = ld_present_flags() ? 0.0 : ld_screen_hz();
-    f->w = g.bb_w; f->h = g.bb_h; f->scene_w = 320u * sq; f->scene_h = 180u * sq;      /* the number of the page's row RESOLUTION, a multiple of 1280 x 720 */
+    f->w = g.bb_w; f->h = g.bb_h; f->scene_w = 2u * LD_SA(sq) * LD_SV(sq); f->scene_h = 180u * LD_SV(sq);      /* the number of the page's row RESOLUTION, a multiple of 1280 x 720 */
     memcpy(&f->adapter, &luid, sizeof f->adapter); f->lost = (int)g_perf.lost;
     return 1;
 }

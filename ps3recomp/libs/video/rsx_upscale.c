@@ -276,13 +276,15 @@ static void onto(ID3D12GraphicsCommandList* l, int p, int t, const D3D12_RECT* r
 {
     turn(l, t, D3D12_RESOURCE_STATE_RENDER_TARGET); pass(l, p, rtv_of(t), r, t == T_OUT ? U.ow : U.w, t == T_OUT ? U.ohh : U.hh, in, sums, k, cb); turn(l, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
+static uint32_t g_across = 160;                    /* eighths of what 1280 of the title's pixels stand for: 160 = 1280, 320 = a picture of 32:9, twice as many points across */
+static float across(uint32_t q) { return g_across == 160u ? (float)q * 0.25f : (float)(q * g_across) / 640.0f; }      /* pixels for one of the title's, across; q * 0.25: down */
 static D3D12_RECT part(const upm_view* v)          /* a player's part of the scene, in its pixels */
 {
-    const float s = (float)U.q * 0.25f; const D3D12_RECT r = { (LONG)(v->x * s), (LONG)(v->y * s), (LONG)((v->x + v->w) * s), (LONG)((v->y + v->h) * s) }; return r;
+    const float s = (float)U.q * 0.25f, a = across(U.q); const D3D12_RECT r = { (LONG)(v->x * a), (LONG)(v->y * s), (LONG)((v->x + v->w) * a), (LONG)((v->y + v->h) * s) }; return r;
 }
 static D3D12_RECT part_out(const upm_view* v)      /* and of the finished picture */
 {
-    const float s = (float)U.oq * 0.25f; const D3D12_RECT r = { (LONG)(v->x * s), (LONG)(v->y * s), (LONG)((v->x + v->w) * s), (LONG)((v->y + v->h) * s) }; return r;
+    const float s = (float)U.oq * 0.25f, a = across(U.oq); const D3D12_RECT r = { (LONG)(v->x * a), (LONG)(v->y * s), (LONG)((v->x + v->w) * a), (LONG)((v->y + v->h) * s) }; return r;
 }
 static void constants(float k[48], const D3D12_RECT* r)
 {
@@ -296,7 +298,7 @@ static void constants(float k[48], const D3D12_RECT* r)
 static float halton(uint32_t i, uint32_t b) { float f = 1.0f, r = 0.0f; for (; i; i /= b) { f /= (float)b; r += f * (float)(i % b); } return r; }
 
 static int phases(void) { const int n = (8 * (int)(U.oq * U.oq) + (int)(U.q * U.q) - 1) / (int)(U.q * U.q); return n < 8 ? 8 : n > 32 ? 32 : n; }      /* of the jitter: each pixel of the finished picture is hit eight times */
-static uint32_t w0(uint32_t q) { return 320u * q; }
+static uint32_t w0(uint32_t q) { return 2u * g_across * q; }
 static uint32_t h0(uint32_t q) { return 176u * q; }
 uint32_t ups_scene_q(void) { return g_ups_on && U.q != U.oq ? U.q : 0u; }
 void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready)
@@ -308,7 +310,7 @@ void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready)
         if (e) { const char* s = getenv("LD_UPSCALE_QUALITY"); rsx_upscale_set(word(e, g_kind, 5, UPS_OFF), s ? word(s, g_quality, 4, UPS_NATIVE) : UPS_NATIVE); }
         if (t) ups_live(t);
     }
-    U.smooth = U.shown; U.shown = 0; g_ups_scene = 0;
+    U.smooth = U.shown; U.shown = 0; g_ups_scene = 0; if (q) g_across = q >> 8 ? q >> 8 : 160u; q &= 255u;
     if (g_ups_on) {
         U.lost += U.phase == PH_SCENE;                                     /* a scene whose picture was never asked for */
         U.phase = PH_BEFORE; g_ups_bias = 0; g_ups_sun = 0;
@@ -351,7 +353,7 @@ void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready)
         if (!U.cb || FAILED(ID3D12Resource_Map(U.cb, 0, &none, (void**)&U.cb_map))) { U.state = ST_FAILED; return; }
         U.state = ST_RUN;
     }
-    if (U.w != w || U.hh != height || U.q != q || U.ow != w0(oq)) { drop_pictures(); U.w = w; U.hh = height; U.q = q; U.ow = w0(oq); U.ohh = h0(oq); }
+    if (U.w != w || U.hh != height || U.q != q || U.ow != w0(oq)) { drop_pictures(); U.fresh = 1; U.w = w; U.hh = height; U.q = q; U.ow = w0(oq); U.ohh = h0(oq); }
     if (U.kind != kind || U.quality != quality) {
         if (U.bias_at < 5) { U.bias_at = 1 + quality; U.bias[U.bias_at] = log2f((float)rsx_upscale_step(quality, (int)oq) / (float)oq) - 1.0f; }
         U.fresh = 1; U.index = 0; U.kind = kind; U.quality = quality; g_ups_on = 1; U.phase = PH_BEFORE; U.have_table = 0;                     /* the first frame has no jitter: ups_picture finds the table */
@@ -367,10 +369,10 @@ static void scene_begins(void)
     U.asks = U.have_table && target(T_NUM) && target(T_MOT) && target(T_OUT) && target(T_COVER) && (U.kind == UPS_TEST || (!U.many && !U.full && target(T_LIB) && target(T_EXPO)));      /* jitter and numbers of ours only in a frame that will surely be put right again */
     U.gx = U.gy = 0.0f;
     if (!U.asks) return;
-    const float s = (float)U.q * 0.25f;
-    if (U.jitter == 1) { const uint32_t i = U.index % (uint32_t)phases() + 1u; U.gx = (halton(i, 2) - 0.5f) / s; U.gy = (halton(i, 3) - 0.5f) / s; }
+    const float s = (float)U.q * 0.25f, a = across(U.q);
+    if (U.jitter == 1) { const uint32_t i = U.index % (uint32_t)phases() + 1u; U.gx = (halton(i, 2) - 0.5f) / a; U.gy = (halton(i, 3) - 0.5f) / s; }
     else if (U.jitter == 2) { U.gx = U.fix[0]; U.gy = U.fix[1]; }
-    U.jx = U.gx * s; U.jy = U.gy * s;
+    U.jx = U.gx * a; U.jy = U.gy * s;
     int top = 1; for (int i = 0; i < TOP_FRAMES; i++) if (U.tops[i] > top) top = U.tops[i];
     upm_begin(U.m, top);
 }
@@ -604,7 +606,7 @@ ID3D12Resource* ups_picture(ID3D12GraphicsCommandList* l, ID3D12Resource* light,
     const int rest = upm_table_rest(now, old); int reset = U.gap > 1; float hw[UPM_VIEWS] = { 0 }, hh[UPM_VIEWS] = { 0 };
     for (int v = 0; v < now->views; v++) {
         U.cuts += now->v[v].cut != 0; reset |= now->v[v].cut || jumped(&now->v[v], &old->v[v], step);
-        hw[v] = now->v[v].w * (float)U.q * 0.125f; hh[v] = now->v[v].h * (float)U.q * 0.125f;
+        hw[v] = now->v[v].w * across(U.q) * 0.5f; hh[v] = now->v[v].h * (float)U.q * 0.125f;
     }
     U.resets += reset != 0; U.gap = 0; U.ran++;
     { const int seen = upm_seen(U.m); U.tops[U.n_top++ % TOP_FRAMES] = (uint8_t)(seen > now->top ? seen : now->top); }

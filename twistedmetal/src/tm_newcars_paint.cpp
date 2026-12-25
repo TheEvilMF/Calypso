@@ -1,9 +1,9 @@
 /*
- * The paint of Crazy 8, Yellow Jacket and Twister (cars 925, 926, 927). BCUS98106 1.06.
+ * The paint of Crazy 8, Yellow Jacket, Twister and the Dragula (cars 925, 926, 927, 916). BCUS98106 1.06.
  *
  * The game makes the picture of a painted car itself: the mixer at 0xFD6E50 takes _colr, _prot and a skin and writes the result over the picture in the loaded model. It has two lists, one for the
  * menus (CA7F0, worked off by CA928) and one for the match (CBBF0, CB110). Both know a car by its number alone: they ask who receives the picture (84A38 notes it, 84AF8 tells it), whether the car can
- * be painted (85964) and what its files are called (84B18, 84BA0, 84E74). The answers stand in tables with rows for 900 .. 924; for our three they are given here.
+ * be painted (85964) and what its files are called (84B18, 84BA0, 84E74). The answers stand in tables with rows for 900 .. 924; for ours they are given here.
  * What a car wears are 16 bytes in the player's record, +0x128 .. +0x137 (the "look"). They go to the other PCs with the car, so everybody sees the same.
  *
  *   The factory paint is the picture the car was built with: <pre>_look.rtt goes to the mixer as _colr AND as _prot. Where both are equal the mixer changes nothing, whatever the colours are; that it packs the
@@ -33,8 +33,7 @@ namespace {
 constexpr uint32_t MIXER = 0x00FD6E50u, PATH = 0x00FCBCCCu, READY = 0x00FD7350u;      /* the game's mixer; its buffer for file names; "this menu car has its paint", one byte a row */
 constexpr uint32_t PLAYERS = 0x01695300u, MENU_OBJECT = 0x017B9AECu;                 /* the four players of this PC; the picture object of each menu car, by row */
 constexpr uint32_t PAL_CAR = 0x017B9834u, PAL_SKIN = 0x017B9858u, PAL_WHEEL = 0x017B987Cu;
-constexpr uint32_t WHEEL = 0x00EEBED0u;                                              /* ..EEBEDB one colour a car: rims of a player whose body we do not have */
-constexpr uint32_t SKIN_NAMES = 0xE925u;                                             /* set "notrans", 6 numbers nobody else uses */
+constexpr uint32_t SKIN_NAMES = 0xE925u;                                             /* set "notrans", 8 numbers nobody else uses */
 constexpr uint32_t OWN = 8, WHITE = 0xFFFFFFu;
 
 /* ---- the five factory looks of each car: number = skin. Colours RRGGBB, wheel = number in the game's palette. The first car colour is that of the factory paint: paint_final.py KEY has the same. ---- */
@@ -42,8 +41,9 @@ struct Factory { uint32_t car, skin; uint8_t wheel; };
 const Factory k_factory[TM_NEWCARS][5] = {
     { { 0xAE905A, WHITE, 5 }, { 0x12442C, WHITE, 5 },    { 0x1C2549, WHITE, 2 }, { 0x151618, WHITE, 0 }, { 0x444728, 0x232C1B, 1 } },      /* Old Number 8, Pool Hall, Union Jack, Flames, Camo */
     { { 0x9E8F72, WHITE, 5 }, { 0xB89316, 0x121214, 1 }, { 0x1C2549, WHITE, 2 }, { 0x151618, WHITE, 0 }, { 0x6E6045, 0x4A3C2A, 1 } },      /* City Cab, Wasp, .. */
-    { { 0x415CAA, WHITE, 5 }, { 0x1D222E, 0xE2E6EC, 0 }, { 0x1C2549, WHITE, 2 }, { 0x151618, WHITE, 0 }, { 0x444728, 0x232C1B, 1 } } };    /* Sponsors, Whirlwind, .. */
-const char16_t* const k_names[TM_NEWCARS][2] = { { u"Old Number 8", u"Pool Hall" }, { u"City Cab", u"Wasp" }, { u"Sponsors", u"Whirlwind" } };      /* the other three are the game's own words */
+    { { 0x415CAA, WHITE, 5 }, { 0x1D222E, 0xE2E6EC, 0 }, { 0x1C2549, WHITE, 2 }, { 0x151618, WHITE, 0 }, { 0x444728, 0x232C1B, 1 } },      /* Sponsors, Whirlwind, .. */
+    { { 0x151618, WHITE, 5 }, { 0x3A0A0C, WHITE, 5 },    { 0x1C2549, WHITE, 2 }, { 0x151618, WHITE, 0 }, { 0x444728, 0x232C1B, 1 } } };    /* Black Lacquer, Hellfire, .. */
+const char16_t* const k_names[TM_NEWCARS][2] = { { u"Old Number 8", u"Pool Hall" }, { u"City Cab", u"Wasp" }, { u"Sponsors", u"Whirlwind" }, { u"Black Lacquer", u"Hellfire" } };      /* the other three are the game's own words */
 
 std::atomic<uint32_t> s_target[TM_NEWCARS];      /* the node that receives the paint: the menu model, or the car of the match that was made last (84A38) */
 uint8_t s_scheme[4][TM_NEWCARS];                 /* which of the five looks each player of this PC has chosen */
@@ -78,9 +78,9 @@ void put_hsv(uint32_t a, uint32_t rgb)      /* the middle of the 8-bit step, so 
 }
 uint32_t colour(uint32_t a, uint32_t palette) { const uint32_t i = vm_read32(a); return i < OWN ? vm_read32(palette + 4 * i) : rgba(tm_float(a + 4), tm_float(a + 8), tm_float(a + 12)); }
 
-/* ---- the records: 48 bytes as in the game's save (+0 car colour or 8 = own, +4 H S V, +0x10 skin, +0x14 skin colour, +0x18 H S V, +0x24 wheels, +0x28), 3 cars x 5 looks. The paint page reads and writes them where they lie. ---- */
+/* ---- the records: 48 bytes as in the game's save (+0 car colour or 8 = own, +4 H S V, +0x10 skin, +0x14 skin colour, +0x18 H S V, +0x24 wheels, +0x28), 4 cars x 5 looks. The paint page reads and writes them where they lie. ---- */
 /* What the players of this PC have chosen and mixed for our cars lies in saves\newcars.json, beside the game's own save. Missing or damaged = as from the factory, never an error.
- *   { "calypso new cars": 1, "925": { "chosen": [0,0,0,0], "looks": ["the 48 bytes of a record as 96 hex digits", .. five ] }, "926": .. } */
+ *   { "calypso new cars": 1, "925": { "chosen": [0,0,0,0], "looks": ["the 48 bytes of a record as 96 hex digits", .. five ] }, "926": .. }     A car that is not in there (1.1.2 knew three) is as from the factory; 1.1.2 passes over "916". */
 constexpr uint32_t WORDS = 12; std::string s_stored; bool s_test;
 uint32_t place(uint32_t k, uint32_t s) { return TM_NC_PAINT + k * 0xF0u + s * 0x30u; }
 std::string store_path() { const char* r = getenv("PS3_GAMEDATA_ROOT"); return r && *r ? std::string(r) + "/newcars.json" : std::string(); }
@@ -93,7 +93,7 @@ std::string store_text()
 {
     std::string t = "{ \"calypso new cars\": 1"; char b[64];
     for (uint32_t k = 0; k < TM_NEWCARS; k++) {
-        snprintf(b, sizeof b, ",\n  \"%u\": { \"chosen\": [%u,%u,%u,%u], \"looks\": [", TM_NEWCAR_FIRST + k, s_scheme[0][k], s_scheme[1][k], s_scheme[2][k], s_scheme[3][k]); t += b;
+        snprintf(b, sizeof b, ",\n  \"%u\": { \"chosen\": [%u,%u,%u,%u], \"looks\": [", tm_newcar_type(k), s_scheme[0][k], s_scheme[1][k], s_scheme[2][k], s_scheme[3][k]); t += b;
         for (uint32_t s = 0; s < 5; s++) { t += s ? ",\n    \"" : "\n    \""; for (uint32_t i = 0; i < WORDS; i++) { snprintf(b, sizeof b, "%08x", vm_read32(place(k, s) + 4 * i)); t += b; } t += '"'; }
         t += " ] }"; }
     return t + "\n}\n";
@@ -104,7 +104,7 @@ void load()
     if (t.find("\"calypso new cars\": 1") == std::string::npos) return;
     int taken = 0;
     for (uint32_t k = 0; k < TM_NEWCARS; k++) {
-        const size_t at = t.find('"' + std::to_string(TM_NEWCAR_FIRST + k) + "\": {"); if (at == std::string::npos) continue;
+        const size_t at = t.find('"' + std::to_string(tm_newcar_type(k)) + "\": {"); if (at == std::string::npos) continue;
         unsigned c[4]; if (const char* q = strstr(t.c_str() + at, "\"chosen\": ["); q && sscanf(q + 11, "%u,%u,%u,%u", &c[0], &c[1], &c[2], &c[3]) == 4) for (int i = 0; i < 4; i++) if (c[i] < 5) s_scheme[i][k] = (uint8_t)c[i];
         size_t q = t.find("\"looks\": [", at); if (q == std::string::npos) continue;
         q += 9;
@@ -113,7 +113,7 @@ void load()
             uint32_t w[WORDS]; bool ok = true; for (uint32_t i = 0; i < WORDS; i++) { char h[9] = {}, *e; memcpy(h, t.c_str() + q + 1 + 8 * i, 8); w[i] = (uint32_t)strtoul(h, &e, 16); ok = ok && e == h + 8; }
             if (ok && sound(w)) { taken++; for (uint32_t i = 0; i < WORDS; i++) vm_write32(place(k, s) + 4 * i, w[i]); }
             q += 8 * WORDS + 2; } }
-    fprintf(stderr, "[newcars] paint: %d of 15 looks from %s\n", taken, p.c_str());
+    fprintf(stderr, "[newcars] paint: %d of %u looks from %s\n", taken, 5u * TM_NEWCARS, p.c_str());
 }
 bool fill()
 {
@@ -192,10 +192,11 @@ HOOK(00085BCC)      /* (look, car, out): as the player has it in his record */
     const TmNewCar* c = tm_newcar((uint32_t)ctx->gpr[4]); if (!c) { GAME(00085BCC); return; }
     const Look l = look_of(record(c->k, (uint32_t)ctx->gpr[3] & 0xFFu)); l.put((uint32_t)ctx->gpr[5]); ctx->gpr[3] = l.w[3] & 0x7Fu;
 }
-/* The game's save: (save, look, row) -> record; (save, player, row) -> chosen look; the same with a fourth value to set it. Rows 25..27 are ours. */
-HOOK(00159F94) { const uint32_t k = ((uint32_t)ctx->gpr[5] & 0xFFu) - 25u; if (k < TM_NEWCARS) { ctx->gpr[3] = record(k, (uint32_t)ctx->gpr[4] & 0xFFu); return; } GAME(00159F94); }
-HOOK(00159FBC) { const uint32_t k = ((uint32_t)ctx->gpr[5] & 0xFFu) - 25u; if (k < TM_NEWCARS) { ready(); ctx->gpr[3] = s_scheme[ctx->gpr[4] & 3][k]; return; } GAME(00159FBC); }
-HOOK(00159FE8) { const uint32_t k = ((uint32_t)ctx->gpr[5] & 0xFFu) - 25u; if (k < TM_NEWCARS) { ready(); s_scheme[ctx->gpr[4] & 3][k] = (uint8_t)((uint32_t)ctx->gpr[6] % 5u); return; } GAME(00159FE8); }
+/* The game's save: (save, look, row) -> record; (save, player, row) -> chosen look; the same with a fourth value to set it. Rows 25..27 and 16 are ours. */
+static uint32_t of_row(uint64_t row) { return tm_newcar_k(900u + ((uint32_t)row & 0xFFu)); }
+HOOK(00159F94) { const uint32_t k = of_row(ctx->gpr[5]); if (k < TM_NEWCARS) { ctx->gpr[3] = record(k, (uint32_t)ctx->gpr[4] & 0xFFu); return; } GAME(00159F94); }
+HOOK(00159FBC) { const uint32_t k = of_row(ctx->gpr[5]); if (k < TM_NEWCARS) { ready(); ctx->gpr[3] = s_scheme[ctx->gpr[4] & 3][k]; return; } GAME(00159FBC); }
+HOOK(00159FE8) { const uint32_t k = of_row(ctx->gpr[5]); if (k < TM_NEWCARS) { ready(); s_scheme[ctx->gpr[4] & 3][k] = (uint8_t)((uint32_t)ctx->gpr[6] % 5u); return; } GAME(00159FE8); }
 
 void tm_newcars_paint_save(void)      /* for the paint page, when a player leaves it: writes the file if a record or a choice has changed */
 {
@@ -224,7 +225,7 @@ void tm_newcars_look_46E6A0(ppu_context* ctx) { set_look(ctx); }
 void tm_newcars_look_46EC6C(ppu_context* ctx) { set_look(ctx); }
 HOOK(0026CF3C)      /* (net, player, row, mode): the message with my car and look. For rows over 24 the game would take its colours from behind its tables */
 {
-    const uint32_t net = (uint32_t)ctx->gpr[3], k = ((uint32_t)ctx->gpr[5] & 0xFFu) - 25u, mode = (uint32_t)ctx->gpr[6] & 0xFFu; uint64_t asked[5]; for (int i = 0; i < 5; i++) asked[i] = ctx->gpr[3 + i];
+    const uint32_t net = (uint32_t)ctx->gpr[3], k = of_row(ctx->gpr[5]), mode = (uint32_t)ctx->gpr[6] & 0xFFu; uint64_t asked[5]; for (int i = 0; i < 5; i++) asked[i] = ctx->gpr[3 + i];
     GAME(0026CF3C);
     if (k < TM_NEWCARS && mode == 1 && (uint32_t)ctx->gpr[3] == 1) worn(0, k).put(vm_read32(net + 0x63548u) - 0x14u + 4u);
     if (const uint64_t said = ctx->gpr[3]; (uint32_t)said && tm_designs_on()) { for (int i = 0; i < 5; i++) ctx->gpr[3 + i] = asked[i]; tm_design_request(ctx); ctx->gpr[3] = said; }      /* then the paint shop's: the words of a design (tm_designs_car.cpp) */
@@ -239,17 +240,16 @@ void tm_newcars_paint(ppu_context* ctx)      /* 60278: its paint is ordered: r4 
     ctx->gpr[4] = c->files ? c->type : c->lender; if (c->files && !s_swapped) return;
     look_for_test();
     Look l; if (c->files) l = worn(0, c->k); else { Frame f(ctx); const uint32_t a = f.local(0); f.call(0x00085A94u, c->lender, a, 0); for (uint32_t i = 0; i < 4; i++) l.w[i] = vm_read32(a + 4 * i); }
-    const uint32_t rims = WHEEL + 4 * c->k; vm_write32(rims, l.w[2]);
+    const uint32_t rims = TM_NC_RIMS + 4 * c->k; vm_write32(rims, l.w[2]);
     ctx->gpr[5] = l.w[3] >> 24; ctx->gpr[8] = turned(l.w[0]); ctx->gpr[9] = turned(l.w[1]); ctx->gpr[30] = rims - 0x130u;
 }
 
 /* ======== the menus ======== */
-void tm_newcars_menu_target(ppu_context* ctx) { const uint32_t t = (uint32_t)ctx->gpr[3]; ctx->gpr[3] = t == 903 ? 925 : t == 906 ? 926 : t == 907 ? 927 : ctx->gpr[3]; }      /* 3D4FD4: the menu models have the numbers of three cars that never came */
-bool tm_newcars_menu_paint(ppu_context* ctx)      /* 3D354C (row, player): a menu car gets its paint. Rows 25..27: the object is that of the lent row. The function is in tm_designs_car.cpp */
+void tm_newcars_menu_target(ppu_context* ctx) { const uint32_t t = (uint32_t)ctx->gpr[3]; ctx->gpr[3] = t == 903 ? 925 : t == 906 ? 926 : t == 907 ? 927 : ctx->gpr[3]; }      /* 3D4FD4: the menu models have the numbers of cars that never came (916 is the Dragula's own) */
+bool tm_newcars_menu_paint(ppu_context* ctx)      /* 3D354C (row, player): a menu car gets its paint. Rows 25..27: the object is that of the lent row; 16 is the Dragula's own. The function is in tm_designs_car.cpp */
 {
-    static const uint32_t lent[TM_NEWCARS] = { 3, 6, 7 };
-    const uint32_t row = (uint32_t)ctx->gpr[3], k = row - 25u; if (k >= TM_NEWCARS) return false;
-    const uint32_t object = vm_read32(MENU_OBJECT + 4 * lent[k]), node = tm_newcar_there(925 + k) ? s_target[k].load() : 0;
+    const uint32_t row = (uint32_t)ctx->gpr[3], k = tm_newcar_k(900u + row); if (k >= TM_NEWCARS) return false;
+    const uint32_t object = vm_read32(MENU_OBJECT + 4 * tm_newcar_menu_row(k)), node = tm_newcar_there(900u + row) ? s_target[k].load() : 0;
     if (!node || vm_read8(node) != 6 || vm_read16(node + 4) != 78) { vm_write8(READY + row, 1); return true; }      /* no model there (6, 78: what 3D4F70 takes for the paint; the memory of a node from before may be something else by now): nothing to wait for */
     const Look l = worn((uint32_t)ctx->gpr[4], k); const uint32_t skin = l.w[3] >> 24; const bool plain = skin >= 5 && skin < 13 && !vm_read8(0x00F3AB13u + skin);      /* packs whose picture takes no colour */
     vm_write8(READY + row, 0);
@@ -257,7 +257,7 @@ bool tm_newcars_menu_paint(ppu_context* ctx)      /* 3D354C (row, player): a men
         for (uint32_t i = 0; i < 3; i++) vm_write8(object + 0x6C + i, (uint8_t)(l.w[2] >> (24 - 8 * i)));
         const uint8_t b = vm_read8(object + 0xF); vm_write8(object + 0xF, (uint8_t)(skin == 12 ? b | 0x10 : b & ~0x10));      /* golden */
     }
-    Frame f(ctx); f.c->gpr[9] = plain ? ~0u : turned(l.w[1]); f.call(0x000CA7F0u, MIXER, 925 + k, skin < 13 ? skin : 0, node, 1, plain ? ~0u : turned(l.w[0]));
+    Frame f(ctx); f.c->gpr[9] = plain ? ~0u : turned(l.w[1]); f.call(0x000CA7F0u, MIXER, 900u + row, skin < 13 ? skin : 0, node, 1, plain ? ~0u : turned(l.w[0]));
     return true;
 }
 

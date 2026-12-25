@@ -1,6 +1,6 @@
 /* What a PC adds to the pad (pad_more.c, and how cellPad.c uses it), with a clock, a keyboard, a window and controllers of the test's own.
  *
- *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_more.c libs/input/pad_hid.c /Fe:test_pad_more.exe user32.lib && test_pad_more.exe
+ *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_more.c libs/input/pad_hid.c libs/input/pad_ps.c libs/input/pad_sim.c /Fe:test_pad_more.exe user32.lib && test_pad_more.exe
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -59,6 +59,7 @@ u32 cellGcm_flip_request_count(void) { return 0; }
 void spu_coh_notify_write(uint32_t a) { (void)a; }
 void spu_lockline_lock(void) {}
 void spu_lockline_unlock(void) {}
+void ps3_at_leave(void (*f)(void)) { (void)f; }
 
 static struct { int on, kind; pad_hid_state s; } hid[PAD_HID_SLOTS];
 int  test_hid_get(int k, pad_hid_state* o, int* kind) { if (!hid[k].on) return 0; *o = hid[k].s; *kind = hid[k].kind; return 1; }

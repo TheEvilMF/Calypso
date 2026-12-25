@@ -1,0 +1,43 @@
+# What the page says about Windows, and what it says on Linux. Three lines each: the file, the words as they stand in it, the words here. tools/linux/check_words.py: is every one still found?
+app.js
+on drive ${m.drive.replace(':', '')}, 
+, 
+credits.js
+'runs the game on Windows'
+'runs the game'
+options_display.js
+'As in Windows']); };
+'As on the desktop']); };
+options_display.js
+Main screen: the one Windows calls main.
+Main screen: the one your desktop calls main.
+options_display.js
+As in Windows is right for nearly everybody.
+As on the desktop is right for nearly everybody.
+options_display.js
+The setting in Windows is never changed.
+The desktop\u2019s setting is never changed.
+options_display.js
+[['auto', 'As in Windows']
+[['auto', 'As on this PC']
+options_picture.js
+'HDR is switched off in Windows.'
+'HDR is switched off on this desktop.'
+options_picture.js
+'HDR is off in Windows'
+'HDR is off on the desktop'
+options_picture.js
+Switch it on in Windows: Settings, System, Display, HDR. Or press Windows + Alt + B.
+Switch it on in your desktop\u2019s display settings. It takes Wayland (KDE Plasma 6, GNOME 48), or a Steam Deck OLED.
+options_picture.js
+'off in Windows'
+'off on the desktop'
+options_picture.js
+NVIDIA\u2019s part may report to NVIDIA by itself: name of the program, graphics card, driver and Windows version.
+NVIDIA\u2019s part may report to NVIDIA by itself: name of the program, graphics card and driver.
+credits.js
+['.NET, WebView2', 'this window', '.NET Foundation, Microsoft', 'MIT, BSD 3-Clause'],
+['.NET, Electron', 'this window', '.NET Foundation, OpenJS Foundation, The Chromium Authors', 'MIT, BSD 3-Clause'], ['Wine, DXVK, vkd3d-proton', 'runs the game on Linux', 'The Wine project, Valve, Philip Rebohle, Hans-Kristian Arntzen and others', 'LGPL 2.1, zlib'],
+options_music.js
+'It works with Spotify Free too. Nobody has to log in here.'
+'It takes any player that your desktop\u2019s media keys can steer. Start the game from here: this launcher tells it what plays. New on Linux: tried with a test player so far, not with Spotify itself.'

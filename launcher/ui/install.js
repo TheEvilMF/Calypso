@@ -46,6 +46,7 @@ function page() {
         <dt>Takes</dt><dd>10 to 30 minutes<small>More with a slow internet connection. You can use the PC meanwhile.</small></dd></dl>
         <div class="btns">${btn('start', 'Set up the game', 'plate big')}${btn('other', 'Another disc')}</div>` };
   }
+  if (s.disc && s.cars) return { kind: 'carry', eb: 'This Calypso has other cars', h: 'Make the new cars', lead: 'It takes about two minutes, without your disc. Your saves and settings stay.', body: `<div class="btns">${btn('again', 'Go on', 'plate big')}</div>` };
   if (s.disc && s.again) return { kind: 'carry', eb: 'This Calypso is newer than your game', h: 'Prepare it again', lead: 'It takes 10 to 30 minutes, without your disc. Your saves and settings stay.', body: `<div class="btns">${btn('again', 'Go on', 'plate big')}</div>` };
   if (s.disc) return { kind: 'carry', eb: 'Half way there', h: 'Carry on', lead: 'What is done stays. The setup goes on where it was.', body: `<div class="btns">${btn('again', 'Go on', 'plate big')}${btn('other', 'Another disc')}</div>` };
   return { kind: 'ask', eb: 'First things first', h: 'Where is your disc?', lead: 'Calypso plays Twisted Metal from your own PS3 disc. Show it the disc image or the folder.', body: `<div class="btns">${btn('image', 'Disc image', 'plate big')}${btn('folder', 'Folder', 'plate big')}</div><div class="btns">${btn('how', I.how ? 'Close the help' : 'How do I get it from my disc?', 'link')}</div>` };

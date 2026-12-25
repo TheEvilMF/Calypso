@@ -84,11 +84,12 @@ extern "C" {
 #define RSX_DSP_CLASS_EXEC      2   /* triggers an execution callback        */
 
 /* Cap on one INLINE_ARRAY stream. A stream is bounded by a single
- * BEGIN_END pair, and titles use inline arrays for small immediate-mode
- * batches (UI quads, debug geometry); 64 KB is several hundred vertices of
- * a fat format. Overruns are counted, not silently truncated -- half a
- * vertex stream is worse than no draw. */
-#define RSX_DSP_INLINE_MAX_BYTES 65536
+ * BEGIN_END pair; the hardware has no limit of its own. Titles use inline
+ * arrays for UI quads, but a whole text is one stream too: Twisted Metal's
+ * description of the NUKE mode is longer than 64 KB, the cap until
+ * 2026-12-24 (only its last lines were drawn, torn). A longer stream is not
+ * drawn at all and counted -- half a vertex stream is worse than no draw. */
+#define RSX_DSP_INLINE_MAX_BYTES (1024 * 1024)
 
 typedef struct rsx_dispatch rsx_dispatch;
 
@@ -156,6 +157,7 @@ struct rsx_dispatch {
 
     u32 inline_len;                   /* bytes accumulated this primitive   */
     u32 inline_dropped;               /* streams lost to the cap            */
+    u32 inline_over;                  /* this primitive's stream is lost: what still comes of it is not taken */
 
     /* coverage accounting */
     u32 seen[RSX_DSP_NUM_REGS];       /* per-register write count           */

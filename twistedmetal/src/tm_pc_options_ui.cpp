@@ -24,6 +24,7 @@
 #include "tm_designs_on.h"
 #include "tm_pointer.h"
 #include "tm_start_screen.h"
+#include "tm_music.h"
 void tm_wide_set(bool window);   /* tm_wide.cpp */
 extern "C" {
 typedef uint32_t u32; typedef uint16_t u16; typedef uint8_t u8;
@@ -156,22 +157,25 @@ int s_owner = 0, s_x = 0, s_silent = 0; u32 s_wait = 0;
 struct { bool up, ours, back, yes; int buttons, pc[2]; std::wstring text, bar[2]; u16 mouse; ULONGLONG opened; struct { u16 prev, held; bool fresh; ULONGLONG at; } pad[PADS]; } s_dlg;
 /* The text field the title asks for with cellOskDialog (a game's name, a message). up: 1 typing, 2 answered, until the title closes it. */
 struct { int up; uint64_t token; uint32_t limit; std::wstring text, ask; u16 prev[PADS]; ULONGLONG repeat[PADS]; } s_osk;
-int s_tab = 0, s_row[8] = {};
+int s_tab = 0, s_row[TM_PAGES] = {};
 u16 s_prev = 0; ULONGLONG s_next_repeat = 0;
 
 std::vector<Choice> percent(int lo, int hi, int step) { std::vector<Choice> v; for (int p = lo; p <= hi; p += step) v.push_back({ std::to_string(p), p ? std::to_wstring(p) + L"%" : L"OFF" }); return v; }
-int index_of(const std::vector<Choice>& c, const std::string& v) { const double d = atof(v.c_str()); for (size_t i = 0; i < c.size(); i++) if (c[i].val == v) return (int)i;
+int index_of(const std::vector<Choice>& c, const std::string& v) { const double d = atof(v.c_str()); for (size_t i = 0; i < c.size(); i++) if (c[i].val == v) return (int)i; for (size_t i = 0; i < c.size(); i++) if (!v.empty() && !_stricmp(c[i].val.c_str(), v.c_str())) return (int)i;      /* the launcher writes talk_button=back */
     if (!v.empty() && (isdigit((unsigned char)v[0]) || v[0] == '.')) for (size_t i = 0; i < c.size(); i++) if (std::fabs(atof(c[i].val.c_str()) - d) < 0.001) return (int)i; return -1; }
 
 void build()
 {
-    static const wchar_t* const name[TM_PAGES] = { L"DISPLAY", L"HDR", L"GRAPHICS", L"EFFECTS", L"HUD", L"CONTROLLER", L"KEYBOARD & MOUSE", L"GAME" };
+    static const wchar_t* const name[TM_PAGES] = { L"DISPLAY", L"HDR", L"GRAPHICS", L"EFFECTS", L"HUD", L"CONTROLLER", L"KEYBOARD & MOUSE", L"MUSIC", L"VOICE", L"GAME" };
     static const TmPage own_page[3] = { TM_PAGE_CONTROLLER, TM_PAGE_KEYS, TM_PAGE_GAME };
     std::vector<Choice> dead = percent(0, 40, 4); dead[0].text = L"AS ON THE PS3"; dead[0].help = L"The stick counts from a third of its way on: that is the game's own deadzone.";
     dead.insert(dead.begin(), { "fine", L"FINE", L"Without the game's own deadzone: the smallest move counts. For a stick that comes back to its middle by itself." });
     std::vector<Tab> own = {
         { L"CONTROLLER", {
             { true, "vibration", L"VIBRATION", percent(0, 100, 25), 4, L"How strongly the controller shakes.", true },
+            { true, "trigger_effects", L"TRIGGER EFFECTS", { { "0", L"OFF" }, { "50", L"LIGHT" }, { "100", L"NORMAL" }, { "150", L"STRONG" } }, 2, L"DualSense: the triggers push back. The gun shakes in its own rhythm, a weapon has a point to break, an empty one is loose.", true },
+            { true, "light_bar", L"LIGHT BAR", { { "0", L"OFF" }, { "1", L"ON" } }, 1, L"DualSense and DualShock 4: green, yellow, red as your health goes down, your side's colour in team matches.", true },
+            { true, "touch_pad", L"TOUCH PAD", { { "map", L"BIG MAP" }, { "camera", L"CAMERA" }, { "off", L"NOTHING" } }, 0, L"DualSense and DualShock 4: what pressing the touch pad does in a match.", true },
             { true, "deadzone_left", L"LEFT STICK DEADZONE", dead, 1, L"How far the stick moves before it counts, on top of the game's own deadzone. More helps a worn stick that moves by itself.", true },
             { true, "deadzone_right", L"RIGHT STICK DEADZONE", dead, 1, L"How far the stick moves before it counts, on top of the game's own deadzone. More helps a worn stick that moves by itself.", true },
             { true, "sensitivity_right", L"RIGHT STICK SPEED", percent(50, 200, 25), 2, L"How fast the right stick reacts.", true },
@@ -282,15 +286,20 @@ void draw_page(Pen& p, const Names& nm)
     const Tab& t = s_tabs[s_tab]; const int sel = s_row[s_tab]; const Row& at = t.rows[sel]; const std::wstring why = why_off(at); const TmDraw d = { p, nm, at, s_dlg.up || s_osk.up == 1 };
     if (t.whole && t.whole(d)) return;
     tm_page_backdrop(p); head(p, nm);
-    for (size_t i = 0; i < t.rows.size(); i++) {
-        const Row& r = t.rows[i]; const float y = 201 + 47.0f * i; const bool on = (int)i == sel, grey = on ? !why.empty() : !why_off(r).empty(); const float a = !grey ? (r.pale && !on ? 0.45f : 1.0f) : on ? 0.62f : 0.42f;
+    /* there is room for 8 rows: a page with more moves with the chosen one, and arrows beside it say that there is more (they can be clicked) */
+    static size_t first, of; const size_t n = t.rows.size(), room = 8; if (of != (size_t)s_tab) { of = (size_t)s_tab; first = 0; }
+    first = n <= room ? 0 : std::clamp(first, (size_t)std::max(0, sel - (int)room + 1), std::min((size_t)sel, n - room));
+    if (n > room) for (const int down : { 0, 1 }) if (down ? first + room < n : first > 0) {
+        const float y = down ? 530.0f : 201.0f; p.text(down ? L"\u25BC" : L"\u25B2", t.right + 24, y - 1, 17, C_LIT, 1, 1); s_spots.push_back({ TmSpot::PRESS, down ? B_DOWN : B_UP, t.right + 8, y - 20, t.right + 40, y + 20 }); }
+    for (size_t i = first; i < std::min(n, first + room); i++) {
+        const Row& r = t.rows[i]; const float y = 201 + 47.0f * (i - first); const bool on = (int)i == sel, grey = on ? !why.empty() : !why_off(r).empty(); const float a = !grey ? (r.pale && !on ? 0.45f : 1.0f) : on ? 0.62f : 0.42f;
         s_spots.push_back({ TmSpot::ROW, (int)i, 108, y - 22, t.right, y + 22 });
         if (on) p.stroke(108, t.right, y, 38, C_RED, 1, 91);
         p.text(r.label, 419, y - 1, 29, on ? C_LIT : C_DIM, a, 2);
         const std::wstring& v = r.c[r.cur].text; const float vw = p.width(v, 23, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         p.text(v, 460, y - 1, 23, on ? C_LIT : C_MID, a, 0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         if (on && !r.act) {
-            p.arrow(438, y, -1, C_LIT, !grey && r.cur > 0 ? 1 : 0.35f); p.arrow(460 + vw + 21, y, 1, C_LIT, !grey && r.cur + 1 < (int)r.c.size() ? 1 : 0.35f);
+            p.arrow(438, y, -1, C_LIT, !grey && (r.cur > 0 || r.turn) ? 1 : 0.35f); p.arrow(460 + vw + 21, y, 1, C_LIT, !grey && (r.cur + 1 < (int)r.c.size() || r.turn) ? 1 : 0.35f);
             s_spots.push_back({ TmSpot::LEFT, (int)i, 422, y - 20, 456, y + 20 }); s_spots.push_back({ TmSpot::RIGHT, (int)i, 460 + vw + 4, y - 20, 460 + vw + 38, y + 20 });
             s_spots.push_back({ TmSpot::VALUE, (int)i, 456, y - 20, 460 + vw + 4, y + 20 }); }
         if (on && r.act) s_spots.push_back({ TmSpot::VALUE, (int)i, 108, y - 22, t.right, y + 22 });
@@ -300,7 +309,7 @@ void draw_page(Pen& p, const Names& nm)
     if (t.side) t.side(d);
     const std::wstring& own = at.c[at.cur].help;
     p.sentence(!s_unsaved.empty() ? s_unsaved : !why.empty() ? why : (own.empty() ? at.help : own) + (at.live || at.key.empty() ? L"" : L" Takes effect the next time the game starts."), 519, 614, 19, C_HELP, 960);
-    tm_page_hints(p, { { { L"\u2195", L"PREV/NEXT", C_LIT }, 0 }, at.act ? std::pair<Pen::Hint, u16>{ { nm.accept, at.verb, C_LIT }, B_X } : std::pair<Pen::Hint, u16>{ { L"\u2194", L"CHANGE", C_LIT }, 0 },
+    tm_page_hints(p, { { { L"\u2195", L"PREV/NEXT", C_LIT }, 0 }, at.act || at.turn ? std::pair<Pen::Hint, u16>{ { nm.accept, at.verb, C_LIT }, B_X } : std::pair<Pen::Hint, u16>{ { L"\u2194", L"CHANGE", C_LIT }, 0 },
         { { nm.l + L" " + nm.r, L"PAGES", C_LIT }, B_R1 }, { { nm.def, L"DEFAULTS", nm.cd }, B_TRI }, { { nm.back, L"BACK", nm.cb }, B_O } });
 }
 bool up() { return s_open || s_dlg.up || s_osk.up == 1 || s_top; }      /* something of ours is on the screen */
@@ -394,7 +403,8 @@ void page_press(u16 hit)
     else if (hit & B_DOWN) s_row[s_tab] = (s_row[s_tab] + 1) % n;
     else if (hit & B_L1) turn_to((s_tab + nt - 1) % nt);
     else if (hit & B_R1) turn_to((s_tab + 1) % nt);
-    else if (hit & B_TRI) for (size_t i = s_tabs[s_tab].rows.size(); i-- > 0;) { if (i >= s_tabs[s_tab].rows.size()) continue; Row& q = s_tabs[s_tab].rows[i]; if (!q.act && why_off(q).empty()) change(q, q.def); }      /* from below: HDR OUTPUT off or FULL SCREEN greys the rows under it */
+    else if (hit & B_TRI) for (size_t i = s_tabs[s_tab].rows.size(); i-- > 0;) { if (i >= s_tabs[s_tab].rows.size()) continue; Row& q = s_tabs[s_tab].rows[i]; if (!q.act && !q.turn && why_off(q).empty()) change(q, q.def); }      /* from below: HDR OUTPUT off or FULL SCREEN greys the rows under it */
+    else if (r.turn) { if (can && (hit & (B_LEFT | B_RIGHT | B_X))) { const auto f = r.turn; f(hit); } }
     else if (r.act) { if (can && (hit & B_X)) { const auto f = r.act; f(); } }
     else if (can && (hit & (B_LEFT | B_RIGHT | B_X))) { const int c = (int)r.c.size(); change(r, hit & B_X ? (r.cur + 1) % c : r.cur + (hit & B_LEFT ? -1 : 1)); }
     draw();
@@ -423,7 +433,7 @@ int on_pad(u32 port, u16 b, u8 lx, u8 ly)
         if (d.fresh) { if (now - s_dlg.opened < 500) d.prev |= b; d.fresh = false; }      /* the first report: what is down is the press that opened it */
         return 1; }
     if (s_osk.up) { if (s_osk.up == 1) osk_pad(port, b, lx, ly); return 1; }
-    if (!s_open && !(s_wait & me)) return 0;
+    if (!s_open && !(s_wait & me)) return tm_music_pad((int)port, b);
     if (lx < 50) b |= B_LEFT; if (lx > 205) b |= B_RIGHT; if (ly < 50) b |= B_UP; if (ly > 205) b |= B_DOWN;   /* the stick as the d-pad */
     if (s_wait & me) { if (!b) s_wait &= ~me; if ((int)port == s_owner) s_prev = b; return 1; }      /* the press that closed the page is not the game's, nor is the one that opened it ours */
     if ((int)port == s_owner) s_silent = 0;
@@ -522,7 +532,9 @@ bool tm_pc_options_show(int port)
 {
     Lock lk(s_mx);
     if (s_open || !tm_gfx()) return false;
+    const std::wstring was = s_tab < (int)s_tabs.size() ? s_tabs[s_tab].name : L""; const int row = s_row[s_tab];
     build(); s_tab = 0; memset(s_row, 0, sizeof s_row); s_open = true; s_prev = 0xFFFF;
+    for (size_t i = 0; i < s_tabs.size(); i++) if (was == L"MUSIC" && s_tabs[i].name == was && tm_music_now().state != TM_MUSIC_OFF) { s_tab = (int)i; s_row[i] = std::min(row, (int)s_tabs[i].rows.size() - 1); }      /* who looks for another song in a match does it again: straight back to it */
     s_owner = port >= 0 && port < PADS ? port : s_x; s_silent = 0; s_wait |= 1u << s_owner;
     cellPad_set_ui_hook(on_pad); page_shown(true);
     draw();
@@ -567,6 +579,7 @@ void tm_page_backdrop(Pen& p, float left, float middle, float right) { p.shade(l
 void tm_page_head(Pen& p, const Names& nm, const std::wstring& title, const std::vector<std::wstring>& tabs, int on, float size, float gap)
 {
     p.stroke(74, 450, 59, 42, C_RED, 1, 7); p.text(title, 93, 56, 31, C_INK, 1, 0, DWRITE_FONT_WEIGHT_BOLD, false);
+    for (;;) { float all = 0; for (const std::wstring& s : tabs) all += p.width(s, size, DWRITE_FONT_WEIGHT_BOLD) + gap; if (all < 1030 || size < 15) break; size -= 0.5f; gap = std::max(18.0f, gap - 1); }      /* many pages: closer together and smaller, so that all of them stand there */
     float x = 168; p.key(124, 132, nm.l, C_LIT, false);
     for (size_t i = 0; i < tabs.size(); i++) {
         const float w = p.width(tabs[i], size, DWRITE_FONT_WEIGHT_BOLD); const bool s = (int)i == on;

@@ -11,7 +11,8 @@ namespace Calypso;
 /// journal.json {from, to, phase, tries, failed, items:[[path, was it there]]}, phase: placing -> try -> kept -> (gone); kept -> back -> (gone).</summary>
 public static class UpdateStep
 {
-    const string Exe = "Calypso.exe";
+    static string Exe => UpdateList.Launcher;                                // (its place in Calypso's folder)
+    static string StepExe => Path.Combine(StepDir, Path.GetFileName(Exe));
     static string Dir => Updater.Dir;
     static string OldDir => Path.Combine(Dir, "old");
     static string StepDir => Path.Combine(Dir, "step");
@@ -21,13 +22,13 @@ public static class UpdateStep
     public static string? Full(string p)
     {
         if (!UpdateList.Ours(p)) return null;
-        var root = Top; var f = Path.GetFullPath(Path.Combine(root, p.Replace('/', '\\')));
+        var root = Top; var f = Path.GetFullPath(Path.Combine(root, Os.Native(p)));
         if (!f.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return null;
         for (var d = f; d != null && d.Length > root.Length; d = Path.GetDirectoryName(d)) if (Link(d)) return null;
         return f;
     }
     /// <summary>Calypso's folder with its last stroke (it may be a whole drive).</summary>
-    static string Top => Path.TrimEndingDirectorySeparator(Path.GetFullPath(Paths.Root)) is var r && r.EndsWith('\\') ? r : r + "\\";
+    static string Top => Path.TrimEndingDirectorySeparator(Path.GetFullPath(Paths.Root)) is var r && r.EndsWith(Os.Slash) ? r : r + Os.Slash;
     static bool Link(string d) => (Directory.Exists(d) ? new DirectoryInfo(d).LinkTarget : File.Exists(d) ? new FileInfo(d).LinkTarget : null) != null;
     /// <summary>The update's own folder is a real one, on this drive: across a link nothing can be put in place in one go.</summary>
     public static void OwnFolder() { foreach (var d in new[] { Dir, OldDir, StepDir, Updater.FilesDir }) if (Link(d)) throw new Elsewhere(d); }
@@ -64,10 +65,10 @@ public static class UpdateStep
     /// <summary>Starts the second step; the caller closes the launcher.</summary>
     public static void Begin()
     {
-        OwnFolder(); Directory.CreateDirectory(StepDir); var to = Path.Combine(StepDir, Exe); var me = Environment.ProcessPath!;
+        OwnFolder(); Directory.CreateDirectory(StepDir); var to = StepExe; var me = Environment.ProcessPath!;
         try { File.Copy(me, to + ".new", true); File.Move(to + ".new", to, true); }
         catch (Exception e) when (File.Exists(to) && File.Exists(Journal) && e is IOException or UnauthorizedAccessException) { Log.Write("update: the step of the last time does it: " + e.Message); }      // a full drive must not close the way back
-        var p = new ProcessStartInfo(to) { WorkingDirectory = Paths.Root, UseShellExecute = false }; p.ArgumentList.Add("--update-step"); p.ArgumentList.Add(Environment.ProcessId.ToString());
+        Runs(to); var p = new ProcessStartInfo(to) { WorkingDirectory = Paths.Root, UseShellExecute = false }; p.ArgumentList.Add("--update-step"); p.ArgumentList.Add(Environment.ProcessId.ToString());
         using var s = Process.Start(p); Log.Write("update: second step, pid " + s?.Id);
     }
 
@@ -196,7 +197,7 @@ public static class UpdateStep
 
     static Process? Start(string root, params string[] args)
     {
-        try { var p = new ProcessStartInfo(Path.Combine(root, Exe)) { WorkingDirectory = root, UseShellExecute = false }; foreach (var a in args) p.ArgumentList.Add(a); return Process.Start(p); }
+        try { var p = new ProcessStartInfo(Os.Linux && Environment.GetEnvironmentVariable("CALYPSO_START_FILE") is { Length: > 0 } f && File.Exists(f) ? f : Path.Combine(root, Os.Native(Exe))) { WorkingDirectory = root, UseShellExecute = false }; foreach (var a in args) p.ArgumentList.Add(a); return Process.Start(p); }
         catch (Exception e) { Log.Write("update: Calypso did not start: " + e.Message); return null; }
     }
 
@@ -234,10 +235,10 @@ public static class UpdateStep
             if (File.Exists(at) && mine.Contains(p))
             {
                 var o = Old(p);
-                if (Last(p) > 0) { Copy(at, o + ".copy"); File.Move(o + ".copy", o); }       // never a moment without a Calypso.exe, or without the file it knows its folder by
+                if (Last(p) > 0) { Copy(at, o + ".copy"); if (p == Exe) Runs(o + ".copy"); File.Move(o + ".copy", o); }       // never a moment without a Calypso.exe, or without the file it knows its folder by
                 else Again(() => File.Move(at, o));
             }
-            Cut(p); Again(() => File.Move(s, at, true)); Cut();
+            if (p == Exe) Runs(s); Cut(p); Again(() => File.Move(s, at, true)); Cut();
         }
         foreach (var p in put) if (Updater.Sha(Full(p)!) != l.Files[p].Sha) throw new InvalidDataException("changed while it was put in place: " + p);      // looked at where it lies: nothing gets in between the look and the use
         foreach (var p in gone) for (var d = Path.GetDirectoryName(Full(p)!); d != null && d.Length > Paths.Root.Length && Directory.Exists(d) && !Directory.EnumerateFileSystemEntries(d).Any(); d = Path.GetDirectoryName(d)) Directory.Delete(d);
@@ -246,21 +247,23 @@ public static class UpdateStep
     }
 
     static void Copy(string from, string to) { using var a = File.OpenRead(from); using var b = new FileStream(to, FileMode.Create); a.CopyTo(b); b.Flush(true); }      // down to the disc: a power cut a moment later leaves no empty file
-    static string Old(string p) { var o = Path.Combine(OldDir, p.Replace('/', '\\')); Directory.CreateDirectory(Path.GetDirectoryName(o)!); return o; }
+    static string Old(string p) { var o = Path.Combine(OldDir, Os.Native(p)); Directory.CreateDirectory(Path.GetDirectoryName(o)!); return o; }
 
     /// <summary>Everything as it was, by the journal; the same again when it was cut off itself.</summary>
     static void Back(State j)
     {
-        if (j.Phase == "back" && File.Exists(Path.Combine(OldDir, "engine", "release.json")) && Release("id", OldDir) != Release("id", Paths.Root)) PlayerSetup.Anew();      // the setup may have put things of the new version beside the game
+        if (j.Phase == "back" && File.Exists(Path.Combine(OldDir, "engine", "release.json")) && (Release("id", OldDir) != Release("id", Paths.Root) || PlayerSetup.Cars(OldDir) != PlayerSetup.Cars(Paths.Root))) PlayerSetup.Anew();      // the setup may have put things of the new version beside the game
         foreach (var (p, was) in j.Items.Reverse())
         {
             Cut();
-            var at = Full(p); if (at == null) continue; var o = Path.Combine(OldDir, p.Replace('/', '\\'));
+            var at = Full(p); if (at == null) continue; var o = Path.Combine(OldDir, Os.Native(p));
             if (File.Exists(o)) { Directory.CreateDirectory(Path.GetDirectoryName(at)!); Again(() => File.Move(o, at, true)); }
             else if (!was && File.Exists(at)) { Again(() => File.Delete(at)); for (var d = Path.GetDirectoryName(at); d != null && d.Length > Top.Length && Directory.Exists(d) && !Directory.EnumerateFileSystemEntries(d).Any(); d = Path.GetDirectoryName(d)) Again(() => Directory.Delete(d)); }
         }
         Cut(); Again(() => File.Delete(Journal)); Cut(); Clear(OldDir); Log.Write("update: everything is as it was");
     }
+    /// <summary>Linux: a file that came out of a pack may not be started until it is told so.</summary>
+    static void Runs(string file) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, (UnixFileMode)0b111_101_101); }
     static int cuts;
     /// <summary>Tests only: the power goes out here (CALYPSO_UPDATE_CUT: at this file, or at this many-th of all the places where it matters).</summary>
     [Conditional("UPDATE_TEST")] static void Cut(string? at = null)

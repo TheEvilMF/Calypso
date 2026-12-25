@@ -1,7 +1,9 @@
 /* rsx_evil_light.hlsl: the shaders of rsx_evil_light.h. The head of rsx_evil_hlsl.h stands before it. Units: feet, the scene's linear light.
  * After a change: python tools/evil_bench/hlsl2h.py libs/video/rsx_evil_light.hlsl (writes rsx_evil_light_hlsl.h). While working: LD_EVIL_SHADERS=<folder> with this file as light.hlsl. */
 RWTexture2D<float4> o0 : register(u0); RWTexture2D<float4> o1 : register(u1); RWTexture2D<float4> o2 : register(u2); RWTexture2D<float4> o3 : register(u3);
-static const float2 AIR = float2(640, 352);
+static const float2 AIR = float2(640, 352);      /* at 16:9. A wider picture has as many more across: * WIDE, and what is divided by it * SLIM; both 1 at 16:9 */
+#define WIDE float2(ev_nlamp.y, 1)
+#define SLIM float2(ev_nlamp.z, 1)
 float lum(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 float top3(float3 c) { return max(c.r, max(c.g, c.b)); }
 float hg(float c, float g) { return (1 - g * g) * pow(abs(1 + g * g - 2 * g * c), -1.5); }      /* 1 in the middle: how much is seen from the side the light comes from */
@@ -16,7 +18,7 @@ float sun_at(float3 q, float z) {
     return ev_t_shadow.SampleCmpLevelZero(ev_less, t.xy / 1472, t.z);
 }
 float4 ps_sunair(float4 p : SV_Position) : SV_Target {
-    float2 px = floor(p.xy * ev_size.xy / AIR) + .5; float d = ev_t_depth.Load(int3(px, 0)); float3 r = ev_world(px, d) - ev_eye.xyz; float L = length(r), z = ev_dist(d); r /= L;
+    float2 px = floor(p.xy * ev_size.xy / AIR * SLIM) + .5; float d = ev_t_depth.Load(int3(px, 0)); float3 r = ev_world(px, d) - ev_eye.xyz; float L = length(r), z = ev_dist(d); r /= L;
     if (ev_sun.w == 0) return float4(0, 0, z, 1);
     float E = min(L, ev_u[0].x), k = z / L, lit = 0, all = 0, t0 = 0, n = ev_noise(floor(p.xy) + .5);
     [loop] for (int i = 1; i <= 26; i++) {
@@ -30,9 +32,9 @@ float4 ps_sunair(float4 p : SV_Position) : SV_Target {
 float shines(float3 e, float a, float smoke) { float l = lum(e), t = top3(e), k = 1 - min(e.r, min(e.g, e.b)) / max(t, 1e-4); return saturate((l - smoke * saturate(a) * lerp(1, .12, smoothstep(.62, .88, k))) / max(l, 1e-4)); }
 /* ---- fire: the light in the title's particle picture that is no lit smoke, in cells of 8 of its pixels ---- */
 float4 ps_cells(float4 p : SV_Position) : SV_Target {
-    float2 s = ev_size.xy * .5 / float2(160, 88), b = floor(p.xy) * s; float3 c = 0;      /* the picture is the first quarter of P */
+    float2 s = ev_size.xy * .5 / float2(160, 88) * SLIM, b = floor(p.xy) * s; float3 c = 0;      /* the picture is the first quarter of P */
     [unroll] for (int y = 0; y < 4; y++) [unroll] for (int x = 0; x < 4; x++) { float4 v = ev_t_p.Load(int3(b + (float2(x, y) + .5) * .25 * s, 0)); float3 e = 2 * max(v.rgb, 0); c += e * shines(e, v.a, ev_u[0].x); }
-    float sum = 1e-4, f = focal(); float2 a = p.xy * ev_size.xy / float2(160, 88);
+    float sum = 1e-4, f = focal(); float2 a = p.xy * ev_size.xy / float2(160, 88) * SLIM;
     [loop] for (int j = 0; j < (int)ev_nfire.x; j++) { float4 F = ev_fire[j], q = mul(float4(F.xyz, 1), ev_clip); if (F.w == 0 || q.w <= 1) continue; float2 e = a - ev_rect.xy - float2(q.x / q.w * .5 + .5, .5 - q.y / q.w * .5) * ev_rect.zw; float v = max(abs(F.w) * f / q.w, 10); sum += exp(-dot(e, e) / (2 * v * v)); }
     return float4(min(c / 16, 12), sum);      /* a = how many balls lie over this cell */
 }
@@ -83,7 +85,7 @@ float cars_before(float3 p, float4 F, uint me) {
 }
 /* ---- shadows of the four biggest fires: a short way through the depth from the pixel towards the fire, and the cars ---- */
 float4 ps_shade(float4 p : SV_Position) : SV_Target {
-    float2 px = floor(p.xy * ev_size.xy / AIR) + .5; float d = ev_t_depth.Load(int3(px, 0)); if (d > .99998) return 1;
+    float2 px = floor(p.xy * ev_size.xy / AIR * SLIM) + .5; float d = ev_t_depth.Load(int3(px, 0)); if (d > .99998) return 1;
     float3 w = ev_world(px, d); float z = ev_dist(d); uint me = ev_t_number.Load(int3(px, 0)).g >> 1; w += ev_nrm(ev_t_normal.Load(int3(px, 0))) * (.12 + z * .002); float n = ev_noise(floor(p.xy) + .5); float4 r = 1;
     [loop] for (int i = 0; i < 4; i++) {
         int j = (int)ev_u[0][i]; if (j < 0) continue;
@@ -100,7 +102,7 @@ float4 ps_shade(float4 p : SV_Position) : SV_Target {
     return r;
 }
 float4 ps_shade2(float4 p : SV_Position) : SV_Target {      /* the noise out of it, 4x4 as the noise repeats, along the surface */
-    float2 s = ev_size.xy / AIR; int2 q = int2(p.xy), lo = int2(ev_rect.xy / s + .5), hi = int2((ev_rect.xy + ev_rect.zw) / s + .5) - 1; float z = ev_dist(ev_t_depth.Load(int3(floor(p.xy * s), 0))), sw = 0; float4 r = 0;
+    float2 s = ev_size.xy / AIR * SLIM; int2 q = int2(p.xy), lo = int2(ev_rect.xy / s + .5), hi = int2((ev_rect.xy + ev_rect.zw) / s + .5) - 1; float z = ev_dist(ev_t_depth.Load(int3(floor(p.xy * s), 0))), sw = 0; float4 r = 0;
     [unroll] for (int y = -2; y <= 2; y++) [unroll] for (int x = -2; x <= 2; x++) { int2 a = clamp(q + int2(x, y), lo, hi); float v = ev_dist(ev_t_depth.Load(int3(floor((a + .5) * s), 0))), w = 1 / (.02 + abs(v - z) / z); r += ev_x0.Load(int3(a, 0)) * w; sw += w; }
     return r / sw;
 }
@@ -116,7 +118,7 @@ float4 ps_shade2(float4 p : SV_Position) : SV_Target {      /* the noise out of 
 }
 float3 far_normal(float v) { float2 e = float2(fmod(v, 32), floor(v / 32)) / 31 * 2 - 1; float3 m = float3(e, 1 - abs(e.x) - abs(e.y)); float t = max(-m.z, 0); m.xy += m.xy >= 0 ? -t : t; return normalize(m); }
 [numthreads(8, 8, 1)] void cs_bounce(uint3 id : SV_DispatchThreadID) {
-    float2 s = ev_size.xy / float2(160, 88); int2 me = int2(ev_rect.xy / s + .5) + int2(id.xy); if (any(me >= int2((ev_rect.xy + ev_rect.zw) / s + .5))) return;
+    float2 s = ev_size.xy / float2(160, 88) * SLIM; int2 me = int2(ev_rect.xy / s + .5) + int2(id.xy); if (any(me >= int2((ev_rect.xy + ev_rect.zw) / s + .5))) return;
     float2 px = floor((me + .5) * s) + .5; float d = ev_t_depth.Load(int3(px, 0)), z = ev_dist(d); if (d > .99998 || z > 900) { o0[me] = float4(0, 0, 0, z); o1[me] = 0; return; }
     float3 w = ev_world(px, d) - ev_eye.xyz, n = ev_nrm(ev_t_normal.Load(int3(px, 0))), e = 0; float4 to = 0; float2 t = ev_size.xy / float2(64, 36); int2 lo = int2(ev_rect.xy / t + .5), hi = int2((ev_rect.xy + ev_rect.zw) / t + .5);
     [branch] if (ev_u[0].x > 0) [loop] for (int y = lo.y + (me.y & 1); y < hi.y; y += 2) [loop] for (int x = lo.x + (me.x & 1); x < hi.x; x += 2) {
@@ -137,7 +139,7 @@ float3 far_normal(float v) { float2 e = float2(fmod(v, 32), floor(v / 32)) / 31 
 /* ---- the air: sun, lamps and fire seen in it, 640x352. o0 = lamps and fire, a = the sun's way, more or less than usual; o1 = fire's alone, a = distance; o2, o3 = the surfaces' light and its way, made as fine as the air ---- */
 float way(float m, float h2, float t0, float t1) { float h = sqrt(h2 + ev_u[1].y * ev_u[1].y); return (atan((t1 - m) / h) - atan((t0 - m) / h)) / h; }      /* 1 / distance^2 along the way from t0 to t1 */
 [numthreads(8, 8, 1)] void cs_air(uint3 id : SV_DispatchThreadID) {
-    float2 s = ev_size.xy / AIR; int2 lo = int2(ev_rect.xy / s + .5), hi = int2((ev_rect.xy + ev_rect.zw) / s + .5), me = lo + int2(id.xy); if (any(me >= hi)) return;
+    float2 s = ev_size.xy / AIR * SLIM; int2 lo = int2(ev_rect.xy / s + .5), hi = int2((ev_rect.xy + ev_rect.zw) / s + .5), me = lo + int2(id.xy); if (any(me >= hi)) return;
     float2 px = floor((me + .5) * s) + .5; float d = ev_t_depth.Load(int3(px, 0)), z = ev_dist(d); float3 r = ev_world(px, d) - ev_eye.xyz; float L = length(r); r /= L; float3 air = 0, fire = 0; float lit = 0;
     if (ev_u[0].x > 0) {
         float2 v = 0; float sw = 0; [unroll] for (int y = -2; y <= 2; y++) [unroll] for (int x = -2; x <= 2; x++) { float4 a = ev_x0.Load(int3(clamp(me + int2(x, y), lo, hi - 1), 0)); float w = (abs(x) == 2 ? .5 : 1) * (abs(y) == 2 ? .5 : 1) / (.03 + abs(a.z - z) / z); v += a.xy * w; sw += w; }
@@ -163,7 +165,7 @@ float way(float m, float h2, float t0, float t1) { float h = sqrt(h2 + ev_u[1].y
     }
     fire *= ev_u[0].z; o0[me] = float4(air + fire, lit); o1[me] = float4(fire, z);
     float3 e = 0, t = 0; if (d < .99998 && ev_u[2].w > 0) {
-        float2 q = (me + .5) * .25 - .5; int2 b = int2(floor(q)), l = int2(ev_rect.xy * float2(160, 88) * ev_size.zw + .5), h = int2((ev_rect.xy + ev_rect.zw) * float2(160, 88) * ev_size.zw + .5) - 1; float2 f = q - b, c = ev_size.xy / float2(160, 88); float sw = 0;
+        float2 q = (me + .5) * .25 - .5; int2 b = int2(floor(q)), l = int2(ev_rect.xy * float2(160, 88) * ev_size.zw * WIDE + .5), h = int2((ev_rect.xy + ev_rect.zw) * float2(160, 88) * ev_size.zw * WIDE + .5) - 1; float2 f = q - b, c = ev_size.xy / float2(160, 88) * SLIM; float sw = 0;
         float3 n = ev_nrm(ev_t_normal.Load(int3(px, 0))), at = r * L / z, ax = (ev_world(px + float2(c.x, 0), d) - ev_eye.xyz) / z - at, ay = (ev_world(px + float2(0, c.y), d) - ev_eye.xyz) / z - at; float pl = dot(n, at) * z;      /* the plane this place lies in: how far it is at each neighbour, so that a floor is one surface however flat it is seen */
         [unroll] for (int y = -1; y <= 2; y++) [unroll] for (int x = -1; x <= 2; x++) { int3 a = int3(clamp(b + int2(x, y), l, h), 0); float4 k = ev_x2.Load(a); float g = dot(n, at + ax * (x - f.x) + ay * (y - f.y)), zp = g * pl > 0 ? pl / g : 1e9; float2 v = saturate(1 - abs(float2(x, y) - f) * .5); float3 m = ev_x3.Load(a).xyz; float u = (v.x * v.y + 1e-4) / (.03 + min(abs(k.a - z), abs(k.a - zp)) / z); e += k.rgb * u; t += m * u; sw += u; }
         e /= sw; t /= sw; }
@@ -175,7 +177,7 @@ float3 soft_cap(float3 c, float cap) { float m = top3(c); return c / (1 + max(m 
 /* ---- what all of this brings to the opaque picture. a = 1 + the fires' part of it, for rsx_evil_ref.hlsl ---- */
 float4 ps_light(float4 p : SV_Position) : SV_Target {
     int3 at = int3(p.xy, 0); float3 c = ev_t_light.Load(at).rgb, add = 0, own = 0; float d = ev_t_depth.Load(at), z = ev_dist(d), sw = 0; float4 air = 0, fire = 0, sh = 0; float3 e = 0, t = 0;
-    float2 q = p.xy * AIR * ev_size.zw - .5; int2 b = int2(floor(q)), lo = int2(ev_rect.xy * AIR * ev_size.zw + .5), hi = int2((ev_rect.xy + ev_rect.zw) * AIR * ev_size.zw + .5) - 1; float2 f = q - b;
+    float2 q = p.xy * AIR * ev_size.zw * WIDE - .5; int2 b = int2(floor(q)), lo = int2(ev_rect.xy * AIR * ev_size.zw * WIDE + .5), hi = int2((ev_rect.xy + ev_rect.zw) * AIR * ev_size.zw * WIDE + .5) - 1; float2 f = q - b;
     [unroll] for (int i = 0; i < 4; i++) {      /* the four nearest places of the pictures of 640x352, those at another distance count less */
         int2 o = int2(i & 1, i >> 1); int3 a = int3(clamp(b + o, lo, hi), 0); float4 v = ev_x1.Load(a); float w = ((o.x ? f.x : 1 - f.x) * (o.y ? f.y : 1 - f.y) + 1e-3) / (.01 + abs(v.a - z) / z);
         air += ev_x0.Load(a) * w; fire += v * w; e += ev_x2.Load(a).rgb * w; t += ev_x3.Load(a).rgb * w; sh += ev_x5.Load(a) * w; sw += w; }
@@ -199,14 +201,14 @@ float4 ps_light(float4 p : SV_Position) : SV_Target {
         c = c * ev_u[0].w * exp(h) + add + own + air.rgb; }      /* the sky is the title's, to the bit */
     [branch] if (ev_u[2].z >= 6) { c *= .3; for (int j = 0; j < (int)ev_nfire.x; j++) { float4 F = ev_fire[j]; if (F.w == 0) continue; float4 q = mul(float4(F.xyz, 1), ev_clip); if (q.w < 1) continue; float2 m = ev_rect.xy + float2(q.x / q.w * .5 + .5, .5 - q.y / q.w * .5) * ev_rect.zw; float l = length(p.xy - m), R = abs(F.w) * focal() / q.w; if (abs(l - R) < 3) c = float3(0, 1, 0); if (l < 10) c = ev_x4.Load(int3(flux_at(j), 0)).rgb * .01; }
         if (p.y > ev_size.y - 40) c = ev_x4.Load(int3(flux_at((int)(p.x / 40)), 0)).rgb * .01; }      /* the balls, and how bright they are */
-    if (ev_u[2].z == 1) c = add; if (ev_u[2].z == 2) c = own; if (ev_u[2].z == 3) c = air.rgb; if (ev_u[2].z == 4) c = fire.rgb; if (ev_u[2].z == 5) c = ev_x5.Load(int3(p.xy * AIR * ev_size.zw, 0)).rgb * .2;
+    if (ev_u[2].z == 1) c = add; if (ev_u[2].z == 2) c = own; if (ev_u[2].z == 3) c = air.rgb; if (ev_u[2].z == 4) c = fire.rgb; if (ev_u[2].z == 5) c = ev_x5.Load(int3(p.xy * AIR * ev_size.zw * WIDE, 0)).rgb * .2;
     return float4(max(c, 0), 1 + lum(add));
 }
 
 /* ---- the glow of bright things: a little of the light goes wide, and is missing where it comes from ---- */
 float2 inside(float2 a, float2 px) { float2 lo = ev_rect.xy * ev_size.zw, hi = (ev_rect.xy + ev_rect.zw) * ev_size.zw; return clamp(a, lo + px, hi - px); }
 float4 ps_down(float4 p : SV_Position) : SV_Target {
-    float2 me = floor(AIR / exp2(ev_u[0].x)), a = p.xy / me; float3 c = 0;
+    float2 me = floor(AIR * WIDE / exp2(ev_u[0].x)), a = p.xy / me; float3 c = 0;
     if (ev_u[0].x == 0) { float2 q = .25 / me; [unroll] for (int i = 0; i < 4; i++) { float2 t = inside(a + q * (float2(i & 1, i >> 1) * 2 - 1), ev_size.zw); float3 l = max(ev_t_light.SampleLevel(ev_linear, t, 0).rgb, 0); if (ev_u[0].y > 0) { float4 v = max(ev_t_p.SampleLevel(ev_linear, t * .5, 0), 0); l = l * (1 - saturate(v.a)) + 2 * v.rgb; } c += min(l, 24); } return float4(c * .25, 1); }
     float2 q = .5 / me; [unroll] for (int i = 0; i < 4; i++) c += ev_x0.SampleLevel(ev_linear, inside(a + q * (float2(i & 1, i >> 1) * 2 - 1), q), 0).rgb; return float4(c * .25, 1);
 }
@@ -232,7 +234,7 @@ float4 ps_scene(float4 p : SV_Position) : SV_Target {
         v = particles(p.xy, ev_dist(ev_t_depth.Load(int3(p.xy, 0)))); float3 e = 2 * v.rgb; float l = lum(e), hot = saturate((l - ev_u[1].z * saturate(v.a)) / max(l, 1e-4));      /* hot = how much of it is fire and not lit smoke */
         e *= lerp(1, pow(max(l / ev_u[1].w, 1e-3), ev_u[1].y), hot * hot); c = c * (1 - saturate(v.a)) + e;
     } else if (ev_u[0].y > 0) v = ev_t_p.SampleLevel(ev_linear, inside(a, ev_size.zw) * .5, 0);
-    if (ev_u[0].y > 0) { float s = saturate(v.a) * saturate(1 - lum(max(v.rgb, 0)) * 4); if (s > 0) c += ev_x1.SampleLevel(ev_linear, inside(a, .5 / AIR), 0).rgb * s * ev_u[0].y; }      /* smoke, lit by the fire in it */
-    if (ev_u[0].x > 0 && ev_t_depth.Load(int3(p.xy, 0)) < .99998) c = lerp(c, ev_x0.SampleLevel(ev_linear, inside(a, .5 / AIR), 0).rgb, ev_u[0].x);
+    if (ev_u[0].y > 0) { float s = saturate(v.a) * saturate(1 - lum(max(v.rgb, 0)) * 4); if (s > 0) c += ev_x1.SampleLevel(ev_linear, inside(a, .5 / AIR * SLIM), 0).rgb * s * ev_u[0].y; }      /* smoke, lit by the fire in it */
+    if (ev_u[0].x > 0 && ev_t_depth.Load(int3(p.xy, 0)) < .99998) c = lerp(c, ev_x0.SampleLevel(ev_linear, inside(a, .5 / AIR * SLIM), 0).rgb, ev_u[0].x);
     return float4(c, 1);
 }

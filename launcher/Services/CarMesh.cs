@@ -78,10 +78,10 @@ public static class CarMesh
         ["hearse"] = (919, "hearse"), ["axel"] = (921, "axel"), ["heli"] = (924, "helia"),
     };
 
-    /// <summary>The three cars of this port, each in a folder of its own under newcars\ that is laid out like USRDIR: name on the page, class number in its file (the disc's car it is built on), name of its folder and files.</summary>
+    /// <summary>The new cars of this port, each in a folder of its own under newcars\ that is laid out like USRDIR: name on the page, class number in its file (the disc's car it is built on), name of its folder and files.</summary>
     public static readonly IReadOnlyDictionary<string, (int Class, string File)> NewCars = new Dictionary<string, (int, string)>
     {
-        ["crazy8"] = (914, "crazy8"), ["yellowjacket"] = (910, "yjacket"), ["twister"] = (901, "twister"),
+        ["crazy8"] = (914, "crazy8"), ["yellowjacket"] = (910, "yjacket"), ["twister"] = (901, "twister"), ["dragula"] = (910, "dragula"),
     };
 
     const string SkinLetters = "abcduigh";
@@ -105,7 +105,7 @@ public static class CarMesh
     {
         bool ours = NewCars.TryGetValue(car, out var own);
         var (type, folder) = ours ? (own.Class, car) : Cars[car];
-        string Disc(string rel) { var p = update == null ? null : Path.Combine(update, rel); return p != null && (File.Exists(p) || Directory.Exists(p)) ? p : Path.Combine(usrDir, rel); }
+        string Disc(string rel) { rel = Os.Native(rel); var p = update == null ? null : Os.Find(Path.Combine(update, rel)); return p != null && (File.Exists(p) || Directory.Exists(p)) ? p : Os.Find(Path.Combine(usrDir, rel)); }
         string archive = ours ? Path.Combine(newCars ?? throw new FileNotFoundException("no newcars folder"), own.File, "cars", own.File + ".psarc")
                               : Disc(@"cars\" + (car == "semi" ? "cab" : car) + ".psarc");      // Juggernaut lies in cab.psarc; semi.psarc is an older copy of Darkside
         var c = new CarFile(new Psarc(archive), Disc(@"globals\texshare.stt"));

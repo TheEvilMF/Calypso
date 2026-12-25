@@ -1,4 +1,4 @@
-/* ---- the computer drivers of Crazy 8, Yellow Jacket and Twister (part of tm_newcars_special.cpp) ----
+/* ---- the computer drivers of Crazy 8, Yellow Jacket, Twister and Dragula (part of tm_newcars_special.cpp) ----
  * The program's own bots choose a target and drive, but cannot know the reach of these specials. So he decides here when to use them, as a person would: he waits a while after a use, wants one
  * way of using it next (man.next), looks ten times a second whether his chance is there, takes a moment to react, and for the last few seconds before it he takes the wheel himself: straight at his
  * prey, never where a wall is between them. He runs only where his car is driven (at the host); what he does goes out as any player's use does, so every PC works out the same hits.
@@ -10,9 +10,9 @@ constexpr Man MEN[3] = {
     { { 6, 10 },     { .25f, .6f },  4.5f, { 4, 7 }, .22f, { .8f, 1.8f },   { .55f, 1.1f }, { 3, 5 } },
     { { 3, 5 },      { .2f, .45f },  5,    { 3, 5 }, .25f, { .9f, 1.9f },   { .6f, 1.05f }, { 4, 6 } },
     { { 1.5f, 2.5f }, { .1f, .3f },  6,    { 2, 4 }, .5f,  { 1.0f, 2.0f },  { .6f, .95f },  { 5, 7 } } };
-constexpr float NEXT_TO = 1, REST[3] = { 1, 2.7f, .35f }, ALONE[3] = { 2.2f, 2.5f, .25f }, FROM[3] = { 260, 260, 340 } /* he takes the wheel from so far, */, LONGER[3] = { 1, 1, 1.6f } /* and for so much longer */;      /* of the three cars: Yellow Jacket hits with every use, Twister has to come close first, Crazy 8's field reaches far enough without that */
+constexpr float NEXT_TO = 1, REST[4] = { 1, 2.7f, 1.4f, 1.6f }, ALONE[4] = { 2.2f, 2.5f, .25f, 1.6f }, FROM[4] = { 260, 260, 340, 320 } /* he takes the wheel from so far, */, LONGER[4] = { 1, 1, 1.6f, 1.2f } /* and for so much longer */;      /* of the four cars: Yellow Jacket hits with every use, Twister has to come close first, Crazy 8's field reaches far enough without that, Dragula wants him ahead */
 /* Nobody goes on and on at the same car: what his prey has lost (by whomever) fades with EASE a second (the lever for how long he pauses; set by the game's own rounds, st_j31a_p: NORMAL 71 71 62, TWISTED 150 176 89 for Crazy 8, Yellow Jacket, Twister; st_j33_drv_p, Twister with her Spin on TWISTED: 238 271, so she has the Cyclone every second time there and longer pauses); above MUCH he looks for no chance and leaves the wheel alone. That takes the peaks, not the usual round. */
-constexpr float EASE[3][3] = { { .8f, 1.8f, 2 }, { 1.1f, 1.5f, 1.8f }, { 1.5f, 2.3f, 2.4f } }, MUCH[3][3] = { { 46, 52, 55 }, { 40, 34, 24 } /* his other weapons and his weight do most of it */, { 42, 50, 50 } }, TWISTER_BACK = 14 /* her weak guns: a computer driver has his next special so soon; a person's comes back as the table says */;
+constexpr float EASE[4][3] = { { .8f, 1.8f, 2 }, { 1.1f, 1.5f, 1.8f }, { 1.2f, 1.4f, 1.4f }, { 1.1f, 1.5f, 1.7f } }, MUCH[4][3] = { { 46, 52, 55 }, { 40, 34, 24 } /* his other weapons and his weight do most of it */, { 42, 42, 40 }, { 44, 42, 40 } }, TWISTER_BACK = 14 /* her weak guns: a computer driver has his next special so soon; a person's comes back as the table says */;
 float between(const float (&r)[2]) { return r[0] + (r[1] - r[0]) * chance(); }
 uint32_t mind(Game& f, uint32_t v) { return f.virt(v, 0x258); }      /* the program's own driver */
 int level_of(Game& f, uint32_t v) { const uint32_t ai = mind(f, v); const float skill = ai ? rf(ai + 0x7E04u) : .5f; return skill < .3f ? 0 : skill < .6f ? 1 : 2; }
@@ -20,6 +20,7 @@ int level_of(Game& f, uint32_t v) { const uint32_t ai = mind(f, v); const float 
  * cars, too (0x5261C0: x .75 for 903, x 1 for 922). So on TWISTED his hits count as on HARD (x .6: 0x5261C0 and 0x5262E8 ask for less than .6), while he shoots as fast as there (0x5353B8 asks for more
  * than .55). On every PC, because the victim's reckons the points. On NORMAL (122 124 81) only his EASE is lower: 1.3 -> .8, a use or two fewer in a minute. */
 void measured(Game& f, uint32_t v) { if (const uint32_t ai = bot(v) ? mind(f, v) : 0; ai && rf(ai + 0x7E04u) > .6f) wf(ai + 0x7E04u, .58f); }
+const char* ahead(Game& f, uint32_t v, V3 way, float far_, const V3* to = nullptr, float* falls = nullptr, bool things = false);
 const Man& man_of(Game& f, uint32_t v) { return MEN[level_of(f, v)]; }
 float ram_share(Game& f, uint32_t v) { constexpr float K[3] = { .4f, .6f, 1 }; return K[level_of(f, v)]; }      /* a ram of his counts so much (0x5262E8), worked out before our stakes come to it: they count the same */
 struct Sight { uint32_t v; V3 r /* from me to him */, way, vel /* his speed */; float l, c /* 1 he is straight ahead, -1 behind */, off /* feet a second that he goes away from me */, pace /* mine, forwards */; };
@@ -43,6 +44,11 @@ bool worth(Game& f, const Special& s, const Man& m, const Sight& o, int next, fl
             return false; }
         if (next == 2) { hold = .05f; return o.c < -.93f && o.l > 18 && o.l < 65 && (dot(o.vel, o.way) < -25 ? std::fabs(o.off) < 30 : o.pace < 12 && len(o.vel) < 10); }      /* the bottles keep our speed: only for one who follows us, or when both stand */
         hold = 0; const float range = STAKE_LIFE * STAKE_SPEED - 30 - (o.off > 0 ? o.off * STAKE_LIFE : 0); return o.c > .87f && o.l > 20 && o.l < range && !(o.l > 120 && std::fabs(o.c) < .95f) && free_line(f, place(s.veh) + V3{ 0, 0, 1 }, place(o.v) + V3{ 0, 0, 1 }); }      /* they fly low: no kerb, no crest between them */
+    if (s.car == DRAGULA) {
+        hold = 0; const bool level = std::fabs(o.r.z) < 9; const float comes = -dot(o.vel, o.way);
+        if (next == 2) return o.c < -.9f && level && o.l > 30 && o.l < SKULL_MOST + .5f * WHIP && comes > 20 && free_line(f, place(s.veh) + V3{ 0, 0, 3 }, place(o.v) + V3{ 0, 0, 3 });      /* he follows us: the skull waits in his way */
+        if (next == 1) return o.c > .9f && level && o.l > 40 && o.l < 280 && o.off < 90 && !ahead(f, s.veh, unit(V3{ o.r.x, o.r.y, 0 }), o.l + 130);      /* straight at him, and beyond him there is road enough to stop */
+        return o.c > .86f && std::fabs(o.r.z) < 16 && o.l > 28 && after < SKULL_MOST + .5f * WHIP + (o.pace > 0 ? .6f * o.pace : 0) && free_line(f, place(s.veh) + V3{ 0, 0, 3 }, place(o.v) + V3{ 0, 0, 3 }); }
     hold = 0; const V3 me = speed(s.veh);
     if (next == 2) {      /* does he drive into the devil that stays behind us, while it stands there? */
         const V3 p = place(s.veh) - front(s.veh) * DEVIL_BEHIND; if (o.c > -.7f || o.l > 110 || dot(o.vel, o.way) > -25) return false;
@@ -117,7 +123,7 @@ bool deadly(Game& f, V3 p)
 bool wall(Game& f, V3 a, V3 b, float z)
 { for (float h = 3; h < 9; h += 5) { a.z = b.z = z + h; if (free_line(f, a, b) || vm_read16(f.local(0) + 0x2Au)) return false; } return true; }
 /* What is wrong with the way from here, that many feet along it; nullptr: nothing, or a wall of the level ends it before anything is wrong. A step to the left of it, a step to the right: a car is 7 ft wide. to: he wants to be there at the end. */
-const char* ahead(Game& f, uint32_t v, V3 way, float far_, const V3* to = nullptr, float* falls = nullptr, bool things = false)
+const char* ahead(Game& f, uint32_t v, V3 way, float far_, const V3* to, float* falls, bool things)
 {
     const V3 p = place(v), side_{ way.y, -way.x, 0 }; Ground g; if (!ground(f, p, 40, g)) return NO_GROUND; float z = g.z; if (p.z - z > 12) return IN_AIR; if (g.moves) return "the ground moves";
     V3 was = p; int i = 0; for (float at = STEP; at < far_ + STEP; at += STEP, i++) {
@@ -167,7 +173,7 @@ void at_the_wheel(Game& hook, Special& s, float d)
         if (speed(v).z > -40 || p.z > r.stood.z) { r.stood = p; r.let = w.run > 0 || r.brake > 0 || r.out > 0 ? 0 : r.since; } r.was = p; }
     r.since += d; if (s.car == TWISTER && s.recharge != TWISTER_BACK) { s.recharge = TWISTER_BACK; wf(v + V_REGAIN, TWISTER_BACK); } Game f(hook.c, 0x600); const uint32_t ai = mind(f, v); if (!pad || !ai) return; const Man& m = man_of(f, v);
     if (const uint32_t e = object(f, w.prey)) { const float h = rf(e + V_HEALTH); if (r.prey == w.prey && h < r.had) r.lost += r.had - h; r.prey = w.prey; r.had = h; } r.lost = lim(r.lost - EASE[s.car][level_of(f, v)] * d, 0, 1.5f * MUCH[s.car][level_of(f, v)]);
-    const bool busy = s.car == CRAZY8 ? s.st == CHARGE : s.car == TWISTER ? link(s.st) || s.st == CYCLONE : s.st == HOLD;      /* a use that is won by driving on */
+    const bool busy = s.car == CRAZY8 ? s.st == CHARGE : s.car == TWISTER ? link(s.st) || s.st == CYCLONE : s.car == DRAGULA ? s.st == TURBINE : s.st == HOLD;      /* a use that is won by driving on */
     const int mode = (int)rd(ai + 0x7B60u); if (w.idle > 0) w.idle -= d;
     const bool free = !shocked(v) && mode != 2 /* he fetches health */ && mode != 0x12 && rf(v + V_HEALTH) > 0; const V3 me = speed(v), flat{ me.x, me.y, 0 }; const float fast = len(flat);
     const auto stop = [&](const char* why) { if (s_log) { const V3 p = place(v); tell("player %u, a computer driver, lets go of the wheel at %.0f %.0f %.0f, %.0f ft/s: %s", player(v), p.x, p.y, p.z, fast, why); } w.run = 0; r.brake = r.out = 0; r.since = 0; w.idle = between(m.idle) * ALONE[s.car]; w.slow = w.sees = 0; if (free) onward(f, v, ai); };
@@ -210,9 +216,10 @@ void at_the_wheel(Game& hook, Special& s, float d)
         if ((r.brake -= d) <= 0 || !free || dot(me, front(v)) < 18) { stop("he has braked"); return; }
         turns(false); wf(pad + 0x5C, 0); wf(pad + 0x60, 0); wf(pad + 0x68, 1); wf(pad + 0xC0, 0); return; }
     if (r.since > 2 * WATCH) r.guards = 0;
-    if (w.run <= 0 && r.since < WATCH && fast > 15 && r.guards < 6 && !shocked(v) && rf(v + V_HEALTH) > 0 && !(s.car == TWISTER && link(s.st)) && (r.look -= d) <= 0) {      /* he has just let go: the program must not drive over an edge with what he left it; the second time he drives away from there, once he is slow enough to turn (st_j33_drv_p: with 222 ft/s he fell while he looked for another way) */
+    const bool pushed = s.car == DRAGULA && s.st == TURBINE;      /* three times as fast as the program's driver thinks he is: he looks at the road himself all the time */
+    if (w.run <= 0 && (r.since < WATCH || pushed) && fast > 15 && r.guards < 6 && !shocked(v) && rf(v + V_HEALTH) > 0 && !(s.car == TWISTER && link(s.st)) && (r.look -= d) <= 0) {      /* he has just let go: the program must not drive over an edge with what he left it; the second time he drives away from there, once he is slow enough to turn (st_j33_drv_p: with 222 ft/s he fell while he looked for another way) */
         r.look = .2f; if (const char* why = ahead(f, v, flat * (1 / fast), stop_way(fast) - SPARE + 14)) if (why != IN_AIR) {
-            tell("player %u, a computer driver, brakes at %.0f ft/s: %s, %.1f s after he let go", player(v), fast, why, r.since); if (r.guards++ && fast < 60) out_of_it(); else { r.brake = 3; w.run = 0; } return; } }
+            tell("player %u, a computer driver, brakes at %.0f ft/s: %s, %.1f s after he let go", player(v), fast, why, r.since); if (r.guards++ && fast < 60 && !pushed) out_of_it(); else { r.brake = 3; w.run = 0; } return; } }
     if (w.run <= 0) {
         if (!free || rf(pad + 0x5C) <= 0 || fast < 5 /* the round has not begun, or he backs out of a corner */ || (w.idle > 0 && !busy) || (!busy && (s.think > NEXT_TO || s.wait > 0 || rounds(f, s) < 1 || enough(f, s)))) return;
         const Sight o = sight(f, s); if (!busy && (w.sees -= d) <= 0) { w.sees = .2f; w.prey = handle(f, nearest(f, v, FROM[s.car] + 20)); return; }      /* whom he sees, five times a second */

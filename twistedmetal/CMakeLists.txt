@@ -78,7 +78,9 @@ function(tm_configure_target tgt recomp_dir)
         target_link_libraries(${tgt} PRIVATE "${PS3RECOMP_RUNTIME_LIB}")
         target_link_libraries(${tgt} PRIVATE
             ws2_32 bcrypt xinput ole32 d3d12 dxgi dxguid d3dcompiler
-            mfplat mfuuid)   # Media Foundation H.264 decoder (system component)
+            mfplat mfuuid delayimp)   # Media Foundation H.264 decoder (system component)
+        # Windows N has no Media Foundation: the program starts there too, and its films are black
+        target_link_options(${tgt} PRIVATE /DELAYLOAD:mfplat.dll)
         # Every guest call is a host call, so recompiled call chains nest deeply.
         # Reserve 256 MB for the main thread; spawned threads get theirs in
         # sys_ppu_thread_create.
@@ -236,9 +238,11 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_pc_options.cpp" # PC OPTIONS in the game's Options menu
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_pc_options_ui.cpp" # and its page
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mouse.cpp"      # keyboard and mouse
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_pad_feel.cpp"   # a DualSense feels the car: triggers, light bar, touch pad, battery
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_scene_sound.cpp" # a story scene never waits for a voice that is gone
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_start_screen.cpp"  # the picture until the game's own first one
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_look.cpp"       # the mouse turns the view around the car
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_keep_view.cpp"  # the view a player has chosen stays his
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_aim.cpp"        # the mouse in sights, turrets, gunner's views and steered weapons
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_prepare.cpp"    # the shaders before the game draws; TM_PREPARE, TM_PC_CHECK
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_gamefiles.cpp"  # the shader programs in the player's files
@@ -248,6 +252,7 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         ${TM_DESIGN_SOURCES}                                # players' own paint jobs
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_balance.cpp"    # the tuning numbers Sony's servers sent, the same for a whole room
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_bots.cpp"       # computer drivers in online matches, and their rows in the match's settings
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_quit_row.cpp"   # QUIT GAME in the main menu, and its question
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_lobby.cpp"      # the list of online games: bars, order, joining, QUICK ONLINE ACTION
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_send_rate.cpp"  # online: how often the cars' data goes out
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mods.cpp"       # mods: files, textures, balance
@@ -274,6 +279,7 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_ac3.cpp"        # the films' sound on every PC (AC-3)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mixer.c"        # the title's sound mixer on several threads
         "${CMAKE_CURRENT_SOURCE_DIR}/src/vdec_hle.cpp"      # the cellVdec*Ex entry points the title actually calls
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_voice.cpp"        # voice chat: the title's rules, the plate, PC SETTINGS: VOICE
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_page_draw.cpp"    # letters, strokes and keys of the program's own pages
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_rows_display.cpp" # PC SETTINGS: the page DISPLAY
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_rows_picture.cpp" # PC SETTINGS: the pages HDR, GRAPHICS and EFFECTS
@@ -290,6 +296,11 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_perf.cpp"         # the performance display: its numbers and letters
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_rows_hud.cpp"     # PC SETTINGS: the page HUD
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_rows_game.cpp"    # PC SETTINGS: LANGUAGE and QUIT THE GAME
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_music.cpp"        # the player's own music: Spotify and other players, steered from the game
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_music_files.cpp"  # on Linux: what the launcher hands over of it
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_music_folder.cpp" # the songs of a folder, played by the game itself
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_music_lists.cpp"  # his playlists
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_music_page.cpp"   # PC SETTINGS: the page MUSIC, and the plate with a new song's name
         ${TM_SCAFFOLD_SOURCES}
         ${GEN_SOURCES}
         ${SPU_SOURCES}

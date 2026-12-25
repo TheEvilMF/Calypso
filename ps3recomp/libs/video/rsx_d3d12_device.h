@@ -84,6 +84,7 @@ static inline void rsx_d3d12_log_device(ID3D12Device* dev, IDXGIFactory4* f,
     unsigned vendor = 0, device = 0;
     int software = -1;
     unsigned long long vram = 0;
+    LARGE_INTEGER drv = {0};
     LUID luid = {0, 0};
     dev->lpVtbl->GetAdapterLuid(dev, &luid);
     IDXGIAdapter1* ad = NULL;
@@ -96,10 +97,12 @@ static inline void rsx_d3d12_log_device(ID3D12Device* dev, IDXGIFactory4* f,
             software = rsx_adapter_is_software((d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0, vendor, device);
             vram = (unsigned long long)d.DedicatedVideoMemory >> 20;
         }
+        if (FAILED(ad->lpVtbl->CheckInterfaceSupport(ad, &IID_IDXGIDevice, &drv))) drv.QuadPart = 0;      /* the driver's version, as Windows' device manager shows it */
         ad->lpVtbl->Release(ad);
     }
-    printf("[D3D12] device (%s, %s): \"%s\" vendor=0x%04X device=0x%04X software=%d VRAM %llu MB\n",
-           who, how, name, vendor, device, software, vram);
+    printf("[D3D12] device (%s, %s): \"%s\" vendor=0x%04X device=0x%04X software=%d VRAM %llu MB driver %u.%u.%u.%u\n",
+           who, how, name, vendor, device, software, vram,
+           (unsigned)HIWORD(drv.HighPart), (unsigned)LOWORD(drv.HighPart), (unsigned)HIWORD(drv.LowPart), (unsigned)LOWORD(drv.LowPart));
 }
 
 typedef struct {

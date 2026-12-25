@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-/* ld_set[0].x = guest pixels per host pixel; ld_set[1 + u] = { 1 / width, 1 / height, 1 / depth, host texels per guest texel of a shadow map } of the
+/* ld_set[0].xy = guest pixels per host pixel, across and down; ld_set[1 + u] = { 1 / width, 1 / height, 1 / depth, host texels per guest texel of a shadow map } of the
  * texture in unit u. The array is as long as the text needs it: one element, or two more than the highest unit in it. */
 typedef struct { char* p; size_t n, cap; int bad; } tf_out;
 static void tf_put(tf_out* o, const char* s, size_t n) { if (o->bad || o->n + n >= o->cap) { o->bad = 1; return; } memcpy(o->p + o->n, s, n); o->n += n; o->p[o->n] = 0; }
@@ -36,7 +36,7 @@ static int tf_constants(const char* in, tf_out* o)
     if (ok && most) {
         static const char* const entry[2] = { "main(PSInput input) : SV_TARGET {\n", "main(PSInput input) {\n" };
         if (!(p = strstr(in, entry[0]))) { if ((p = strstr(in, entry[1]))) p += strlen(entry[1]); } else p += strlen(entry[0]);
-        if (p) strcpy(TF_EDIT(p, p)->put, "    input.position.xy = input.position.xy * ld_set[0].x;\n"); else ok = 0;
+        if (p) strcpy(TF_EDIT(p, p)->put, "    input.position.xy = input.position.xy * ld_set[0].xy;\n"); else ok = 0;
     }
     for (p = in; ok && (p = strstr(p, " * float")) != NULL; p += 8) {                    /* " * float2(1, 1)" of rsx_fp_apply_unnorm_scale at the end of a Sample(...) */
         if ((p[8] != '2' && p[8] != '3') || p[9] != '(') continue;

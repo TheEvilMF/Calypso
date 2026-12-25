@@ -3,7 +3,7 @@
  * has been made, and because somebody has to put the screen right when the game no longer can; nothing of the game is in it,
  * and it needs nothing installed.
  *
- *   calypso_pc.exe describe [<the screen: its id or its lines> [<MB of the card's own memory> <0|1: shared>]]
+ *   calypso_pc.exe describe [<the screen: its id, its lines or its size> [<MB of the card's own memory> <0|1: shared>]]
  *       this PC's screens, its graphics card, the picture's presets and the best of them for that screen (default: the main one), as one JSON object. The last two: a made-up card.
  *   calypso_pc.exe guard <pid>
  *       the game's screen runs at another rate than Windows' own: waits for the game's end, however it comes, and puts the rate back when the game has not. 0 = on duty.
@@ -20,11 +20,11 @@
 static std::string quoted(const std::string& s) { std::string o = "\""; for (char c : s) { if (c == '"' || c == '\\') o += '\\'; if ((unsigned char)c >= 32) o += c; } return o + "\""; }
 /* what the screen can show, and whether HDR is on in Windows; peak in nits, 0 = it does not say */
 static std::string hdr(const TmScreen& s) { rsx_screen_hdr h; if (!rsx_screen_hdr_read(s.device.c_str(), &h)) return ""; return std::string(",\"hdr\":{\"can\":") + (h.can ? "true" : "false") + ",\"on\":" + (h.on ? "true" : "false") + ",\"peak\":" + std::to_string((int)(h.peak + .5f)) + "}"; }
-static std::string screens(const char* id, int& lines)      /* lines: of the screen with this id, or else as they were */
+static std::string screens(const char* id, TmScreenSize& size)      /* size: of the screen with this id, or else as it was */
 {
     std::string o = "\"screens\":[";
     for (auto& s : tm_screens()) {
-        if (id && s.id == id) lines = s.h;
+        if (id && s.id == id) size = { s.w, s.h };
         std::string r; for (int hz : s.rates) r += (r.empty() ? "" : ",") + std::to_string(hz);
         o += std::string(o.back() == '[' ? "" : ",") + "{\"id\":" + quoted(s.id) + ",\"name\":" + quoted(s.name) + ",\"main\":" + (s.primary ? "true" : "false") + ",\"x\":" + std::to_string(s.x) + ",\"y\":" + std::to_string(s.y) +
              ",\"w\":" + std::to_string(s.w) + ",\"h\":" + std::to_string(s.h) + ",\"hz\":" + std::to_string(s.windows_hz) + ",\"rates\":[" + r + "]" + hdr(s) + "}"; }
@@ -50,8 +50,10 @@ int main(int argc, char** argv)
     if (!strcmp(what, "back")) { tm_notes_settle(); return 0; }
     if (!strcmp(what, "guard") && argc > 2) return guard(strtoul(argv[2], nullptr, 10), argc > 3 ? argv[3] : nullptr);
     if (strcmp(what, "describe")) return 2;
+    if (HDC dc = GetDC(nullptr)) ReleaseDC(nullptr, dc);      // Wine 11: a program that asks for the card before it has touched a screen waits for itself for ever (seen with its null driver: Vulkan and the screen driver start each other)
     const TmCard card = argc > 4 ? TmCard{ "test", (uint64_t)atoi(argv[3]) << 20, atoi(argv[4]) != 0 } : tm_card_here();
-    int lines = argc > 2 ? atoi(argv[2]) : 0; const bool id = argc > 2 && strchr(argv[2], '#'); if (id || lines < 1) lines = tm_screen_lines(nullptr);
-    const std::string all = screens(id ? argv[2] : nullptr, lines); printf("{%s,%s}\n", all.c_str(), tm_presets_json(card, lines).c_str());
+    /* the screen: its id, its lines, or its size as 5120x1440 */
+    TmScreenSize size = { 0, argc > 2 ? atoi(argv[2]) : 0 }; const bool id = argc > 2 && strchr(argv[2], '#'); const char* x = argc > 2 && !id ? strchr(argv[2], 'x') : nullptr; if (x) size = { size.h, atoi(x + 1) }; if (id || size.h < 1) size = tm_screen_size(nullptr);
+    const std::string all = screens(id ? argv[2] : nullptr, size); printf("{%s,%s}\n", all.c_str(), tm_presets_json(card, size).c_str());
     return 0;
 }

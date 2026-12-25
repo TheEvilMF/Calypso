@@ -11,6 +11,13 @@ public static class FirstLook
     /// <summary>Null: all is well. Else headline, sentence and, when Windows has a page for it, that page.</summary>
     public static (string Head, string Text, string? Button, string? Page)? Trouble()
     {
+#if LINUX
+        if (!Paths.Player) return null;
+        if (Missing() is { Count: > 0 } lost) return ("PARTS OF CALYPSO ARE MISSING", (lost.Count == 1 ? lost[0] + " is" : lost.Count + " files are") + " gone or damaged. Start the AppImage once more with --repair. Your game and your saves are safe.", null, null);
+        if (!Writable()) return ("CALYPSO CANNOT WRITE", "Its folder is " + Paths.Root + ". It has to belong to you.", null, null);
+        if (!Avx2.IsSupported || !Fma.IsSupported || !Bmi1.IsSupported || !Bmi2.IsSupported || !Lzcnt.IsSupported) return ("THIS PROCESSOR IS TOO OLD", "The game needs an Intel Core from 2013 or newer, or an AMD Ryzen.", null, null);
+        return LinuxStart.Trouble();
+#else
         var here = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         var alone = !File.Exists(Path.Combine(here, "ui", "index.html")) && !File.Exists(Path.Combine(Paths.Root, "play.bat"));
         // Windows shows a zip file as a folder: a program started in it is unpacked alone, into %TEMP%
@@ -28,6 +35,7 @@ public static class FirstLook
         if (!NativeLibrary.TryLoad("mfplat.dll", typeof(FirstLook).Assembly, DllImportSearchPath.System32, out _))
             return ("THIS WINDOWS LACKS A PART THE GAME NEEDS", "It is called Media Feature Pack and comes free from Microsoft. Add it under Optional features, restart the PC, then start Calypso again.", "Open the setting", "ms-settings:optionalfeatures");
         return null;
+#endif
     }
 
     static bool Under(string dir, string top) => (dir + "\\").StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(top)) + "\\", StringComparison.OrdinalIgnoreCase);
@@ -40,7 +48,7 @@ public static class FirstLook
         {
             foreach (var (name, what) in JsonNode.Parse(File.ReadAllText(Path.Combine(Paths.Root, "engine", "release.json")))!["files"]!.AsObject())
             {
-                var f = new FileInfo(Path.Combine(Paths.Root, name.Replace('/', '\\')));
+                var f = new FileInfo(Path.Combine(Paths.Root, Os.Native(name)));
                 if (!f.Exists || f.Length != what![0]!.GetValue<long>()) gone.Add(f.Name);
             }
         }

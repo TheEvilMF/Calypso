@@ -1,6 +1,7 @@
 //! cdz read <in.jpg> [raw rgba] [out.ppm] [grey]     reads a picture, says how long it takes, compares with the browser's reading
 //! cdz make <out.cdz> <vehicle> <sheets> <colour.jpg> [2=<jpg or value>] [3=..] [4=..] [5=..] [6=..]     puts a design together
 //! cdz tex <in.cdz> [out]                            what the game does with it: open, read, pack for the graphics card; writes out.colour and out.finish
+//! cdz coat <colr.rtt> <prot.rtt> <vehicle> <out.cdz> <pearl 0 1> <rrggbb> <rrggbb> <rrggbb>     a ready coat as the game makes it (coat.rs)
 //! cdz fuzz <rounds> <seed> <file.jpg or file.cdz>...      breaks good files in every way and reads them; any panic is reported and ends it
 use std::time::Instant;
 
@@ -64,6 +65,11 @@ fn main() {
             }
             if let Some(o) = a.get(3) { std::fs::write(format!("{o}.colour"), r.colour).unwrap(); std::fs::write(format!("{o}.finish"), r.finish).unwrap(); }
         }
+        Some("coat") => {
+            let (c, p) = (std::fs::read(&a[2]).unwrap(), std::fs::read(&a[3]).unwrap()); let hex = |s: &str| { let v = u32::from_str_radix(s, 16).unwrap(); [(v >> 16) as u8, (v >> 8) as u8, v as u8] };
+            let t = Instant::now(); let d = cdz::coat::coat(&c, &p, a[4].parse().unwrap(), &cdz::coat::Paint { pearl: a[6] == "1", colour: [hex(&a[7]), hex(&a[8]), hex(&a[9])] }).expect("not a car's paint files"); let ms = t.elapsed().as_secs_f64() * 1e3;
+            let g = cdz::open(&d).expect("refused by the reader"); println!("{}: {} bytes (colour {}, finish {:?}) in {ms:.0} ms", a[5], d.len(), g.colour.data.len(), g.finish.map(|p| p.map_or(0, |p| p.data.len()))); std::fs::write(&a[5], &d).unwrap();
+        }
         Some("fuzz") => {
             let rounds: u64 = a[2].parse().unwrap(); let seed: u64 = a[3].parse().unwrap();
             let files: Vec<Vec<u8>> = a[4..].iter().map(|f| { let d = std::fs::read(f).unwrap(); if d.starts_with(b"CDZ1") { d } else { cdz::jpeg::strip(&d).unwrap() } }).collect();
@@ -74,7 +80,7 @@ fn main() {
             println!("{} broken files in {:.0} s: {} read as pictures, {} refused, {} panics, slowest {:.1} ms", sum.iter().map(|s| s.0 + s.1 + s.3).sum::<u64>(), t.elapsed().as_secs_f64(),
                 sum.iter().map(|s| s.0).sum::<u64>(), sum.iter().map(|s| s.1).sum::<u64>(), sum.iter().map(|s| s.3).sum::<u64>(), sum.iter().map(|s| s.2).fold(0.0, f64::max));
         }
-        _ => eprintln!("cdz read | make | tex | fuzz"),
+        _ => eprintln!("cdz read | make | tex | coat | fuzz"),
     }
 }
 
@@ -107,7 +113,7 @@ fn fuzz(files: &[Vec<u8>], rounds: u64, seed: u64) -> (u64, u64, f64, u64) {
         let t = Instant::now();
         let res = std::panic::catch_unwind(|| if whole { match cdz::open(&d) {
             Ok(g) if deep => cdz::textures(&g).is_ok(),
-            Ok(g) => cdz::jpeg::read(g.colour.data, g.colour.w, g.colour.w * g.sheets, 3).is_ok() && g.finish.iter().flatten().all(|p| cdz::jpeg::read(p.data, p.w, p.w * g.sheets, 1).is_ok()),
+            Ok(g) => cdz::jpeg::read(g.colour.data, g.colour.w, g.colour.w * g.sheets, 3).is_ok() && g.finish.iter().flatten().all(|p| cdz::jpeg::read(p.data, p.w, p.w * g.sheets, 1).is_ok()) && g.film.iter().flatten().all(|p| cdz::jpeg::read(p.data, p.w, p.w * g.sheets, 3).is_ok()),
             Err(_) => false } } else { cdz::jpeg::read(&d, w, h, n).is_ok() });
         let mut ms = t.elapsed().as_secs_f64() * 1e3;
         // slow because of the file, or because the PC was busy? The best of five tells

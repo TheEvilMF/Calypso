@@ -14,6 +14,7 @@ namespace Calypso;
 ///   /icon0.png        -> DiscRoot\ICON0.PNG   (also /pic0.png, /pic1.png, /pic2.png -> PIC0/PIC1/PIC2.PNG)
 ///   /car/ /rtt/ /level/ /thumb/ /designs/ -> the Paint Shop's: PaintFiles.cs
 ///   /last_match/picture_1.bmp -> the picture of the last match: LastMatch.cs (without a disc too)
+///   /lists/playlist_{22}       -> the picture of one of the player's playlists: OwnMusic.cs (without a disc too)
 /// Anything else, a missing disc or a missing/undecodable file -> false (answer 404). Thread-safe: TryServe may be called
 /// from any thread (decoding a 2048x2048 texture takes some tens of ms, so the host may want to call it off the UI thread).
 /// </summary>
@@ -72,7 +73,11 @@ public sealed class AssetServer
         body = Array.Empty<byte>();
         mime = "application/octet-stream";
         if (uri is null || !uri.IsAbsoluteUri || !string.Equals(uri.Host, HostName, StringComparison.OrdinalIgnoreCase)) return false;
-        try { if (LastMatch.TryServe(uri.AbsolutePath, out var picture, out var bmp)) { body = picture; mime = bmp; return true; } }
+        try
+        {
+            if (LastMatch.TryServe(uri.AbsolutePath, out var picture, out var bmp)) { body = picture; mime = bmp; return true; }
+            if (uri.AbsolutePath.StartsWith("/lists/", StringComparison.Ordinal)) { mime = "image/jpeg"; return OwnMusic.TryPicture(uri.AbsolutePath[7..], out body); }
+        }
         catch (Exception ex) { Report("serving " + uri.AbsolutePath + ": " + ex.Message); return false; }
         if (DiscRoot == null) return false;
 
@@ -141,7 +146,7 @@ public sealed class AssetServer
     byte[]? GetArt(string name)
     {
         if (DiscRoot == null) return null;
-        string file = Path.Combine(DiscRoot, "USRDIR", "ui", "gfx", name + ".dds");
+        string file = Os.Find(Path.Combine(DiscRoot, "USRDIR", "ui", "gfx", name + ".dds"));
         if (art.TryGetValue(name, out var cached) && cached.IsValueCreated) return cached.Value;
         if (!File.Exists(file)) return null;
         var lazy = art.GetOrAdd(name, _ => new Lazy<byte[]>(() =>
@@ -188,7 +193,7 @@ public sealed class AssetServer
     {
         if (DiscRoot == null) return null;
         if (pictures.TryGetValue(stem, out var got)) return got;
-        string file = Path.Combine(DiscRoot, stem.ToUpperInvariant() + ".PNG");
+        string file = Os.Find(Path.Combine(DiscRoot, stem.ToUpperInvariant() + ".PNG"));
         if (!File.Exists(file)) return null;
         byte[] data;
         try { data = File.ReadAllBytes(file); }

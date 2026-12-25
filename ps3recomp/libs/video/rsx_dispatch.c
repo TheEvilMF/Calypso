@@ -42,6 +42,7 @@
 
 #include "rsx_dispatch.h"
 
+#include <stddef.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -147,7 +148,7 @@ static void mark_class(rsx_dispatch* rsx, u32 method, u32 count, u8 klass)
 static void gen_skip_init(void);
 void rsx_dispatch_init(rsx_dispatch* rsx, const rsx_dispatch_sink* sink)
 {
-    memset(rsx, 0, sizeof(*rsx));
+    memset(rsx, 0, offsetof(rsx_dispatch, inline_data));      /* not the buffer: it is only read as far as it was written */
     gen_skip_init();
     if (sink)
         rsx->sink = *sink;
@@ -524,7 +525,7 @@ void rsx_dispatch_method(rsx_dispatch* rsx, u32 method, u32 arg)
         if (arg) {
             rsx->in_begin_end = 1;
             rsx->current_primitive = arg;
-            rsx->inline_len = 0;
+            rsx->inline_len = rsx->inline_over = 0;
             if (rsx->sink.begin)
                 rsx->sink.begin(rsx->sink.user, rsx, arg);
         } else {
@@ -555,17 +556,20 @@ void rsx_dispatch_method(rsx_dispatch* rsx, u32 method, u32 arg)
      * carrying no vertices at all: the backend saw BEGIN/END with nothing
      * between them and counted an empty group. */
     case M_INLINE_ARRAY:
-        if (rsx->inline_len + 4u <= RSX_DSP_INLINE_MAX_BYTES) {
+        if (!rsx->inline_over && rsx->inline_len + 4u <= RSX_DSP_INLINE_MAX_BYTES) {
             rsx->inline_data[rsx->inline_len + 0] = (u8)(arg >> 24);
             rsx->inline_data[rsx->inline_len + 1] = (u8)(arg >> 16);
             rsx->inline_data[rsx->inline_len + 2] = (u8)(arg >> 8);
             rsx->inline_data[rsx->inline_len + 3] = (u8)arg;
             rsx->inline_len += 4;
-        } else if (rsx->inline_len) {
-            /* Truncating leaves a torn final vertex; drop the whole stream
-             * and count it instead of drawing something half-read. */
+        } else if (!rsx->inline_over) {
+            /* Truncating leaves a torn final vertex; drop the whole stream,
+             * also what still comes of it, and count it instead of drawing
+             * something half-read. */
             rsx->inline_len = 0;
-            rsx->inline_dropped++;
+            rsx->inline_over = 1;
+            if (rsx->inline_dropped++ < 8u)
+                fprintf(stderr, "[rsx] a draw with more than %u bytes of vertices in the command stream is left out\n", (unsigned)RSX_DSP_INLINE_MAX_BYTES);
         }
         break;
 

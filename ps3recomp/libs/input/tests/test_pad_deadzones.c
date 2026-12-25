@@ -2,7 +2,7 @@
  * Metal's own rule (0x5C19B8, the same for all four axes: the bytes 90 to 165 are nothing). With no line in input.cfg the stick is what
  * it is on the console; "fine" counts from 8 % on, with its whole way; a slow hand on the mouse counts from its first step on.
  *
- *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_deadzones.c libs/input/pad_hid.c user32.lib hid.lib setupapi.lib
+ *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_deadzones.c libs/input/pad_hid.c libs/input/pad_ps.c libs/input/pad_sim.c user32.lib hid.lib setupapi.lib
  */
 #include "../cellPad.c"
 #include "../pad_more.c"
@@ -17,6 +17,7 @@ u32 cellGcm_flip_request_count(void) { return 0; }
 void spu_coh_notify_write(uint32_t a) { (void)a; }
 void spu_lockline_lock(void) {}
 void spu_lockline_unlock(void) {}
+void ps3_at_leave(void (*f)(void)) { (void)f; }
 
 static int s_bad;
 #define CHECK(x, ...) do { if (!(x)) { static int here; s_bad++; if (here++ < 3) { printf("WRONG (line %d): ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } } while (0)

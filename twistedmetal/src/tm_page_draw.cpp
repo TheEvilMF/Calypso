@@ -38,12 +38,36 @@ bool tm_gfx(void)
 void Pen::whole() { rt->SetTransform(D2D1::Matrix3x2F::Identity()); }
 void Pen::page() { rt->SetTransform(D2D1::Matrix3x2F::Scale(k, k) * D2D1::Matrix3x2F::Translation(ox, oy)); }
 
+/* Bahnschrift is Windows' own. Under Wine another one stands for it, and DirectWrite there shows no letter at all for a name it does not know (seen 2026-12-24: pages without a word). Barlow is
+ * the AppImage's (its files are "Barlow Semi Condensed", DirectWrite calls the family Barlow); the others are a system's; else whatever family comes first. */
+const wchar_t* tm_page_font(IDWriteFactory* dw)
+{
+    static const std::wstring name = [&]() -> std::wstring {
+        IDWriteFontCollection* c = nullptr; UINT32 at = 0; BOOL there = FALSE; std::wstring n = L"Bahnschrift"; if (!dw || FAILED(dw->GetSystemFontCollection(&c)) || !c) return n;
+        for (const wchar_t* w : { L"Bahnschrift", L"Barlow", L"Segoe UI", L"Liberation Sans Narrow", L"DejaVu Sans", L"Noto Sans", L"Arial" }) if (SUCCEEDED(c->FindFamilyName(w, &at, &there)) && there) { n = w; break; }
+        IDWriteFontFamily* f = nullptr; IDWriteLocalizedStrings* s = nullptr; wchar_t w[128];
+        if (!there && c->GetFontFamilyCount() && SUCCEEDED(c->GetFontFamily(0, &f)) && SUCCEEDED(f->GetFamilyNames(&s)) && SUCCEEDED(s->GetString(0, w, 128))) n = w;
+        if (s) s->Release(); if (f) f->Release(); c->Release(); if (n != L"Bahnschrift") fprintf(stderr, "[pages] letters: %ls\n", n.c_str());
+        return n; }();
+    return name.c_str();
+}
+
 IDWriteTextFormat* Pen::fmt(float size, DWRITE_FONT_WEIGHT w, DWRITE_TEXT_ALIGNMENT al)
 {
     IDWriteTextFormat* f = nullptr;
-    tm_dw->CreateTextFormat(L"Bahnschrift", nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_CONDENSED, size, L"en-us", &f);
+    tm_dw->CreateTextFormat(tm_page_font(tm_dw), nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_CONDENSED, size, L"en-us", &f);
     if (f) { f->SetTextAlignment(al); f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); }
     return f;
+}
+/* Arrows are not in every font. Windows takes them from another one by itself, Wine shows an empty box: there a system's font is asked by name. */
+static void signs(IDWriteTextLayout* l, const std::wstring& s)
+{
+    static const wchar_t* const with = [] () -> const wchar_t* {
+        if (!wcscmp(tm_page_font(tm_dw), L"Bahnschrift")) return nullptr;
+        IDWriteFontCollection* c = nullptr; UINT32 at; BOOL there = FALSE; const wchar_t* n = nullptr; if (FAILED(tm_dw->GetSystemFontCollection(&c)) || !c) return n;
+        for (const wchar_t* w : { L"DejaVu Sans", L"Noto Sans Symbols2", L"Noto Sans Symbols 2", L"Noto Sans Symbols", L"Segoe UI Symbol" }) if (SUCCEEDED(c->FindFamilyName(w, &at, &there)) && there) { n = w; break; }
+        c->Release(); return n; }();
+    if (with) for (UINT32 i = 0; i < s.size(); i++) if (s[i] >= 0x2190 && s[i] < 0x2800) l->SetFontFamilyName(with, { i, 1 });
 }
 /* A line of letters, laid out once: a page asks for the same ones every time it is drawn. */
 static IDWriteTextLayout* line_of(Pen& p, const std::wstring& s, float size, DWRITE_FONT_WEIGHT w, float* wide)
@@ -53,7 +77,7 @@ static IDWriteTextLayout* line_of(Pen& p, const std::wstring& s, float size, DWR
     auto& k = kept[{ s, size, (int)w }];
     if (!k.first) {
         IDWriteTextFormat* f = p.fmt(size, w, DWRITE_TEXT_ALIGNMENT_LEADING); DWRITE_TEXT_METRICS m = {};
-        if (f && SUCCEEDED(tm_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, 4000, 120, &k.first))) { k.first->GetMetrics(&m); k.second = m.widthIncludingTrailingWhitespace; }
+        if (f && SUCCEEDED(tm_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, 4000, 120, &k.first))) { signs(k.first, s); k.first->GetMetrics(&m); k.second = m.widthIncludingTrailingWhitespace; }
         if (f) f->Release(); if (!k.first) { kept.erase({ s, size, (int)w }); return nullptr; } }
     if (wide) *wide = k.second; k.first->AddRef(); return k.first;
 }
@@ -172,6 +196,15 @@ Names tm_names(int port)
 }
 std::wstring tm_wide_text(const char* t) { std::wstring w; const int n = t ? MultiByteToWideChar(CP_UTF8, 0, t, -1, nullptr, 0) : 0; if (n > 1) { w.resize(n - 1); MultiByteToWideChar(CP_UTF8, 0, t, -1, &w[0], n); } return w; }
 
+/* TM_PAGE_DUMP=<file.ppm>, for tests: the page as it is drawn now, on grey, once a second at most (pictures of the renderer are taken before a page goes over them). */
+static void page_dump(const BYTE* px, uint32_t W, uint32_t H)
+{
+    static const char* const f = getenv("TM_PAGE_DUMP"); static ULONGLONG last; const ULONGLONG now = GetTickCount64(); if (!f || now - last < 1000) return;
+    last = now; std::string o = "P6 " + std::to_string(W) + " " + std::to_string(H) + " 255\n"; o.reserve(o.size() + W * H * 3u);
+    for (size_t i = 0; i < (size_t)W * H; i++) for (int c = 2; c >= 0; c--) o += (char)std::min(255, px[i * 4 + c] + 96 * (255 - px[i * 4 + 3]) / 255);
+    if (FILE* h = fopen(f, "wb")) { fwrite(o.data(), 1, o.size(), h); fclose(h); }
+}
+
 bool tm_paint(uint32_t W, uint32_t H, const std::function<void(Pen&)>& paint, const std::function<void(const void*)>& done)
 {
     static std::mutex mx; static IWICBitmap* bmp; static ID2D1RenderTarget* rt; static ID2D1SolidColorBrush* br; static uint32_t w, h;      /* kept: making them is half the work of a page */
@@ -186,6 +219,6 @@ bool tm_paint(uint32_t W, uint32_t H, const std::function<void(Pen&)>& paint, co
     rt->BeginDraw(); rt->Clear(D2D1::ColorF(0, 0, 0, 0)); rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); p.page(); paint(p);
     if (FAILED(rt->EndDraw())) return drop();
     IWICBitmapLock* k = nullptr; const WICRect rc = { 0, 0, (INT)W, (INT)H }; UINT n = 0; BYTE* px = nullptr; bool ok = false;
-    if (SUCCEEDED(bmp->Lock(&rc, WICBitmapLockRead, &k))) { if (SUCCEEDED(k->GetDataPointer(&n, &px)) && n >= W * H * 4u) { done(px); ok = true; } k->Release(); }
+    if (SUCCEEDED(bmp->Lock(&rc, WICBitmapLockRead, &k))) { if (SUCCEEDED(k->GetDataPointer(&n, &px)) && n >= W * H * 4u) { page_dump(px, W, H); done(px); ok = true; } k->Release(); }
     return ok;
 }

@@ -18,7 +18,7 @@ export class P {
     e.setOriginal(c.tex[c.cvm.base].data, c.tex[c.cvm.protect].data); this.baker = new Baker(e, this.kept.baker); e.warm(); this.baker.warm(); this.places = places(e); this.view.load(buf); this.live = new Live(e, 2048); this.tell('car'); }
   async start(doc, pictures = new Map(), history) {      // doc from clean() or open() -> what is missing
     this.pictures = pictures; this.H = history || new History(doc); this.H.pictures = pictures; for (const s of this.H.steps) loosen(s.doc); const missing = await attach(this.e, this.H.doc, pictures, this.art, this.hasFont); this.hand = ''; this.live.open(this.H.doc, []); this.dress(); this.show(); this.tell('hand'); this.tell('doc'); return missing; }
-  show(s = this.live.cur) { this.view.useSheet(s.col, s.fin, { effect: s.eff, gain: 1 }); }
+  show(s = this.live.cur) { this.view.useSheet(s.col, s.fin, { effect: s.eff, gain: 1, film: s }); }
   dress() { const w = this.doc.wheels, c = w ? rgb1(w) : this.rims; if (c.join() !== this.view.rimColor.join()) { this.view.rimColor = c; this.view.dirty = true; } }      // what of a design is no sheet: the rims (P.rims = the factory's)
   blank() { return clean({ car: this.name, base: { colour: '#c8c8c8', finish: 'gloss' }, layers: [{ id: 'original', type: 'original' }] }).doc; }
   get doc() { return this.live.doc; }

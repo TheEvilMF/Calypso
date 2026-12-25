@@ -1,6 +1,9 @@
 #pragma once
 /*
- * Crazy 8, Yellow Jacket and Twister: three cars that were cut from the game, as cars 925, 926 and 927. BCUS98106 1.06.
+ * Crazy 8, Yellow Jacket and Twister, three cars that were cut from the game, as cars 925, 926 and 927; and the Dragula, a car of our own, as car 916. BCUS98106 1.06.
+ *
+ * Why 916: the lists, tables and messages of the program end behind 927, and the numbers in its code are the players' own compiled copy (our notes, Answers). 916 is a number of the game's
+ * for a car that never came, the tanker: nobody can choose it, nothing makes it (2B269C says no), and its rows are there in all lists. So nothing goes by "925 + k": tm_newcar_type(k) and tm_newcar_k(type).
  *
  * The player's record, the menus, the messages, the texts and the paint know a car by its own number. The vehicle in the match carries two:
  *   +0x68  the number in the car's file: that of a LENDER, a car of the game. All tables and switches of the program that go by it stay right.
@@ -13,10 +16,13 @@
 #include "ppu_recomp.h"
 #include "tm_guest.h"
 
-constexpr uint32_t TM_NEWCARS = 3, TM_NEWCAR_FIRST = 925, TM_NEWCAR_FAR = 0x1F880000u;      /* 925 + k; vehicle+0x6C = FAR + k */
+constexpr uint32_t TM_NEWCARS = 4, TM_NEWCAR_FAR = 0x1F880000u;      /* vehicle+0x6C = FAR + k */
+constexpr uint32_t tm_newcar_type(uint32_t k) { return k == 3u ? 916u : 925u + k; }                                 /* k = 0..3: 925, 926, 927, 916 */
+constexpr uint32_t tm_newcar_k(uint32_t type) { return type - 925u < 3u ? type - 925u : type == 916u ? 3u : ~0u; }      /* ~0: not one of ours. In the menus a car is its row, type - 900 */
+constexpr uint32_t tm_newcar_menu_row(uint32_t k) { return k == 0u ? 3u : k == 1u ? 6u : k == 2u ? 7u : 16u; }                /* where he stands in the 3D world of the menus: its tables have 25 rows, so three get those of cars that never came */
 
 struct TmNewCar {
-    uint32_t type, k, lender;            /* 925..927 | 0..2 | the number in the car's files (vehicle+0x68) */
+    uint32_t type, k, lender;            /* 925..927, 916 | 0..3 | the number in the car's files (vehicle+0x68) */
     const char *file, *pre;              /* name of the files (8 letters at most) and of the paint files */
     int people; float size;              /* in the car; how big (the lender's row of 0xF519AC while they are made) */
     float health, recharge;              /* of the car; seconds of the special */
@@ -24,11 +30,12 @@ struct TmNewCar {
     bool files;                          /* all of the car's files are on this PC and right */
     uint32_t ui_main, ui_video;          /* bytes of his ui/<file>.psarc in main memory (.ngp) and in video memory (.vram); 0 = no such file */
 };
-const TmNewCar* tm_newcar(uint32_t type);              /* by the number 925..927, else 0 */
+const TmNewCar* tm_newcar(uint32_t type);              /* by the number 925..927 or 916, else 0 */
 const TmNewCar* tm_newcar_of(uint32_t vehicle);        /* by vehicle+0x6C, else 0: also on a PC without his files */
 static inline const TmNewCar* tm_newcar_body(uint32_t vehicle) { const TmNewCar* c = tm_newcar_of(vehicle); return c && c->files ? c : nullptr; }
 bool tm_newcar_there(uint32_t type);                   /* one of ours, with files */
 void tm_newcar_out(uint32_t k, const char* why);        /* he is taken out for the rest of this run, as if his files were not there: one line in the log */
+extern bool tm_newcars_not_here;                       /* while this is true ours count as locked: the game's own paint shop opens and must not offer number 916, which has a row there (ours are painted in the launcher) */
 bool tm_newcars_menu_paint(ppu_context* ctx);          /* tm_newcars_paint.cpp, the first part of 3D354C (row, player), whose function is the paint shop's (tm_designs_car.cpp): true = a row of ours, all is done */
 void tm_newcar_look(uint32_t k, uint8_t look[16]);     /* tm_newcars_paint.cpp: what belongs into player+0x128..0x137: car RGBA, skin RGBA, wheel RGBA, skin << 24 | record 28 << 16 | sticker << 8 | 0 */
 
@@ -46,6 +53,7 @@ extern float (*tm_newcar_balance)(const char* name, float own, bool whole);     
 
 /* ---- the parts: each has its own file and is started by tm_newcars_install() ---- */
 void tm_newcars_install(void);                         /* once at the start, between tm_prompts_install and tm_mods_install */
+void tm_newcars_pictures(unsigned (*add)(const char* dir));      /* once at the start, behind tm_mods_install, with the renderer's rsx_live_draw_add_textures: the first picture given wins, and that is a mod's */
 void tm_newcars_frame(void);                           /* start of every frame, in the menus too */
 void tm_newcars_menu_start(void);
 void tm_newcars_paint_start(void);
@@ -61,14 +69,15 @@ static inline uint32_t tm_text(Frame& f, const char* set, uint32_t id)
 
 /* ---- memory of the program that nobody uses (REGISTER.md 4): only these places are ours ---- */
 constexpr uint32_t TM_NC_SPECIAL = 0x00EE9800u;        /* ..EEAFFF tm_newcars_special.cpp */
-constexpr uint32_t TM_NC_PORTRAITS = 0x00EEB000u;      /* ..EEB29F 28 records of 0x18: the table of the portraits, moved (18306C) */
+constexpr uint32_t TM_NC_PORTRAITS = 0x00EEB000u;      /* ..EEB29F 28 records of 0x18: the table of the portraits, moved (18306C). This place and the next stand in the program's code (post_lift.py) */
 constexpr uint32_t TM_NC_TIPS = 0x00EEB2A0u;           /* ..EEB30F 28 words: number of tips of each car, moved */
-constexpr uint32_t TM_NC_FILES = 0x00EEB310u;          /* ..EEB33F 3 x 0x10: file names */
-constexpr uint32_t TM_NC_NAMES = 0x00EEB340u;          /* ..EEB39F 3 x 0x20: the names in 8-bit letters */
-constexpr uint32_t TM_NC_TEXTS = 0x00EEB3A0u;          /* ..EEBBFF the texts of tm_text_add */
-constexpr uint32_t TM_NC_PAINT = 0x00EEBC00u;          /* ..EEBECF 3 cars x 5 schemes x 0x30 */
+constexpr uint32_t TM_NC_TEXTS = 0x00EEB310u;          /* ..EEBEFF the texts of tm_text_add */
 constexpr uint32_t TM_NC_UISTACK = 0x00EEBF00u;        /* ..EEBF1F the menu models' MemoryStack */
 constexpr uint32_t TM_NC_FRAME = 0x00EEBF20u;          /* ..EEBFFF tm_newcars.cpp */
+constexpr uint32_t TM_NC_PAINT = 0x00EED800u;          /* ..EEDBBF 4 cars x 5 schemes x 0x30 */
+constexpr uint32_t TM_NC_FILES = 0x00EEDBC0u;          /* ..EEDBFF 4 x 0x10: file names */
+constexpr uint32_t TM_NC_NAMES = 0x00EEDC00u;          /* ..EEDC7F 4 x 0x20: the names in 8-bit letters */
+constexpr uint32_t TM_NC_RIMS = 0x00EEDC80u;           /* ..EEDC8F one colour a car: rims of a player whose body we do not have */
 constexpr uint32_t TM_NC_TIPTEXTS = 0x00EEC800u;       /* ..EECFFF texts of the tips (part of tm_text_add's room) */
 constexpr uint32_t TM_NC_SOUND = 0x00EED000u;          /* ..EED7FF tm_newcars_sound.cpp */
 

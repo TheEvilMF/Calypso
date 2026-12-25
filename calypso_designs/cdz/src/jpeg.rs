@@ -318,3 +318,77 @@ fn colour(plane: &[Vec<u8>], comp: &[Comp; 3], w: usize, h: usize, hs: usize, vs
     }
     o
 }
+
+/// A plain baseline JPEG as `read` takes it: one scan, the tables of the standard's annex K, chroma 2x2 for colour. `px`: `w` x `h` (both a multiple of 16) of `n` bytes, 1 = grey, 3 = RGB; `q`: 1..=100 as everybody counts it.
+/// For the paint jobs the game makes by itself (coat.rs); the launcher's come out of its browser.
+pub fn write(px: &[u8], w: usize, h: usize, n: usize, q: u32) -> Vec<u8> {
+    assert!(w % 16 == 0 && h % 16 == 0 && w < 65536 && h < 65536 && (n == 1 || n == 3) && px.len() == w * h * n);
+    const LUMA: [u8; 64] = [16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99];
+    const CHROMA: [u8; 64] = [17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99];
+    const DC: [[u8; 16]; 2] = [[0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0], [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0]];
+    const AC: [[u8; 16]; 2] = [[0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d], [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77]];
+    const AC_L: [u8; 162] = [0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa];
+    const AC_C: [u8; 162] = [0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71, 0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0, 0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa];
+    const DC_S: [u8; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    let scale = if q < 50 { 5000 / q.max(1) } else { 200 - 2 * q.min(100) };
+    let table = |t: &[u8; 64]| -> [u8; 64] { std::array::from_fn(|i| ((t[i] as u32 * scale + 50) / 100).clamp(1, 255) as u8) };
+    let qt = [table(&LUMA), table(&CHROMA)];
+    fn codes(count: &[u8; 16], sym: &[u8]) -> [(u16, u8); 256] {
+        let (mut t, mut code, mut k) = ([(0, 0); 256], 0u16, 0);
+        for (len, &c) in count.iter().enumerate() { for _ in 0..c { t[sym[k] as usize] = (code, len as u8 + 1); code += 1; k += 1; } code <<= 1; }
+        t
+    }
+    let ht = [(codes(&DC[0], &DC_S), codes(&AC[0], &AC_L)), (codes(&DC[1], &DC_S), codes(&AC[1], &AC_C))];
+    let mut o = vec![0xFF, 0xD8];
+    let mut put = |m: u8, parts: &[&[u8]]| { let len = 2 + parts.iter().map(|p| p.len()).sum::<usize>(); o.extend([0xFF, m, (len >> 8) as u8, len as u8]); for p in parts { o.extend_from_slice(p); } };
+    let tables = if n == 3 { 2 } else { 1 };
+    for (i, t) in qt.iter().take(tables).enumerate() { let z: Vec<u8> = ZZ.iter().map(|&k| t[k as usize]).collect(); put(0xDB, &[&[i as u8], &z]); }
+    let mut f = vec![8, (h >> 8) as u8, h as u8, (w >> 8) as u8, w as u8, n as u8];
+    if n == 3 { f.extend([1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]); } else { f.extend([1, 0x11, 0]); }
+    put(0xC0, &[&f]);
+    for i in 0..tables { put(0xC4, &[&[i as u8], &DC[i], &DC_S]); put(0xC4, &[&[0x10 | i as u8], &AC[i], if i == 0 { &AC_L } else { &AC_C }]); }
+    if n == 3 { put(0xDA, &[&[3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0]]); } else { put(0xDA, &[&[1, 1, 0, 0, 63, 0]]); }
+
+    // the planes: brightness, then the two chroma ones at half the size
+    let luma: Vec<f32> = if n == 1 { px.iter().map(|&v| v as f32 - 128.0).collect() } else { px.chunks_exact(3).map(|c| 0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32 - 128.0).collect() };
+    let mut chroma = [Vec::new(), Vec::new()];
+    if n == 3 { for (p, f) in chroma.iter_mut().zip([[-0.168736f32, -0.331264, 0.5], [0.5, -0.418688, -0.081312]]) {
+        p.reserve(w * h / 4);
+        for y in 0..h / 2 { for x in 0..w / 2 { let mut s = 0.0; for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let i = ((2 * y + dy) * w + 2 * x + dx) * 3; for k in 0..3 { s += f[k] * px[i + k] as f32; } } p.push(s / 4.0); } }
+    } }
+    let wave: [[f32; 8]; 8] = std::array::from_fn(|u| std::array::from_fn(|x| ((2 * x + 1) as f32 * u as f32 * std::f32::consts::PI / 16.0).cos() * if u == 0 { 0.125f32.sqrt() } else { 0.5 }));
+    let (mut acc, mut bits) = (0u64, 0u32); let mut scan = Vec::with_capacity(w * h / 4);
+    let mut emit = |v: u32, len: u32| { acc = acc << len | v as u64; bits += len; while bits >= 8 { bits -= 8; let b = (acc >> bits) as u8; scan.push(b); if b == 0xFF { scan.push(0); } } };
+    let mut pred = [0i32; 3];
+    let mut block = |p: &[f32], pw: usize, x: usize, y: usize, c: usize| {
+        let (t, (dc, ac)) = (&qt[(c > 0) as usize], &ht[(c > 0) as usize]);
+        let mut a = [[0f32; 8]; 8]; let mut z = [0i32; 64];
+        for (r, line) in a.iter_mut().enumerate() { let s = &p[(y + r) * pw + x..][..8]; for (u, v) in line.iter_mut().enumerate() { *v = (0..8).map(|i| s[i] * wave[u][i]).sum(); } }
+        for v in 0..8 { for u in 0..8 { let s: f32 = (0..8).map(|i| a[i][u] * wave[v][i]).sum(); z[v * 8 + u] = (s / t[v * 8 + u] as f32).round() as i32; } }
+        let size = |v: i32| 32 - v.unsigned_abs().leading_zeros();
+        let low = |v: i32, s: u32| (if v < 0 { v + (1 << s) - 1 } else { v }) as u32;
+        let d = z[0] - pred[c]; pred[c] = z[0]; let s = size(d); let (code, len) = dc[s as usize]; emit(code as u32, len as u32); if s > 0 { emit(low(d, s), s); }
+        let mut run = 0;
+        for &k in &ZZ[1..] {
+            let v = z[k as usize].clamp(-1023, 1023); if v == 0 { run += 1; continue; }
+            while run > 15 { let (code, len) = ac[0xF0]; emit(code as u32, len as u32); run -= 16; }
+            let s = size(v); let (code, len) = ac[(run << 4) as usize | s as usize]; emit(code as u32, len as u32); emit(low(v, s), s); run = 0;
+        }
+        if run > 0 { let (code, len) = ac[0]; emit(code as u32, len as u32); }
+    };
+    if n == 1 { for y in (0..h).step_by(8) { for x in (0..w).step_by(8) { block(&luma, w, x, y, 0); } } }
+    else { for y in (0..h).step_by(16) { for x in (0..w).step_by(16) { for (dx, dy) in [(0, 0), (8, 0), (0, 8), (8, 8)] { block(&luma, w, x + dx, y + dy, 0); } for c in 0..2 { block(&chroma[c], w / 2, x / 2, y / 2, c + 1); } } } }
+    emit(0x7F, 7);                                                     // the last byte is filled with ones; what is left over is none
+    o.extend(scan); o.extend([0xFF, 0xD9]); o
+}
+
+#[test]
+fn write_and_read() {
+    let (w, h) = (64usize, 32usize);
+    let px: Vec<u8> = (0..w * h).flat_map(|i| { let (x, y) = (i % w, i / w); [(x * 4) as u8, (y * 8) as u8, 255 - (x * 2 + y) as u8] }).collect();
+    let psnr = |a: &[u8], b: &[u8]| 10.0 * (255.0 * 255.0 * a.len() as f64 / a.iter().zip(b).map(|(a, b)| (*a as f64 - *b as f64).powi(2)).sum::<f64>().max(1e-9)).log10();
+    let d = write(&px, w, h, 3, 90); let r = read(&d, w, h, 3).unwrap(); assert!(psnr(&px, &r) > 36.0, "{}", psnr(&px, &r));
+    let g: Vec<u8> = px.chunks_exact(3).map(|c| c[0] ^ (c[1] >> 3)).collect(); let d = write(&g, w, h, 1, 95); let r = read(&d, w, h, 1).unwrap(); assert!(psnr(&g, &r) > 38.0, "{}", psnr(&g, &r));
+    let flat = vec![255u8; w * h]; assert!(read(&write(&flat, w, h, 1, 80), w, h, 1).unwrap() == flat);
+    let mut s = 1u32; let noise: Vec<u8> = (0..w * h * 3).map(|_| { s = s.wrapping_mul(1664525).wrapping_add(1013904223); if s >> 31 > 0 { 255 } else { 0 } }).collect(); assert!(psnr(&noise, &read(&write(&noise, w, h, 3, 100), w, h, 3).unwrap()) > 5.0);      // the worst there is
+}

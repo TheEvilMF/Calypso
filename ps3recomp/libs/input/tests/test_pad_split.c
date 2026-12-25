@@ -1,7 +1,7 @@
 /* cellPad_keyboard_player: the keyboard with the mouse as player 1, the controllers from port 1 on. What the title reads (cellPadGetInfo2, cellPadGetData), whose motors turn, what a button does
  * that is held across the change, controllers that come and go in the menus and in a match, and the way back.
  *
- *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_split.c libs/input/pad_hid.c user32.lib /Fe:test_pad_split.exe && test_pad_split.exe
+ *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_split.c libs/input/pad_hid.c libs/input/pad_ps.c libs/input/pad_sim.c user32.lib /Fe:test_pad_split.exe && test_pad_split.exe
  */
 #define pad_hid_get    test_hid_get
 #define pad_hid_start  test_hid_start
@@ -27,6 +27,7 @@ u32 cellGcm_flip_request_count(void) { return 0; }
 void spu_coh_notify_write(uint32_t a) { (void)a; }
 void spu_lockline_lock(void) {}
 void spu_lockline_unlock(void) {}
+void ps3_at_leave(void (*f)(void)) { (void)f; }
 
 static struct { int on, kind; pad_hid_state s; } fake[PAD_HID_SLOTS];
 int  test_hid_get(int k, pad_hid_state* o, int* kind) { if (!fake[k].on) return 0; *o = fake[k].s; *kind = fake[k].kind; return 1; }
@@ -96,6 +97,25 @@ static void more(void)
     for (int i = 0; i < 12; i++) held(0); drives = 0; page = 1; tap_ms(20); key[VK_ESCAPE] = 1; assert(asks(0)); key[VK_ESCAPE] = 0; tap_ms(20); cellPad_press = X; assert(asks(0) == X); cellPad_press = 0; assert(cellPad_prompt_kind() == PAD_KIND_NONE);
 }
 
+/* The button to talk (talk_button) across ports: a controller that goes while it is held says nothing more, whoever else still plays; with cellPad_talk_arrows it and an arrow are the title's. */
+static void talks(void)
+{
+    enum { SEL = CELL_PAD_CTRL_SELECT, RI = CELL_PAD_CTRL_RIGHT }; cellPad_driving_hook = a_drive; drives = 0; match = 0; page = 0; for (int i = 0; i < PAD_HID_SLOTS; i++) { fake[i].on = 0; memset(&fake[i].s, 0, sizeof fake[i].s); } memset(key, 0, sizeof key); pads();
+    look("to talk: two controllers, the one that talks goes away"); cellPad_talk_on = 1;
+    fake[0].on = fake[1].on = 1; fake[0].kind = PAD_KIND_DS5; fake[1].kind = PAD_KIND_NSW; assert(pads() == 3); match = drives = 1;
+    fake[0].s.buttons = HIDPAD_BACK; held(0); assert(!cellPad_talk_held()); Sleep(300); held(0); assert(cellPad_talk_held());
+    fake[0].on = 0; for (int i = 0; i < 100; i++) held(1); assert(!cellPad_talk_held()); fake[0].s.buttons = 0; fake[0].on = 1; pads(); held(0);
+
+    look("to talk: with an arrow it is the title's, when the title wants that"); fake[1].on = 0; pads(); match = drives = 0; Sleep(1050);
+    cellPad_talk_arrows = 0; fake[0].s.buttons = HIDPAD_BACK; held(0); fake[0].s.buttons = HIDPAD_BACK | HIDPAD_RIGHT; assert(held(0) == RI); fake[0].s.buttons = 0; held(0); Sleep(120); assert(!held(0));
+    cellPad_talk_arrows = 1; for (int late = 0; late < 2; late++) {      /* late: he talks already */
+        int alone = 0, both = 0, arrow = 0; fake[0].s.buttons = HIDPAD_BACK; assert(!held(0)); if (late) { Sleep(300); held(0); } assert(cellPad_talk_held() == late);
+        fake[0].s.buttons = HIDPAD_BACK | HIDPAD_RIGHT; for (int i = 0; i < 60; i++) { if (i == 2) fake[0].s.buttons = 0; /* a short tap */ const unsigned b = held(0); alone += b == SEL && !both; both += b == (SEL | RI); arrow += b == RI; assert(!cellPad_talk_held()); }
+        assert(alone && both && !arrow && !held(0)); }
+    fake[0].s.buttons = HIDPAD_RIGHT; assert(held(0) == RI); fake[0].s.buttons |= HIDPAD_BACK; assert(held(0) == RI); Sleep(300); assert(held(0) == RI && cellPad_talk_held()); fake[0].s.buttons = 0; held(0);      /* an arrow from before is no such pair */
+    fake[0].s.buttons = HIDPAD_BACK; held(0); fake[0].s.buttons = 0; assert(held(0) == SEL); Sleep(120); assert(!held(0)); cellPad_talk_arrows = cellPad_talk_on = 0;
+}
+
 int main(void)
 {
     vm_base = (uint8_t*)calloc(1, 1 << 20); ppu_vm_size = 1 << 20; _putenv("PAD_CONFIG=__none.cfg"); s_xi_tried = 1; p_xi_get_state = xi_none;
@@ -144,5 +164,5 @@ int main(void)
     look("the last one is pulled out while the keyboard is a player, then the way back: nothing is left on port 1");
     for (int i = 1; i < PAD_HID_SLOTS; i++) fake[i].on = 0; pads(); assert(cellPad_keyboard_player(1) == 1); fake[0].on = 0; assert(pads() == 1 && cellPad_keyboard_player(0) == 0 && pads() == 1);
     fake[0].on = 1; assert(pads() == 1 && cellPad_controllers() == 1);
-    more(); puts("test_pad_split: ok"); fflush(stdout); return 0;
+    more(); talks(); puts("test_pad_split: ok"); fflush(stdout); return 0;
 }

@@ -6,6 +6,7 @@
   python -I -X utf8 tools/update_list.py check <site folder>                     is it signed with the key that the launcher knows, is every file there?
 
 What goes to the players: everything in upload/, into ONE release that is published when all of it is there. The launcher asks for .../releases/latest/download/update-list.txt. list.json stays here.
+The Linux Calypso has a list of its own, update-list-linux.txt (tools/linux/make_player.py --site), signed and looked through in the same way; both lists and all packs go into the same release.
 Nothing here uploads anything. GitHub knows no folders and at most 1000 files for each release, so the files travel in packs (zip files, one for each large file, one for each kind of small ones). A pack's
 name has its content's checksum in it: what has not changed keeps its name, and a name never means two things. The list has the checksum of every pack and of every file.
 The key: without it nobody can send the players a program, with it anybody can. It belongs on a stick or in a password safe, never in the project folder, never on the server.
@@ -34,6 +35,8 @@ def write(p, b):
     os.replace(p + '.new', p)
 
 LARGE = 1000000; LIST = 'update-list.txt'
+LINUX = 'engine/linux/calypso'      # the launcher of the Linux package, in the place of Calypso.exe (UpdateList.Launcher)
+def list_of(l): return 'update-list-linux.txt' if l['product'] == 'Calypso-Linux' else LIST
 def pack_of(n, size):
     """which pack a file travels in: what changes together lies together, and what is large lies alone"""
     if size >= LARGE: return re.sub(r'[^a-z0-9]+', '-', n.rsplit('/', 1)[-1].lower().rsplit('.', 1)[0])[:40].strip('-')
@@ -61,7 +64,8 @@ def site(calypso, out, news):
     news = [n.strip() for n in news or []]; r = json.load(open(os.path.join(calypso, 'engine', 'release.json'), encoding='utf-8')); files = {}
     if not 1 <= len(news) <= 2 or any(not 0 < len(n) <= 90 for n in news): sys.exit('update_list: one or two lines of news, at most 90 letters each (--news)')
     up = os.path.join(out, 'upload'); os.makedirs(up, exist_ok=True)
-    if os.path.isfile(os.path.join(up, LIST)): os.replace(os.path.join(up, LIST), os.path.join(out, 'last-list.txt'))      # (an old list beside new packs must not be uploaded by mistake)
+    product = 'Calypso-Linux' if os.path.isfile(os.path.join(calypso, *LINUX.split('/'))) else 'Calypso'; name = list_of({'product': product})
+    if os.path.isfile(os.path.join(up, name)): os.replace(os.path.join(up, name), os.path.join(out, 'last-list.txt'))      # (an old list beside new packs must not be uploaded by mistake)
     for f in os.listdir(up):
         if re.match(r'update-.*\.zip\Z', f): os.remove(os.path.join(up, f))
     for d, _, names in os.walk(calypso):
@@ -71,7 +75,7 @@ def site(calypso, out, news):
             files[n] = [os.path.getsize(p), sha(p)]
     if len({n.lower() for n in files}) != len(files): sys.exit('update_list: two files with the same name')
     had = packs(calypso, files, up)
-    write(os.path.join(out, 'list.json'), json.dumps({'product': 'Calypso', 'version': r['version'], 'id': r['id'], 'date': time.strftime('%Y-%m-%d'), 'news': news, 'packs': had, 'files': dict(sorted(files.items()))}, indent=0).encode())
+    write(os.path.join(out, 'list.json'), json.dumps({'product': product, 'version': r['version'], 'id': r['id'], 'date': time.strftime('%Y-%m-%d'), 'news': news, 'packs': had, 'files': dict(sorted(files.items()))}, indent=0).encode())
     print('update_list: %s, %d files in %d packs, %.1f MB in %s. Not signed yet: tools/update_list.py sign' % (r['version'], len(files), len(had), sum(x[0] for x in had.values()) / 1e6, up))
 
 def seal(raw, key): return (MARK + ' ' + base64.b64encode(DSS.new(key, 'deterministic-rfc6979').sign(SHA256.new((MARK + '\n').encode() + raw))).decode() + '\n').encode() + raw
@@ -90,7 +94,7 @@ def missing(s, l):
     return bad + [p for p, (_, h) in l['files'].items() if h not in inside]
 
 def sign(s, key, pub):
-    raw = open(os.path.join(s, 'list.json'), 'rb').read(); l = json.loads(raw); v = number(l['version']); new = os.path.join(s, 'upload', LIST); last = [p for p in (new, os.path.join(s, 'last-list.txt')) if os.path.isfile(p)]
+    raw = open(os.path.join(s, 'list.json'), 'rb').read(); l = json.loads(raw); v = number(l['version']); new = os.path.join(s, 'upload', list_of(l)); last = [p for p in (new, os.path.join(s, 'last-list.txt')) if os.path.isfile(p)]
     if v is None: sys.exit('update_list: %s is a test, not a version for players' % l['version'])
     if pub != public(key): sys.exit('update_list: the launcher knows another key (Paths.UpdateKey): nobody could take this update')
     if bad := [p for p in l['files'] if not ours(p)] + missing(s, l): sys.exit('update_list: missing or not as in the list: ' + ', '.join(bad[:5]))
@@ -122,7 +126,8 @@ def main():
         try: key = ECC.import_key(open(a.key).read(), passphrase=getpass.getpass('The password of the key: '))
         except ValueError: sys.exit('update_list: the password is not right, or this is no key')
         return sign(a.at, key, known())
-    try: l = opened(open(os.path.join(a.at, 'upload', LIST), 'rb').read(), known())
+    name = list_of(json.load(open(os.path.join(a.at, 'list.json'), encoding='utf-8'))) if os.path.isfile(os.path.join(a.at, 'list.json')) else LIST
+    try: l = opened(open(os.path.join(a.at, 'upload', name), 'rb').read(), known())
     except ValueError as e: sys.exit('update_list: not signed with the key of the launcher (%s)' % e)
     bad = missing(a.at, l); print('update_list: %s, signed, %d files%s' % (l['version'], len(l['files']), '' if not bad else ', MISSING OR DAMAGED: ' + ', '.join(bad[:10]))); return 1 if bad else 0
 

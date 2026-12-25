@@ -24,6 +24,7 @@ enum : uint32_t { C_LIT = 0xF4EDE4, C_BONE = 0xC9BBA0, C_DIM = 0x6E655F, C_MID =
                   C_INK = 0x120806, C_NEXT = 0xC99A4E, C_NEXT_ON = 0xFFE3B8, C_BAR = 0x2A2422, C_TITLE_DIM = 0x8A8078 };
 
 extern IDWriteFactory* tm_dw; extern ID2D1Factory* tm_d2d;
+const wchar_t* tm_page_font(IDWriteFactory* dw);      /* Windows' Bahnschrift, or what stands for it (asked once) */
 bool tm_gfx(void);       /* Direct2D is there (asked once): without it there are no pages */
 
 struct Pen {

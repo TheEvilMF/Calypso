@@ -152,18 +152,19 @@ Store& store()      /* made once and never taken apart: its thread and the game'
 {
     static Store* const s = [] { Store* n = new Store; n->start(); if (const HANDLE h = CreateThread(nullptr, 0, Store::keeper, n, 0, nullptr)) CloseHandle(h); return n; }(); return *s;
 }
+bool coat_of(int design, uint32_t veh) { return design >= TM_COATS && (uint32_t)(design - TM_COATS) / 100u == veh - 900u && tm_coat(design, nullptr); }
 }   // namespace
 
-bool tm_design_get(int design, TmDesign* out) { Store& s = store(); std::lock_guard<std::mutex> g(s.lock); const TmDesign* d = s.find(design); if (d) *out = *d; return d != nullptr; }
+bool tm_design_get(int design, TmDesign* out) { if (design >= TM_COATS && tm_coat(design, out)) return true; Store& s = store(); std::lock_guard<std::mutex> g(s.lock); const TmDesign* d = s.find(design); if (d) *out = *d; return d != nullptr; }
 int tm_design_for(int seat, uint32_t veh)
 {
-    Store& s = store(); std::lock_guard<std::mutex> g(s.lock); const Choice* c = s.choice(seat, veh); const TmDesign* d = c && c->design ? s.find(c->design) : nullptr; return d && d->car == veh ? d->number : 0;
+    Store& s = store(); std::lock_guard<std::mutex> g(s.lock); const Choice* c = s.choice(seat, veh); if (c && coat_of(c->design, veh)) return c->design; const TmDesign* d = c && c->design ? s.find(c->design) : nullptr; return d && d->car == veh ? d->number : 0;
 }
 bool tm_design_chose(int seat, uint32_t veh) { Store& s = store(); std::lock_guard<std::mutex> g(s.lock); return s.choice(seat, veh) != nullptr; }
 void tm_design_choose(int seat, uint32_t veh, int design)
 {
     Store& s = store();
-    { std::lock_guard<std::mutex> g(s.lock); const TmDesign* d = design ? s.find(design) : nullptr; if (seat < 0 || seat > 3 || veh < 900u || veh > 931u || (design && (!d || d->car != veh))) return;
+    { std::lock_guard<std::mutex> g(s.lock); const TmDesign* d = design ? s.find(design) : nullptr; if (seat < 0 || seat > 3 || veh < 900u || veh > 931u || (design && !coat_of(design, veh) && (!d || d->car != veh))) return;
       if (const Choice* c = s.choice(seat, veh); c && c->design == design) return;
       const Choice n = { seat, veh, design }; const auto m = std::find_if(s.mine.begin(), s.mine.end(), [&](const Choice& x) { return x.car == veh && x.seat == seat; }); if (m == s.mine.end()) s.mine.push_back(n); else *m = n; }
     s.changed++; SetEvent(s.wake);
@@ -171,9 +172,10 @@ void tm_design_choose(int seat, uint32_t veh, int design)
 int tm_design_next(uint32_t veh, int design, int step)
 {
     Store& s = store(); std::lock_guard<std::mutex> g(s.lock); std::vector<int> ring = { 0 }; for (size_t i = 0; i < s.list.size(); i++) if (s.list[i].car == veh && s.there[i]) ring.push_back(s.list[i].number);
+    for (int i = 0, k = tm_coats_of(veh); i < k; i++) if (const int c = TM_COATS + 100 * (int)(veh - 900u) + i; tm_coat(c, nullptr)) ring.push_back(c);
     const int n = (int)ring.size(); int at = (int)(std::find(ring.begin(), ring.end(), design) - ring.begin()); if (at == n) at = 0; return ring[(size_t)(((at + step) % n + n) % n)];
 }
-std::string tm_design_file(int design) { Store& s = store(); std::string p; { std::lock_guard<std::mutex> g(s.lock); if (const TmDesign* d = s.find(design)) p = d->cdz; } return !p.empty() && GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES ? p : std::string(); }
-bool tm_designs_any(void) { Store& s = store(); std::lock_guard<std::mutex> g(s.lock); return std::find(s.there.begin(), s.there.end(), true) != s.there.end(); }
+std::string tm_design_file(int design) { Store& s = store(); std::string p; if (TmDesign c; design >= TM_COATS && tm_coat(design, &c)) p = c.cdz; else { std::lock_guard<std::mutex> g(s.lock); if (const TmDesign* d = s.find(design)) p = d->cdz; } return !p.empty() && GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES ? p : std::string(); }
+bool tm_designs_any(void) { if (tm_coats_any()) return true; Store& s = store(); std::lock_guard<std::mutex> g(s.lock); return std::find(s.there.begin(), s.there.end(), true) != s.there.end(); }
 uint32_t tm_designs_changed(void) { return store().changed; }
 void tm_designs_last(uint32_t veh) { Store& s = store(); { std::lock_guard<std::mutex> g(s.lock); if (s.last == veh) return; s.last = veh; } SetEvent(s.wake); }

@@ -124,7 +124,7 @@ void rsx_live_draw_present(u32 buffer_id);
 /* Pictures of the program's own over the game's frame, from the next Present on: premultiplied BGRA, copied, any thread; NULL
  * takes one away. rsx_live_draw_overlay: the page, stretched over the window. rsx_live_draw_layer: one to one at x, y in the
  * window's pixels (rsx_layers.h; RSX_LAYER_PAGE is the page in its own size); 0 = no memory. */
-enum { RSX_LAYER_PAGE, RSX_LAYER_PLATE /* a won trophy */, RSX_LAYER_DIALOG, RSX_LAYER_QUESTION, /* here the performance display */ RSX_LAYER_START, RSX_LAYERS };
+enum { RSX_LAYER_PAGE, RSX_LAYER_VOICE /* who speaks (tm_voice.cpp) */, RSX_LAYER_PLATE /* a won trophy */, RSX_LAYER_SONG /* what the player's own music plays */, RSX_LAYER_DIALOG, RSX_LAYER_QUESTION, /* here the performance display */ RSX_LAYER_START, RSX_LAYERS };
 int  rsx_live_draw_layer(int layer, const void* bgra, u32 w, u32 h, int x, int y);
 void rsx_live_draw_overlay(const void* bgra, u32 w, u32 h);
 /* The page in its own size, its upper left corner at x, y of the window (one picture at a time, this or the other). */
@@ -185,6 +185,23 @@ typedef struct rsx_storm {
 #define RSX_STORMS 6
 void rsx_live_draw_storms_prepare(void);             /* one may come: its pipelines are made on a thread of their own */
 int  rsx_live_draw_storms(uint32_t frame, const rsx_storm* s, int n);      /* all storms of the title's frame with that number (0x0194B524 while it is worked out). 1: they are drawn; 0: they cannot be, the hooks draw them with particles */
+/* The skull with two horns that the Dragula shoots, its lightning, whom it holds, its end; and the jet of the car's turbine (rsx_skull.h). Feet, z up, seconds. */
+typedef struct rsx_skull {
+    float at[3], way[3], turn;            /* its middle; the way it flies (length 1); its turn round the upright axis, radians */
+    float age, there;                     /* since the shot; 0..1 how much of it is there (it grows out of the front) */
+    float jaw;                            /* 0 shut .. 1 wide open */
+    float whip[3], whip_on;               /* the far end of the lightning; 0..1 its strength */
+    float held[3], held_size, pull;       /* the caught car's middle and size (0 = nobody); 0 = just touched .. 1 = hangs under the skull */
+    float boom;                           /* since the explosion, below 0 = not yet */
+    uint32_t seed;                        /* one for its whole life */
+    float floor, hill[2], held_floor;     /* z of the ground under it; how steeply the ground rises there, feet a foot, in x and in y; z of the ground under the held car */
+    float lit;                            /* how much of the sunlight reaches it between the houses, 0..1 */
+} rsx_skull;
+typedef struct rsx_jet { float at[3], way[3], length, heat, age; uint32_t seed; } rsx_jet;      /* the turbine: the middle of its lens, the way of the fire, how long the jet is, heat 0..1 */
+#define RSX_SKULLS 8
+#define RSX_JETS 8
+void rsx_live_draw_skulls_prepare(void);             /* one may come: its file and pipelines are read and made on a thread of their own */
+int  rsx_live_draw_skulls(uint32_t frame, const rsx_skull* s, int n, const rsx_jet* j, int m);      /* all of the title's frame with that number. 1: they are drawn; 0: they cannot be, the hooks draw them with particles */
 int  rsx_live_draw_tm_gpufx(void);                   /* the title's finishing pass runs on the graphics card (LD_TM_GPUFX): without it the last three do nothing */
 void rsx_live_draw_live_fps_limit(int fps);          /* 0 = off, -1 = as many as the screen shows */
 void rsx_live_draw_present_mode(int mode);           /* 0 at once, 1 V-Sync, 2 every second step of the screen, 3 a variable refresh rate */
@@ -193,7 +210,9 @@ double rsx_live_draw_fps_limit(void);                /* the limit in use: 0 = no
 /* The title's view is this shape now (height / width; 0.5625 = its own 16:9): frames with a finished 3D view are shown in
  * it, and what is drawn over that view keeps the shape it has in 16:9. */
 void rsx_live_draw_wide(float shape);
+int  rsx_live_draw_across(void);                     /* how many pixels across the title's 1280 stand for in that shape: 1280 up to 16:9 and in split screen, 2560 at 32:9 (times the scale) */
 void rsx_live_draw_wide_menus(int on);              /* no match is loaded (every frame) */
+void rsx_live_draw_wide_arrows(float further);      /* how far out the arrows to the opponents go with the HUD: units of a picture 1280 wide, 0 = the title's place */
 /* HDR (rsx_hdr.h). The window is HDR only while Windows shows its screen in HDR; that and these values may change while the title runs. */
 typedef struct {
     int output;                  /* 0 off, 1 HDR10, 2 scRGB */

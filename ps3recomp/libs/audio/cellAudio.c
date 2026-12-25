@@ -14,6 +14,7 @@
 
 #include "../../runtime/memory/vm.h"   /* vm_commit */
 #include "cellAudio.h"
+#include "voice_chat.h"
 #include "audio_pace.h"
 #include "audio_ring.h"
 #include "audio_chain.h"
@@ -1007,6 +1008,9 @@ static void audio_take_block(AudioPortSlot* port, int p, float* out, float (*pai
         vm_write64((u32)port->read_idx_addr, port->read_index % nblock);
 }
 
+static void (* volatile s_beside)(float*, float*, unsigned);
+void cellAudio_beside(void (*mix)(float* stereo, float* front, unsigned frames)) { s_beside = mix; }
+
 /* Mix one block from all active ports into s_mix_buffer (stereo float) */
 static void audio_mix_one_block(void)
 {
@@ -1045,6 +1049,8 @@ static void audio_mix_one_block(void)
     }
 
     mutex_unlock(&s_audio_mutex);
+    if (s_beside) s_beside(s_mix_buffer, more ? s_mix_pairs[0] : NULL, CELL_AUDIO_BLOCK_SAMPLES);      /* the player's own songs; before the voices, so that the voice chat takes them out of his microphone like the game */
+    voice_chat_mix(s_mix_buffer, more ? s_mix_pairs[0] : NULL, CELL_AUDIO_BLOCK_SAMPLES);      /* the other players' voices */
 
     /* Clip to [-1.0, 1.0] */
     for (u32 i = 0; i < CELL_AUDIO_BLOCK_SAMPLES * 2; i++) {
@@ -1055,6 +1061,7 @@ static void audio_mix_one_block(void)
         if (s_mix_pairs[k][i] > 1.0f) s_mix_pairs[k][i] = 1.0f;
         if (s_mix_pairs[k][i] < -1.0f) s_mix_pairs[k][i] = -1.0f;
     }
+    voice_chat_played(s_mix_buffer, CELL_AUDIO_BLOCK_SAMPLES);
 }
 
 /* ---------------------------------------------------------------------------

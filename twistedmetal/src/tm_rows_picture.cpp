@@ -32,7 +32,7 @@ static int quarters() { const char* e = getenv("LD_SCALE"); const double v = e ?
 static void live_upscaler(const Row& r) { rsx_upscale_set(upscaler_kind(tm_row_val("upscaler")), quality_now()); live_picture(r); }
 static std::wstring upscaler_why(int kind)      /* "" = it runs, or would */
 {
-    if (!kind) return L""; if (!rsx_live_draw_tm_gpufx()) return L"Needs EFFECTS: FAST.";
+    if (!kind) return L"";
     const char* w = ""; return rsx_upscale_state(kind, UPS_NATIVE, &w) == 1 ? L"" : tm_wide_text(w);
 }
 static void upscaler_look(Row& r)
@@ -42,12 +42,13 @@ static void upscaler_look(Row& r)
 }
 static std::wstring needs_upscaler(const Row&) { return upscaler_kind(tm_row_val("upscaler")) ? L"" : L"Needs UPSCALING."; }
 static std::wstring smoothed(const Row&) { const int k = upscaler_kind(tm_row_val("upscaler")); return k && upscaler_why(k).empty() ? L"UPSCALING smooths the edges." : L""; }
+static std::wstring size_text(int quarters) { return std::to_wstring(rsx_live_draw_across() / 4 * quarters) + L" \u00d7 " + std::to_wstring(180 * quarters); }      /* of the 3D scene, in the picture's shape now */
 static void quality_look(Row& r)
 {
     static const wchar_t* const name[] = { L"NATIVE", L"QUALITY", L"BALANCED", L"PERFORMANCE" };
     const std::string v = r.cur < 0 ? tm_setting("upscaleQuality") : r.c[r.cur].val; const int q = quarters(); r.c.clear(); r.cur = 0;
     for (int i = 0; i < 4; i++) { const int s = rsx_upscale_step(i, q); if (!s) continue; if (v == quality_val[i]) r.cur = (int)r.c.size();
-        r.c.push_back({ quality_val[i], std::wstring(name[i]) + (i ? L"   " : tm_row_val("upscaler") == "\"dlss\"" ? L" (DLAA)   " : L"   ") + std::to_wstring(320 * s) + L" \u00d7 " + std::to_wstring(180 * s) }); }
+        r.c.push_back({ quality_val[i], std::wstring(name[i]) + (i ? L"   " : tm_row_val("upscaler") == "\"dlss\"" ? L" (DLAA)   " : L"   ") + size_text(s) }); }
 }
 static void watch_upscaler(bool on)      /* while the page is up: "Starting ..." goes by itself */
 {
@@ -63,25 +64,20 @@ static void live_hdr(const Row&)
     v.middle_auto = middle == "\"auto\""; v.middle = v.middle_auto ? 0.0f : (float)atof(middle.c_str() + 1);
     v.highlights = num("hdrHighlights") * 0.01f; v.color = num("hdrColor") * 0.01f; rsx_live_draw_hdr_set(&v);
 }
-static std::wstring needs_fast(const Row&)      /* what counts is how the game was started */
-{
-    return rsx_live_draw_tm_gpufx() ? L"" : tm_row_val("postfx") == "\"gpu\"" ? L"Works after the next start, with EFFECTS: FAST." : L"Needs EFFECTS: FAST.";
-}
 static std::vector<Choice> steps(int lo, int hi, int step, const wchar_t* unit) { std::vector<Choice> v; for (int p = lo; p <= hi; p += step) v.push_back({ std::to_string(p), std::to_wstring(p) + unit }); return v; }
 static const TmCard& card() { static const TmCard c = tm_card_here(); return c; }
-static const Choice six = { "6", L"6X   7680 \u00d7 4320   FOR PICTURES" };      /* only for cards with room for it, and where it is set already */
+static const char* const six = "6";      /* only for cards with room for it, and where it is set already */
 static std::vector<Choice> scales()
 {
     std::vector<Choice> v;
-    for (const char* t : { "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2", "2.5", "3", "4" }) { const double k = atof(t);
-        v.push_back({ t, std::wstring(t, t + strlen(t)) + L"X   " + std::to_wstring((int)(1280 * k)) + L" \u00d7 " + std::to_wstring((int)(720 * k)) }); }
-    if (tm_setting("scale") == six.val) v.push_back(six);
+    for (const char* t : { "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2", "2.5", "3", "4" }) v.push_back({ t, L"" });
+    if (tm_setting("scale") == six) v.push_back({ six, L"" });
     return v;
 }
 static const std::vector<Choice> on_off = { { "false", L"OFF" }, { "true", L"ON" } };
 
 /* ---- PRESET: kept nowhere. It names the set whose values are in place, else CUSTOM; choosing one writes its rows as if the player had. */
-static int best() { return tm_preset_best(card(), tm_screen_lines(nullptr)); }
+static int best() { return tm_preset_best(card(), tm_screen_size(nullptr)); }
 static void preset_look(Row& r)
 {
     int at = 0;
@@ -100,7 +96,12 @@ static void best_look(Row& r)
     for (int k = 0; k < TM_PRESET_KEYS; k++) if (r.key == tm_preset_key[k])
         for (size_t i = 0; i < r.c.size(); i++) if (r.c[i].val == tm_presets[best()].val[k]) r.def = (int)i;
 }
-static void scale_look(Row& r) { if (!card().shared && card().own >= 7500ull << 20 && r.c.back().val != six.val) r.c.push_back(six); best_look(r); }
+static void scale_look(Row& r)
+{
+    if (!card().shared && card().own >= (7500ull * (unsigned)rsx_live_draw_across() / 1280 << 20) && r.c.back().val != six) r.c.push_back({ six, L"" });
+    for (Choice& c : r.c) c.text = tm_wide_text(c.val.c_str()) + L"X   " + size_text((int)(atof(c.val.c_str()) * 4 + 0.5)) + (c.val == six ? L"   FOR PICTURES" : L"");
+    best_look(r);
+}
 
 /* ---- the window to the game: the match behind the page, without its pause menu. The renderer draws it (rsx_live_draw_scene), the page
  * leaves a hole for it. */
@@ -109,7 +110,7 @@ static void game_window(Pen& p)
 {
     rsx_scene_window w = {}; float at[4]; const bool on = there() && tm_page_place(742, 184, 480, 270, at);
     if (on) { w.x0 = at[0]; w.y0 = at[1]; w.x1 = at[2]; w.y1 = at[3]; p.hole(742, 184, 1222, 454); }
-    else { p.box(742, 184, 1222, 454, 0x050404, 0.82f); p.text(rsx_live_draw_tm_gpufx() ? L"IN A MATCH YOU SEE THE GAME HERE" : L"WITH EFFECTS: FAST YOU SEE THE GAME HERE", 982, 318, 19, C_MID, 1, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD); }
+    else { p.box(742, 184, 1222, 454, 0x050404, 0.82f); p.text(L"IN A MATCH YOU SEE THE GAME HERE", 982, 318, 19, C_MID, 1, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD); }
     rsx_live_draw_scene(on ? &w : nullptr); p.frame(742, 184, 480, 270);
 }
 static void watch(bool on)      /* while such a page is up: HDR may be switched in Windows, the window go to another screen, the match begin or end */
@@ -128,7 +129,6 @@ static std::wstring needs_hdr(const Row&)
 {
     return !hdr_there() ? s_screen.can ? L"HDR is switched off in Windows." : L"This screen cannot show HDR." : tm_row_val("hdr") == "\"off\"" ? L"Needs HDR OUTPUT." : L"";
 }
-static std::wstring needs_hdr_fast(const Row& r) { const std::wstring w = needs_hdr(r); return w.empty() ? needs_fast(r) : w; }
 static void hdr_look(Row& r)      /* the first row: the others look after it */
 {
     rsx_live_draw_screen_hdr(&s_screen);
@@ -163,13 +163,13 @@ static const TmPageRows hdr(TM_PAGE_HDR, 0, [](Tab& t) {
     std::vector<Choice> middle = fifths("\""); middle.insert(middle.begin(), { "\"auto\"", L"AUTOMATIC" });
     t.rows = {
         { false, "hdr", L"HDR OUTPUT", { { "\"off\"", L"OFF" }, { "\"hdr10\"", L"HDR10" }, { "\"scrgb\"", L"SCRGB" } }, 0, L"", true, live_hdr },
-        { false, "", L"CALIBRATE", { { "", L"FOUR STEPS ..." } }, -1, L"", true, nullptr, needs_hdr_fast },
+        { false, "", L"CALIBRATE", { { "", L"FOUR STEPS ..." } }, -1, L"", true, nullptr, needs_hdr },
         { false, "hdrPaper", L"HDR WHITE", steps(80, 500, 10, L" NITS"), 12, L"How bright white letters are, in the menus and in the HUD.", true, live_hdr, needs_hdr },
-        { false, "hdrPeak", L"HDR PEAK", {}, 0, L"The brightest your screen can show.", true, live_hdr, needs_hdr_fast },
-        { false, "hdrDark", L"DARK PARTS", fifths(""), 5, L"Lifts or lowers the darkest parts.", true, live_hdr, needs_hdr_fast },
-        { false, "hdrMiddle", L"MIDDLE TONES", middle, 0, L"How bright the game is between dark and white.", true, live_hdr, needs_hdr_fast },
-        { false, "hdrHighlights", L"HIGHLIGHTS", steps(0, 150, 10, L"%"), 10, L"How far fire, lamps and the sun rise above white.", true, live_hdr, needs_hdr_fast },
-        { false, "hdrColor", L"COLOR", steps(80, 120, 5, L"%"), 4, L"Paler or stronger colors.", true, live_hdr, needs_hdr_fast } };
+        { false, "hdrPeak", L"HDR PEAK", {}, 0, L"The brightest your screen can show.", true, live_hdr, needs_hdr },
+        { false, "hdrDark", L"DARK PARTS", fifths(""), 5, L"Lifts or lowers the darkest parts.", true, live_hdr, needs_hdr },
+        { false, "hdrMiddle", L"MIDDLE TONES", middle, 0, L"How bright the game is between dark and white.", true, live_hdr, needs_hdr },
+        { false, "hdrHighlights", L"HIGHLIGHTS", steps(0, 150, 10, L"%"), 10, L"How far fire, lamps and the sun rise above white.", true, live_hdr, needs_hdr },
+        { false, "hdrColor", L"COLOR", steps(80, 120, 5, L"%"), 4, L"Paler or stronger colors.", true, live_hdr, needs_hdr } };
     t.rows[0].look = hdr_look; t.rows[3].look = peak_look; peak_look(t.rows[3]); t.rows[1].act = tm_hdr_calibrate; t.rows[1].verb = L"START";
     t.rows[1].look = [](Row& r) { r.help = there() ? L"Four short steps with the running game behind them: darkest, brightest, white, colors. Takes a minute." : L"Four short steps: darkest, brightest, white, colors. Takes a minute."; };
     t.right = 700; t.side = hdr_side; t.shown = watch;
@@ -206,14 +206,13 @@ static const TmPageRows graphics(TM_PAGE_GRAPHICS, 0, [](Tab& t) {
 
 static const TmPageRows effects(TM_PAGE_EFFECTS, 0, [](Tab& t) {
     t.rows = {
-        { false, "postfx", L"EFFECTS", { { "\"gpu\"", L"FAST" }, { "\"spu\"", L"ORIGINAL" }, { "\"mlaa\"", L"ORIGINAL + SMOOTH EDGES" } }, 0, L"Blur, glow and color made by the graphics card, or the way the PS3 made them, at about half the frame rate.", false },
-        { false, "ao", L"AMBIENT OCCLUSION", on_off, 1, L"Soft shadows where things meet: under cars, in corners.", true, live_effects, needs_fast },
-        { false, "mblur", L"MOTION BLUR", on_off, 1, L"Blurs what moves fast, as on the PS3.", true, live_effects, needs_fast },
-        { false, "dblur", L"DISTANCE BLUR", on_off, 1, L"What is far away is a little soft, as on the PS3. Off: sharp to the horizon.", true, live_soft, needs_fast },
-        { false, "glow", L"GLOW", steps(0, 200, 10, L"%"), 10, L"How strongly fire, lamps and explosions glow. 100% is what the game was made with.", true, live_effects, needs_fast },
+        { false, "ao", L"AMBIENT OCCLUSION", on_off, 1, L"Soft shadows where things meet: under cars, in corners.", true, live_effects },
+        { false, "mblur", L"MOTION BLUR", on_off, 1, L"Blurs what moves fast, as on the PS3.", true, live_effects },
+        { false, "dblur", L"DISTANCE BLUR", on_off, 1, L"What is far away is a little soft, as on the PS3. Off: sharp to the horizon.", true, live_soft },
+        { false, "glow", L"GLOW", steps(0, 200, 10, L"%"), 10, L"How strongly fire, lamps and explosions glow. 100% is what the game was made with.", true, live_effects },
         { false, "shadows", L"SHADOWS", { { "1", L"ORIGINAL" }, { "2", L"SHARP" }, { "4", L"SHARPEST" } }, 0, L"The size of the shadow picture: finer edges, a little more work for the graphics card.", true, live_settings },
         { false, "fov", L"FIELD OF VIEW", steps(80, 130, 5, L"%"), 4, L"How much of the arena the camera shows in a match. 100% is the game's own; more makes the cars smaller.", true, [](const Row&) { tm_fov_set((int)num("fov")); } } };
-    t.rows[1].look = t.rows[2].look = best_look;
+    t.rows[0].look = t.rows[1].look = best_look;
     t.right = 700; t.shown = watch;
     t.side = [](const TmDraw& d) { game_window(d.p); if (there()) d.p.text(L"THE GAME, AS IT IS NOW", 744, 475, 17, C_BONE, 1, 0, DWRITE_FONT_WEIGHT_SEMI_BOLD); };
 });

@@ -31,6 +31,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+const wchar_t* tm_page_font(IDWriteFactory* dw);      /* tm_page_draw.cpp */
 #include "tm_start_screen.h"
 #include "../../ps3recomp/libs/video/rsx_start_hooks.h"
 #include "../../ps3recomp/runtime/platform/ps3_stdio.h"
@@ -277,8 +278,8 @@ struct Picture {
     }
     bool letters()      /* once through all that draws the texts: the first use loads half a dozen DLLs, and later on that waits behind the renderer's (up to 2.5 s) */
     {
-        ComPtr<IDWriteFontCollection> fc; UINT32 i; BOOL has = FALSE; if (!wic || FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2f.GetAddressOf())) || FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)dw.GetAddressOf()))) return false;
-        font = SUCCEEDED(dw->GetSystemFontCollection(&fc)) && SUCCEEDED(fc->FindFamilyName(L"Bahnschrift", &i, &has)) && has ? L"Bahnschrift" : L"Segoe UI";
+        if (!wic || FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2f.GetAddressOf())) || FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)dw.GetAddressOf()))) return false;
+        font = tm_page_font(dw.Get());
         if (!sheet_of(64, 64)) return false; d2->BeginDraw(); put(t[T_HEAD], L"S", 1, LEFT, 0); d2->EndDraw(); return true;
     }
     void write()      /* the texts that changed */

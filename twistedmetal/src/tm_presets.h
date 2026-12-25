@@ -14,6 +14,7 @@ extern const TmPreset tm_presets[TM_PRESETS];                /* HIGH: every one 
 
 struct TmCard { std::string name; uint64_t own; bool shared; };      /* own: bytes of memory of its own; shared: processor graphics, it works in the PC's memory */
 TmCard tm_card_here(void);                                           /* the card the game draws with (as rsx_d3d12_device.h picks it) */
-int tm_screen_lines(void* window);                                   /* of the screen this window is on; nullptr: the main screen */
-int tm_preset_best(const TmCard& card, int lines);                   /* never ULTRA: only the player takes that */
-std::string tm_presets_json(const TmCard& card, int lines);          /* "card":{...},"sets":[...],"best":"high" for calypso_pc.exe describe */
+struct TmScreenSize { int w, h; };                                   /* w 0: not known, as if 16:9 */
+TmScreenSize tm_screen_size(void* window);                           /* of the screen this window is on; nullptr: the main screen */
+int tm_preset_best(const TmCard& card, TmScreenSize s);              /* never ULTRA: only the player takes that */
+std::string tm_presets_json(const TmCard& card, TmScreenSize s);     /* "card":{...},"sets":[...],"best":"high" for calypso_pc.exe describe */

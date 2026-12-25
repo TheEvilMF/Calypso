@@ -79,7 +79,8 @@ settings, evilHd {packFound, textures, bytes, waiting, tool, esrgan}, gameRunnin
 settingsError, monitors [{name, primary}] in the game's PS3_MONITOR order, input), `status` (only the running /
 baking part, cheap: the page asks every 4 s while something runs that Calypso did not start), `settings.get`,
 `settings.set {key, value}`, `settings.reset {keys?}`, `songs.list`, `play {dryRun}`, `play.stop` (ends a start while the
-mods are prepared), `mods.list`, `mods.set {id, on}`, `input.set {key, value}` or `{values}`, `input.keys {keys?}`,
+mods are prepared), `mods.list`, `mods.set {id, on}`, `lists.list`, `lists.add {link}`, `lists.name {address, name}`,
+`lists.remove {address}`, `input.set {key, value}` or `{values}`, `input.keys {keys?}`,
 `input.reset`, `evilhd.bake`, `openFolder {which: saves|logs|playlogs|root|mods|evilhd}`, `log {text}`,
 `window.minimize`, `window.maximize` (and back), `window.close {force?}`, `window.dragStart`, `window.resizeStart {edge}`.
 The page shows an `error` to the player, so only a `BridgeException`'s text gets there; anything else goes to the log and
@@ -91,6 +92,19 @@ resolution; the pack keeps no originals, so "before" is the HD texture brought d
 `https://disc.calypso/last_match/picture_1.bmp` is the picture of the last match: the game writes `last_match\match.json` and
 the picture at the end of every match (`twistedmetal\src\tm_last_match.cpp`), `Services\LastMatch.cs` reads them, and the
 card "Your last match" on the first page shows them (`ui\last_match.js`; `state` has them as `lastMatch`).
+
+The page Music (`ui\options_music.js`, `Services\OwnMusic.cs`) is about the player's own music in the game: Spotify or another
+player on his PC, steered by the game (`twistedmetal\src\tm_music.cpp`). He pastes the links of his playlists here once. Of a
+link only `playlist|album|artist` and its 22 letters and digits are kept, in `music\lists.txt` (one line each: `playlist:<22>`,
+a tab, its name; UTF-8, at most 48), everything else is refused. Name and picture (`music\playlist_<22>.jpg`, at the page as
+`https://disc.calypso/lists/playlist_<22>`) come from `https://open.spotify.com/oembed`, Spotify's public page for links in other
+pages: no key, no account, asked once when a link is added. Without an answer (no internet, a private list) the list is kept as
+"Playlist 1", and the player names it. The game's own page MUSIC in PC SETTINGS shows these lists and has Spotify play one.
+Or a folder on this PC: the row Folder opens Windows' own folder window, and choosing one turns the music on. The game reads and
+plays the files itself (MP3, M4A, WMA, FLAC, WAV through Windows' own decoders).
+On Linux the game cannot ask Windows what plays. There this launcher asks the desktop's players (MPRIS, `Linux\Players.cs`, over
+`Linux\Bus.cs`) while a game runs and hands it over in `cache/music` (`twistedmetal\src\tm_music_files.h` describes the two
+files); it also starts the lists and sets the volume. Tests: `tools/linux/test_music.py`.
 
 A setting change that cannot be saved (`Calypso.json` not writable) is used until Calypso closes, and the page says
 so; a damaged `Calypso.json` is reported when Calypso opens.
@@ -136,7 +150,6 @@ suits this PC (below), and a reset of them ends there.
   "evilHd": false,
   "sharpen": 0,
   "hdr": "off",
-  "postfx": "gpu",
   "aniso": 16,
   "ao": true,
   "mblur": true,
@@ -170,7 +183,7 @@ The `play.bat` column is the word that has the same effect (`play.bat hd sharp 3
 
 | Key | Values (default) | play.bat | What the game gets |
 |---|---|---|---|
-| `scale` | 0.5..6 in quarters (2) | `1x` `2x` `3x` `4x` `6x` | `LD_SCALE=<n>`: the scene is drawn at n x 1280x704. |
+| `scale` | 0.5..6 in quarters (2) | `1x` `2x` `3x` `4x` `6x` | `LD_SCALE=<n>`: the scene is drawn at n x 1280x704; a wide picture has more pixels across by itself (32:9: n x 2560x704). |
 | `fullscreen` | true/false (true) | `window` = false | true: `PS3_FULLSCREEN=1` (borderless, covers the display). false: a window (`windowSize`). |
 | `present` | `default` / `vsync` / `half` / `vrr` (default) | `vsync`, `half`, `vrr` | vsync: `LD_PRESENT_INTERVAL=1`. half: `LD_PRESENT_INTERVAL=2`, every second step of the screen. vrr: `LD_ALLOW_TEARING=1` (for G-Sync/FreeSync; the game caps at 4 under the refresh rate unless `fpsLimit` is set). default: neither. |
 | `evilHd` | true/false (false) | `hd` | `LD_EVIL_HD=<root>\evilhd\pack`, `LD_TEX_DUMP=<root>\evilhd\new` (made if missing). After the game: the bake (below). |
@@ -178,7 +191,7 @@ The `play.bat` column is the word that has the same effect (`play.bat hd sharp 3
 | `wide` | `auto` / `off` / `4:3` / `16:10` / `21:9` / `32:9` / a number 1.25..3.6 as text (auto) | - | `TM_WIDE=<value>`: auto: the view takes the window's own shape (21:9, 16:10). A shape or a number (width to height): that one, with bars where the window is another. Menus and loading screens stay 16:9 in the middle. off: 16:9 always. Split screen is always 16:9. |
 | `upscaler` | `off` / `dlss` / `fsr` / `xess` / `fsr1` (off) | (none) | fsr1: `LD_FSR=1`. The others: `LD_UPSCALER=<value>` and `LD_UPSCALE_QUALITY`. An older file with `fsr: true` counts as `fsr1`. |
 | `upscaleQuality` | `native` / `quality` / `balanced` / `performance` (native) | - | `LD_UPSCALE_QUALITY=<value>`, only with an upscaler. |
-| `aa` | `auto` / `off` / `fxaa` (auto) | - | `LD_FXAA=1` with fxaa; `LD_FXAA=2` with auto when `postfx` is gpu or spu: the game smooths the edges when its picture is not much finer than the window. |
+| `aa` | `auto` / `off` / `fxaa` (auto) | - | `LD_FXAA=1` with fxaa; `LD_FXAA=2` with auto: the game smooths the edges when its picture is not much finer than the window. |
 | `online` | true / false (true) | - | `PS3_NET_ONLINE=1`, `PS3_NET_LAN=<server>` (`none` while there is no server: the game's online pages say so): the title's LAN mode over the players' network (server\). |
 | `playerName` | 3-15 of A-Z a-z 0-9 - _ (made up on the first start) | - | `PS3_NP_ONLINE_ID`: the name other players see. A reset keeps it. |
 | `onlineServer` | host[:port] or empty (empty) | - | The server; empty = `Paths.OnlineServer`. |
@@ -186,18 +199,17 @@ The `play.bat` column is the word that has the same effect (`play.bat hd sharp 3
 | `reflex` | `off` / `on` / `boost` (off) | - | `LD_REFLEX=1` or `2`: NVIDIA Reflex; on other cards the frame cap waits at the start of a frame. |
 | `sharpen` | 0..1 (0) | `sharp` (0.5) | above 0: `LD_SHARPEN=<x>`. 0: off (an `LD_SHARPEN` in the player's environment is removed). |
 | `hdr` | `off` / `hdr10` / `scrgb` (off) | `hdr` = hdr10 | `LD_HDR=hdr10` or `LD_HDR=scrgb`. scrgb has no play.bat word. |
-| `postfx` | `gpu` / `spu` / `mlaa` (gpu) | (none) / `spu` / `mlaa` | gpu: `TM_NO_MLAA=1`, `LD_TM_GPUFX=1`, `GCM_SEMA_ACQUIRE_GIVEUP=1`, `GCM_SEMA_ACQUIRE_MS=5000`. spu: `TM_NO_MLAA=1`, `GCM_SEMA_ACQUIRE_MS=10000`. mlaa: `GCM_SEMA_ACQUIRE_MS=10000` (the game's own SPU MLAA on). |
 | `aniso` | 0..16 (16) | - | not 16: `LD_ANISO=<n>`: the least texture filtering along a surface; 0 = what the game asks for. |
-| `ao` | true/false (true) | - | false: `LD_TM_AO=0` (ambient occlusion off; only with postfx gpu). |
-| `mblur` | true/false (true) | - | false: `LD_TM_MBLUR=0` (motion blur off; only with postfx gpu). |
-| `dblur` | true/false (true) | - | false: `LD_TM_SOFT=0` (the blur in the distance off; only with postfx gpu). |
+| `ao` | true/false (true) | - | false: `LD_TM_AO=0` (ambient occlusion off). |
+| `mblur` | true/false (true) | - | false: `LD_TM_MBLUR=0` (motion blur off). |
+| `dblur` | true/false (true) | - | false: `LD_TM_SOFT=0` (the blur in the distance off). |
 | `fov` | 80..130 in fives (100) | - | not 100: `TM_FOV=<percent>`: how much of the arena the camera shows in a match. |
-| `glow` | 0..200 (100) | - | not 100: `LD_TM_GLOW=<percent>` (only with postfx gpu). |
+| `glow` | 0..200 (100) | - | not 100: `LD_TM_GLOW=<percent>`. |
 | `monitorName` | a screen's own id, or empty (empty) | - | `PS3_MONITOR=<id>`: the screen the game is on; empty = the main one, and so is one that is not connected. The ids are `calypso_pc.exe describe`'s. |
 | `monitor` | 0..16 (0) | - | older files: `PS3_MONITOR=<n>` (the n-th display Windows lists) while `monitorName` is empty; the launcher turns it into the id as soon as it knows it. |
 | `refresh` | 0..1000 Hz (0) | - | above 0: `PS3_REFRESH=<n>`: the screen's rate while the game covers it. Windows' own setting is never changed. |
 | `refreshKept` | text (empty) | - | `PS3_REFRESH_KEPT`: the screen, size and rate the player said yes to; written by the game. For any other rate or screen the game asks first and goes back after ten seconds without an answer. |
-| `windowSize` | `auto` / `<w>x<h>` (auto) | - | `PS3_WINDOW=<w>x<h>`: the window's size, also as the player pulled it. auto: 1280x720. |
+| `windowSize` | `auto` / `<w>x<h>` (auto) | - | `PS3_WINDOW=<w>x<h>`: the window's size, also as the player pulled it. auto: 1280x720, on an ultrawide screen three quarters of the screen. |
 | `musicVolume` | 0..1 (0.5) | - | launcher only (the menu music). |
 | `musicMuted` | true/false (false) | - | launcher only. |
 | `build` | `rust` / `ref` (rust) | `ref` | which program: `twistedmetal\build-rust\twistedmetal.exe`, or the C++ reference `twistedmetal\build\twistedmetal.exe`. A missing Rust build falls back to the reference one, as in play.bat. |
@@ -214,8 +226,19 @@ The `play.bat` column is the word that has the same effect (`play.bat hd sharp 3
 | `perfDisplay` | `off` / `fps` / `lows` / `full` (off) | - | not off: `TM_PERF=<value>`: frames a second, load and memory in a corner. |
 | `perfPlace` | `top right` / `top left` / `bottom left` / `bottom right` (top right) | - | not top right: `TM_PERF_CORNER=<value>`. |
 | `perfKey` | `F1`..`F10` / `off` (F10) | - | not F10: `TM_PERF_KEY=<value>`: the key that switches the display while the game runs. A key the player's map uses does what the map says. |
+| `ownMusic` | true/false (false) | - | the game reads this and the next eight itself, from `Calypso.json`: the player's own music plays instead of the game's. `TM_OWN_MUSIC=0` keeps it off. |
+| `ownMusicSource` | `player` / `folder` (player) | - | where it comes from: Spotify or another player on this PC, or a folder the game plays by itself. Not on Linux: there it is always the player. |
+| `ownMusicFolder` | text (empty) | - | that folder, subfolders included. Empty: the Music folder of Windows. |
+| `ownMusicShuffle` | true/false (true) | - | the folder's songs in any order, or by name. The song and the place in it are in `music\folder.txt`. |
+| `ownMusicVolume` | 0..100 in fives (100) | - | how loud the music is while the game runs. For another player: in percent of the volume it has in Windows; it gets that back at the end (`music\volume.txt` remembers it if the game dies). |
+| `ownMusicFilms` | `quieter` / `pause` / `same` (quieter) | - | what his music does while a film runs or a voice tells the story. |
+| `ownMusicNames` | true/false (true) | - | a small plate with the name of each new song. |
+| `ownMusicKeys` | `F6` / `F3` / `F1` / `off` (F6) | - | the first of three keys: the song before, pause, the next song. A key the player's map uses does what the map says. |
+| `ownMusicPad` | `off` / `select` (off) | - | SELECT held and the d-pad: next song, the one before, pause. |
+| `ownMusicOpen` | text (`:play`) | - | on no page: what follows `spotify:playlist:<22>` when the game has Spotify start a list. |
 | `borders` | true/false (false) | - | true: `TM_BORDERS=1` (keeps the game's TV overscan border). |
 | `balance` | console/official/shipped (console) | - | official, shipped: `TM_BALANCE=<value>`. console: not set: offline the disc's numbers, in the player's own online rooms the last official ones. In a room the host's choice counts for everybody (twistedmetal/src/tm_balance.cpp; docs/tus/TUS_PLAN.md). |
+| `voiceChat`, `voiceVolume` | push / open / off (push); 0..200 (100) | - | No environment: the game reads them from Calypso.json itself (twistedmetal/src/tm_voice.cpp) and keeps `voiceMic`, the microphone's name in Windows, beside them (its own page PC SETTINGS, VOICE). |
 | `language` | auto/en/fr/es (auto) | - | not auto: `PS3_LANG`: the game's texts and voices (all three are on the disc). auto: Windows' language, or a `PS3_LANG` the player has set himself |
 
 Values are checked: numbers are brought into range, unknown choices and wrong types are refused
@@ -227,7 +250,7 @@ characters): they are kept in the file as given and do nothing to the game. The 
 **The presets** (Low, Medium, High, Ultra: the cards of the Display page, the row Preset of the Graphics page) are no key: a
 preset is the set whose `scale`, `aniso`, `ao` and `mblur` are in place, else it is Custom. The table and the rule for "best
 for this PC" are in `twistedmetal\src\tm_presets.h`, once, for the game's own page and for the launcher, which asks
-`calypso_pc.exe describe <lines of the screen>` (`Paths.PcTool`, `Services\PcInfo.cs`): one JSON object with the card, the
+`calypso_pc.exe describe <id or size of the screen>` (`Paths.PcTool`, `Services\PcInfo.cs`): one JSON object with the card, the
 sets and the best one. Without that program there are no cards, and everything else works.
 
 The launcher-only game keys (`monitorName`, `refresh`, `windowSize`, `aniso`, `ao`, `mblur`, `dblur`, `glow`, `fov`, `fpsLimit`, `hdrPaper`, `hdrPeak`, `hdrDark`, `hdrMiddle`, `hdrHighlights`, `hdrColor`, the three of the HUD, the three of the performance display, `borders`) each equal setting that
@@ -253,7 +276,10 @@ TM_JQ_KEEP_BASE_FREE=0
 SPU_MFC_LOOKUP_CACHE=1
 GCM_SEMA_ACQUIRE=2
 GCM_SEMA_ACQUIRE_OFFS=420
-GCM_SEMA_ACQUIRE_MS=10000 (5000 with postfx gpu)
+GCM_SEMA_ACQUIRE_GIVEUP=1
+GCM_SEMA_ACQUIRE_MS=5000
+TM_NO_MLAA=1
+LD_TM_GPUFX=1                        (blur, glow and color on the graphics card, always; an older file's `postfx` is thrown away)
 GCM_BLIT_WAIT_MS=0
 GCM_PRESENT_EACH_FLIP=1
 PS3_VERBOSE=0
@@ -262,7 +288,7 @@ TM_PC_TOOL=<calypso_pc.exe>          (`Paths.PcTool`: the guard of a refresh rat
 ```
 
 Removed from what the launcher passes on unless a choice sets them: the variables play.bat clears
-(`TM_NO_MLAA LD_TM_GPUFX LD_ALLOW_TEARING LD_PRESENT_INTERVAL PS3_FULLSCREEN LD_SCALE LD_EVIL_HD LD_TEX_DUMP LD_HDR LD_FXAA`)
+(`LD_ALLOW_TEARING LD_PRESENT_INTERVAL PS3_FULLSCREEN LD_SCALE LD_EVIL_HD LD_TEX_DUMP LD_HDR LD_FXAA`)
 and the ones Calypso's own settings decide (`LD_SHARPEN LD_FPS_LIMIT PS3_MONITOR LD_HDR_PAPER LD_HDR_PEAK LD_HDR_DARK LD_HDR_MIDDLE LD_HDR_HIGHLIGHTS LD_HDR_COLOR LD_ANISO LD_TM_AO LD_TM_MBLUR LD_TM_SOFT LD_TM_GLOW TM_BORDERS
 PS3_REFRESH PS3_REFRESH_KEPT PS3_WINDOW TM_PC_TOOL TM_HUD TM_PERF TM_PERF_CORNER TM_PERF_KEY`;
 play.bat passes these on from its console, Calypso does not). Everything else in the launcher's own environment
@@ -346,7 +372,7 @@ when it starts, `ps3recomp\libs\input\cellPad.c`). `Services\InputConfig.cs` cha
 everything else (notes) as it is:
 
 * `deadzone_left`, `deadzone_right` (0..90 %, or the word `fine`: without the game's own deadzone; the page sends it as -1), `stick_curve` (0.2..5), `sensitivity_right` (10..400 %),
-  `invert_right_y` (0/1), `trigger_threshold` (0..254), `vibration` (0..200 %): numbers are brought into the range
+  `invert_right_y` (0/1), `trigger_threshold` (0..254), `vibration` (0..200 %), `trigger_effects` (0..200 %), `light_bar` (0/1), and the words `touch_pad` (`map`, `camera`, `off`) and `talk_button` (`back`, `ls`, `rs`, another button or `none`: held, it lets the others hear you): numbers are brought into the range
   the game accepts (outside it the game would quietly use its default).
 * `pad.<A B X Y LB RB LT RT BACK START LS RS UP DOWN LEFT RIGHT>=<PS3 button or NONE>`: the Buttons box. Pick a PS3
   button (click it, or "Change a button" / right with the keyboard or controller) and press the controller button

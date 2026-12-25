@@ -32,6 +32,9 @@ public static class PaintDialogs
     {
         if (Silent) return SilentFile;
         if (Interlocked.Exchange(ref open, 1) != 0) throw new PaintException("The other window is still open.");
+#if LINUX
+        try { return Desk.Ask(save, title, filter, name); } finally { Volatile.Write(ref open, 0); }
+#else
         const int Room = 32768;
         var file = Marshal.AllocHGlobal(Room * 2);
         try
@@ -49,6 +52,7 @@ public static class PaintDialogs
             return null;
         }
         finally { Marshal.FreeHGlobal(file); Volatile.Write(ref open, 0); }
+#endif
     }
 
     /// <summary>A name the page proposes, without anything that leads into another folder or that Windows does not take.</summary>
@@ -117,6 +121,9 @@ public static class PaintDialogs
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new PaintException(PaintStore.Why(e, path)); }
         if (Silent) return;
+#if LINUX
+        Desk.Copy(path, png);
+#else
 
         var files = new byte[20 + (path.Length + 2) * 2];      // DROPFILES: where the names begin, "wide letters", then the names, each with a 0, and one more 0
         files[0] = 20; files[16] = 1; Encoding.Unicode.GetBytes(path).CopyTo(files, 20);
@@ -127,8 +134,9 @@ public static class PaintDialogs
 
         Exception? error = null;
         var t = new Thread(() => { try { Put((15 /* CF_HDROP */, files), (RegisterClipboardFormat("PNG"), png), (8 /* CF_DIB */, dib)); } catch (Exception e) { error = e; } });
-        t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join();
+        if (!Os.Linux) t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join();
         if (error != null) { Log.Write("clipboard: " + error.Message); throw new PaintException("Another program holds the clipboard. Try again in a moment."); }
+#endif
     }
 
     static (int, int, byte[]) Decoded(byte[] png)

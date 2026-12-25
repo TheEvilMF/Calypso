@@ -34,6 +34,9 @@ in vec3 wP;in vec3 wN;in vec2 sUv;flat in int vPart;
 uniform float uOp,uSlice,uFinW,uWorn,uStuffScale;uniform vec4 uFin;uniform sampler2D uParts;uniform int uUseParts,uUseMask,uUseClip,uStuff,uHard;uniform sampler2DArray uMask,uClip,uPanel;
 #ifdef FINISH
 layout(location=0) out vec4 oF;layout(location=1) out vec4 oG;
+#ifdef FILM
+uniform vec3 uFilmB,uFilmC;
+#endif
 #else
 layout(location=0) out vec4 oC;
 #endif
@@ -48,7 +51,9 @@ void stuff(inout vec3 c,inout vec4 fin){vec3 n=abs(normalize(wN)),p=wP/uStuffSca
  else if(uStuff==3){float v=.6*vn(vec3(p.x*70.,p.y*1.3,p.z*70.)).r+.4*vn(vec3(p.x*190.,p.y*2.7,p.z*190.)).g;c*=.74+.5*v;fin=vec4(.24+.30*v,1.,0.,.502);}
  else{vec3 q=floor(p*70.);float v=hash(q+.5),w=hash(q.zxy+7.5);c*=.45+1.1*v;fin=vec4(.16+.4*w,1.,1.,.502);}}
 void put(vec3 c,float a,vec4 fin){if(uStuff>0)stuff(c,fin);
-#ifdef FINISH
+#ifdef FILM
+ oF=vec4(uFilmB*a,a);oG=vec4(uFilmC*a,a);          // the second and the third colour of pearl and colour shift (film.js)
+#elif defined(FINISH)
  float f=a*uFinW;oF=vec4(fin.rgb*f,f);oG=vec4(fin.a*f,0.,0.,f);
 #else
  if(uHard==1)oC=vec4(mix(vec3(1.),1.-abs(2.*c-1.),a),1.);else if(uHard==2)oC=vec4(max(2.*c-1.,0.)*a,0.);else oC=vec4(c*a,a);     // hard: "texture" blend in two draws

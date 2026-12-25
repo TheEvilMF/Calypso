@@ -1,7 +1,7 @@
 // Page <-> launcher: the only file that knows messages and addresses (the other side: Services\PaintMessages.cs, PaintFiles.cs). Outside the launcher (page.py, a browser) it answers from memory and sends files to POST /file/<name>.
 import { CARS } from './view/cars.js';
 const here = location.hostname === 'ui.calypso', base = here ? 'https://disc.calypso' : '/disc', subs = {}, tell = (w, x) => { for (const f of subs[w] || []) f(x); };
-const NEW = { crazy8: [925, 'Crazy 8'], yellowjacket: [926, 'Yellow Jacket'], twister: [927, 'Twister'] };
+const NEW = { dragula: [916, 'Dragula'], crazy8: [925, 'Crazy 8'], yellowjacket: [926, 'Yellow Jacket'], twister: [927, 'Twister'] };
 const get = async (p, kind = 'arrayBuffer') => { const r = await fetch(base + p, { cache: 'no-store' }); if (!r.ok) throw new Error('missing: ' + p); return r[kind](); };
 const raw = async b => b instanceof Uint8Array ? b : new Uint8Array(b instanceof ArrayBuffer ? b : await b.arrayBuffer());
 // ---- the launcher

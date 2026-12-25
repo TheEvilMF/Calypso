@@ -53,7 +53,7 @@ static int ld_late_depth(u32 zslot, const surface_t* s)
 {
     static int on = -1; if (on < 0) { const char* e = getenv("LD_LATE_DEPTH"); on = !(e && e[0] == '0'); }
     if (!on || (g_late.again.n && !ld_again_due(&g_late.again)) || !ld_late_make()) return 0;
-    zdepth_t* z = &g.zdepths[zslot - 1u]; const u32 w = LD_PX(s->w, LD_SQ(s)), h = LD_PX(s->h, LD_SQ(s));
+    zdepth_t* z = &g.zdepths[zslot - 1u]; const u32 w = LD_PXA(s->w, LD_SQ(s)), h = LD_PX(s->h, LD_SQ(s));
     if (g_late.tex && (g_late.w != w || g_late.h != h)) { retire_texture(g_late.tex); g_late.tex = NULL; }
     if (!g_late.tex) {
         D3D12_HEAP_PROPERTIES hp = {0}; hp.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -71,8 +71,8 @@ static int ld_late_depth(u32 zslot, const surface_t* s)
     D3D12_GPU_DESCRIPTOR_HANDLE from, to; if (!depth_snapshot_descriptors(zslot - 1u, &from, &to)) return 0;
     const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsv_handle(LD_LATE_DEPTH);
     float gx = 0.0f, gy = 0.0f; ups_offset(&gx, &gy);          /* the scene's pixels lie that much aside, in the title's pixels */
-    const float kz = (float)LD_SQ(z) * 0.25f, k = (float)LD_SQ(z) / (float)LD_SQ(s);
-    const float c[8] = { k, k, gx * kz, gy * kz, (float)LD_PX(z->w, LD_SQ(z)) - 1.0f, (float)LD_PX(z->h, LD_SQ(z)) - 1.0f, 0.0f, 0.0f };
+    const float kz = LD_KV(LD_SQ(z)), ka = LD_KA(LD_SQ(z)), k = (float)LD_SV(LD_SQ(z)) / (float)LD_SV(LD_SQ(s));
+    const float c[8] = { k, k, gx * ka, gy * kz, (float)LD_PXA(z->w, LD_SQ(z)) - 1.0f, (float)LD_PX(z->h, LD_SQ(z)) - 1.0f, 0.0f, 0.0f };
     if (g_gp.on > 0) ld_gp_mark(0xE00000FDu);
     tmfx_state(z->tex, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     g_ld_bind_epoch++;

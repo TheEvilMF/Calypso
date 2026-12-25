@@ -15,6 +15,13 @@
  *
  * Frames come out into a small ring so a decode can run ahead of the guest's
  * GetPicture without stalling the demuxer.
+ *
+ * On Linux (Wine) the decoder is the FFmpeg of the launcher's window, behind calypso_film.dll of the Linux package
+ * (tools/linux/film/film.h). Windows never asks for that file.
+ *
+ * Without a decoder (a Wine without our package; a Windows N) every access unit gives a black
+ * picture: the film runs to its end with its sound, and the title goes on. Until 2026-12-24 it waited for a
+ * picture that never came. TM_FILMS=black: that way on every PC (tests).
  */
 
 #include <stdint.h>
@@ -22,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "tm_ac3.h"
+#include "../../tools/linux/film/film.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -63,10 +71,16 @@ struct Slot {
     Frame           ring[RING];
     int             head, tail;     /* head = next write, tail = next read */
     long long       fed, produced;
+    int             black;          /* no decoder, or one that gives nothing: see the top */
+    film_call       film;           /* on Linux: our own way to FFmpeg; film.film is 0 without it */
+    uint8_t*        au;    uint32_t au_cap;
+    uint8_t*        pic;   uint32_t pic_cap;
 };
 
 Slot g_slot[MAX_SLOTS];
 bool g_mf_started = false;
+/* Windows N comes without it. The program only looks for it here (CMakeLists.txt: /DELAYLOAD), so that it starts there. */
+bool there_is_mf() { return LoadLibraryW(L"mfplat.dll") != nullptr; }
 
 /* The MFT reports its stride in the output type; NV12 rows can be padded. */
 int frame_bytes(int w, int h) { return w * h * 3 / 2; }
@@ -206,33 +220,100 @@ void drain_output(Slot* s, int64_t pts)
     }
 }
 
+/* calypso_film.dll; null on Windows and in a Wine without it. */
+typedef int (*FilmCall)(int, film_call*);
+FilmCall film_lib()
+{
+    static bool asked = false; static FilmCall f = nullptr;
+    if (asked) return f;
+    asked = true;
+    const HMODULE nt = GetModuleHandleA("ntdll.dll");
+    if (!nt || !GetProcAddress(nt, "wine_get_version")) return nullptr;
+    const HMODULE l = LoadLibraryA("calypso_film.dll");
+    f = l ? (FilmCall)(void*)GetProcAddress(l, "calypso_film") : nullptr;
+    if (!f) fprintf(stderr, "[vdec] calypso_film.dll is not here (%lu)\n", GetLastError());
+    return f;
+}
+
+bool room(uint8_t** p, uint32_t* cap, uint32_t need)
+{
+    if (*cap >= need) return true;
+    free(*p); *p = (uint8_t*)calloc(need, 1); *cap = *p ? need : 0;
+    return *p != nullptr;
+}
+
+bool film_open(Slot* s)
+{
+    const FilmCall call = film_lib(); if (!call) return false;
+    if (!room(&s->pic, &s->pic_cap, (uint32_t)frame_bytes(s->w, s->h)) || !call(FILM_OPEN, &s->film)) { s->film.film = 0; fprintf(stderr, "[vdec] FFmpeg of the Linux package is not to be had\n"); return false; }
+    fprintf(stderr, "[vdec] H.264 by the Linux package's FFmpeg (libavcodec %d.%d), %dx%d\n", s->film.version >> 16, s->film.version >> 8 & 255, s->w, s->h);
+    return true;
+}
+
+/* One access unit in, every picture out that there is. The title's memory is given out page by page when it is touched, which only
+ * Windows code may do here: the other half gets a copy. */
+void film_feed(Slot* s, const uint8_t* data, uint32_t size, int64_t pts)
+{
+    const FilmCall call = film_lib();
+    if (!room(&s->au, &s->au_cap, size)) return;
+    memcpy(s->au, data, size); s->film.data = s->au; s->film.size = size; call(FILM_FEED, &s->film);
+    for (int tries = 0; tries < 32; tries++) {
+        s->film.to = s->pic; s->film.room = s->pic_cap;
+        if (call(FILM_TAKE, &s->film)) { s->out_w = s->film.w; s->out_h = s->film.h; if (push_frame(s, s->pic, s->film.w, s->film.w, s->film.h, pts)) s->produced++; }
+        else if (s->film.w <= 0 || (uint32_t)frame_bytes(s->film.w, s->film.h) <= s->pic_cap || !room(&s->pic, &s->pic_cap, (uint32_t)frame_bytes(s->film.w, s->film.h))) return;
+    }
+}
+
+/* One black NV12 picture. */
+void push_black(Slot* s, int64_t pts)
+{
+    static uint8_t* px = nullptr; static int have = 0; const int n = frame_bytes(s->w, s->h);
+    if (have < n) { free(px); px = (uint8_t*)malloc((size_t)n); have = px ? n : 0; }
+    if (!px) return;
+    memset(px, 16, (size_t)s->w * s->h); memset(px + (size_t)s->w * s->h, 128, (size_t)(n - s->w * s->h));
+    if (push_frame(s, px, s->w, s->w, s->h, pts)) s->produced++;
+}
+
+/* The slot works on without a decoder. Returns 0, as an open that failed: who asks whether films can be seen
+ * (tm_prepare.cpp) is told the truth. */
+int without_decoder(Slot* s)
+{
+    if (s->mft) { s->mft->Release(); s->mft = nullptr; }
+    if (s->film.film) { film_lib()(FILM_CLOSE, &s->film); s->film.film = 0; }
+    s->open = s->black = 1; fprintf(stderr, "[vdec] films are black on this PC: only their sound\n"); return 0;
+}
+
 }  // namespace
 
+extern "C" int tm_vdec_pending(int slot);
 extern "C" int tm_vdec_open(int slot, int width, int height)
 {
     if (slot < 0 || slot >= MAX_SLOTS) return 0;
     Slot* s = &g_slot[slot];
-    if (s->open) return 1;
-
-    if (!g_mf_started) {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) {
-            fprintf(stderr, "[vdec] MFStartup failed -- no H.264 decoder\n");
-            return 0;
-        }
-        g_mf_started = true;
-    }
+    if (s->open) return !s->black;
 
     memset(s, 0, sizeof(*s));
     s->w = width  > 0 ? width  : 1280;
     s->h = height > 0 ? height : 720;
     s->out_w = s->w; s->out_h = s->h;
 
+    const char* films = getenv("TM_FILMS");
+    if (films && !strcmp(films, "black")) return without_decoder(s);
+    if (film_open(s)) { s->open = 1; return 1; }
+    if (!g_mf_started) {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        if (!there_is_mf() || FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) {
+            fprintf(stderr, "[vdec] MFStartup failed -- no H.264 decoder\n");
+            return without_decoder(s);
+        }
+        g_mf_started = true;
+    }
+
     HRESULT hr = CoCreateInstance(TM_CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER,
                                   IID_PPV_ARGS(&s->mft));
     if (FAILED(hr) || !s->mft) {
         fprintf(stderr, "[vdec] no H.264 decoder MFT (hr=0x%08lX)\n", (unsigned long)hr);
-        return 0;
+        return without_decoder(s);
     }
 
     /* Low-latency: the title drives playback itself and a reordering delay just
@@ -244,7 +325,7 @@ extern "C" int tm_vdec_open(int slot, int width, int height)
     }
 
     IMFMediaType* in = nullptr;
-    if (FAILED(MFCreateMediaType(&in))) { s->mft->Release(); s->mft = nullptr; return 0; }
+    if (FAILED(MFCreateMediaType(&in))) return without_decoder(s);
     in->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
     in->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
     MFSetAttributeSize(in, MF_MT_FRAME_SIZE, (UINT32)s->w, (UINT32)s->h);
@@ -254,7 +335,7 @@ extern "C" int tm_vdec_open(int slot, int width, int height)
     in->Release();
     if (FAILED(hr)) {
         fprintf(stderr, "[vdec] SetInputType failed (hr=0x%08lX)\n", (unsigned long)hr);
-        s->mft->Release(); s->mft = nullptr; return 0;
+        return without_decoder(s);
     }
 
     set_output_nv12(s);
@@ -276,6 +357,8 @@ extern "C" void tm_vdec_close(int slot)
         s->mft->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
         s->mft->Release();
     }
+    if (s->film.film) film_lib()(FILM_CLOSE, &s->film);
+    free(s->au); free(s->pic);
     for (int i = 0; i < RING; i++) free(s->ring[i].data);
     fprintf(stderr, "[vdec] close: fed %lld AUs, produced %lld frames\n", s->fed, s->produced);
     memset(s, 0, sizeof(*s));
@@ -286,7 +369,14 @@ extern "C" int tm_vdec_feed(int slot, const uint8_t* data, uint32_t size, int64_
 {
     if (slot < 0 || slot >= MAX_SLOTS) return 0;
     Slot* s = &g_slot[slot];
-    if (!s->open || !s->mft || !data || !size) return 0;
+    if (!s->open || !data || !size) return 0;
+    if (s->black) { s->fed++; push_black(s, pts); return tm_vdec_pending(slot); }
+    if (s->film.film) {
+        s->fed++; film_feed(s, data, size, pts);
+        if (!s->produced && s->fed >= 60) { fprintf(stderr, "[vdec] FFmpeg gives no pictures\n"); without_decoder(s); push_black(s, pts); }
+        return tm_vdec_pending(slot);
+    }
+    if (!s->mft) return 0;
 
     IMFSample* sample = make_sample(data, size, pts);
     if (!sample) return 0;
@@ -299,6 +389,9 @@ extern "C" int tm_vdec_feed(int slot, const uint8_t* data, uint32_t size, int64_
     }
     s->fed++;
     drain_output(s, pts);
+    if (!s->produced && s->fed >= 60) {      /* two seconds of film and nothing to see: Wine has the decoder's name, not what it needs behind it */
+        fprintf(stderr, "[vdec] the decoder gives no pictures\n"); without_decoder(s); push_black(s, pts);
+    }
     return (s->head - s->tail + RING) % RING;
 }
 
@@ -434,7 +527,7 @@ extern "C" int tm_adec_open(int slot)
       } }
     if (!g_mf_started) {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return 0;
+        if (!there_is_mf() || FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return 0;
         g_mf_started = true;
     }
     HRESULT hr = CoCreateInstance(TM_CLSID_DolbyDigitalPlusDecMFT, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&a->mft));

@@ -14,7 +14,7 @@
                       {event:'settingsChanged', settings}  {event:'inputChanged', input}   (the game's own page wrote them)
                       {event:'window', maximized}
 
-   Routes (URL hash): #home #setup #display #hdr #graphics #effects #evilhd #audio #online #mods #controls (#settings = #display).
+   Routes (URL hash): #home #setup #display #hdr #graphics #effects #evilhd #audio #music #online #mods #controls (#settings = #display).
    #setup is what #home shows while state.disc.found is false.
 
    Game art and music are read from the player's own disc at run time, from https://disc.calypso/ (art/<name>.png,
@@ -34,8 +34,8 @@ const ART_BASE = slash(QS.get('art') || DISC_BASE + 'art/');
 const html = document.documentElement;
 
 /* the core settings and their defaults (Settings.cs); more keys may come from the launcher and are kept as they are */
-const DEFAULTS = { language: 'auto', scale: 2, fullscreen: true, present: 'default', evilHd: false, sharpen: 0, shadows: 1, wide: 'auto', upscaler: 'off', upscaleQuality: 'native', aa: 'auto', reflex: 'off', hdr: 'off', hdrPaper: 200, hdrPeak: 0, hdrDark: 0, hdrMiddle: 'auto', hdrHighlights: 100, hdrColor: 100, postfx: 'gpu', aniso: 16, ao: true, mblur: true, dblur: true, glow: 100, fov: 100, monitor: 0, monitorName: '', refresh: 0, refreshKept: '', windowSize: 'auto', fpsLimit: 0, hudSize: 100, hudSides: 0, hudTopBottom: 0, perfDisplay: 'off', perfPlace: 'top right', perfKey: 'F10', musicVolume: 0.5, musicMuted: false };
-const SETTINGS_ROUTES = ['display', 'hdr', 'graphics', 'effects', 'hud', 'evilhd', 'audio', 'online', 'mods'];
+const DEFAULTS = { language: 'auto', voiceChat: 'push', voiceVolume: 100, scale: 2, fullscreen: true, present: 'default', evilHd: false, sharpen: 0, shadows: 1, wide: 'auto', upscaler: 'off', upscaleQuality: 'native', aa: 'auto', reflex: 'off', hdr: 'off', hdrPaper: 200, hdrPeak: 0, hdrDark: 0, hdrMiddle: 'auto', hdrHighlights: 100, hdrColor: 100, aniso: 16, ao: true, mblur: true, dblur: true, glow: 100, fov: 100, monitor: 0, monitorName: '', refresh: 0, refreshKept: '', windowSize: 'auto', fpsLimit: 0, hudSize: 100, hudSides: 0, hudTopBottom: 0, perfDisplay: 'off', perfPlace: 'top right', perfKey: 'F10', ownMusic: false, ownMusicSource: 'player', ownMusicFolder: '', ownMusicShuffle: true, ownMusicVolume: 100, ownMusicFilms: 'quieter', ownMusicNames: true, ownMusicKeys: 'F6', ownMusicPad: 'off', musicVolume: 0.5, musicMuted: false };
+const SETTINGS_ROUTES = ['display', 'hdr', 'graphics', 'effects', 'hud', 'evilhd', 'audio', 'music', 'online', 'mods'];
 const ROUTES = ['home', 'setup', 'controls', ...SETTINGS_ROUTES,
   'credits',                       // a page with files of its own: ui/credits.js, ui/credits.css (addPage)
   'install',                       // the setup in a player's Calypso, where #setup leads to (PlayerSetup.cs)
@@ -52,7 +52,7 @@ const camelize = o => Array.isArray(o) ? o.map(camelize) : o && typeof o === 'ob
 const Bridge = (() => {
   const wv = window.chrome && window.chrome.webview;
   const pending = new Map(), listeners = new Map();
-  const TIMEOUT = { play: 60000, 'mods.list': 600000, 'mods.set': 600000, 'window.dragStart': 600000, 'window.close': 600000 };
+  const TIMEOUT = { play: 60000, 'lists.add': 40000, 'mods.list': 600000, 'mods.set': 600000, 'window.dragStart': 600000, 'window.close': 600000 };
   Object.assign(TIMEOUT, { 'paint.put': 600000, 'paint.saveAs': 600000, 'paint.pick': 600000 });   // paint shop: 56 MB to write, or the player looks for a folder
   let seq = 0;
   function emit(name, m) { for (const f of listeners.get(name) || []) { try { f(m); } catch (e) { console.error(e); } } }
@@ -124,6 +124,11 @@ const Fake = {
           { id: 'Heavy', name: 'Heavy Metal', author: 'Someone Else', version: '2', text: 'Tougher cars, slower turbo.', files: 3, textures: 0, balance: true, on: false, picture: false }];
         if (cmd === 'mods.set') { const m = this.mods.find(x => x.id === a.id); if (m) m.on = !!a.on; }
         return { problems: [], mods: this.mods.map(m => Object.assign({}, m)) }; }
+      case 'lists.list': case 'lists.add': case 'lists.name': case 'lists.remove': {
+        const l = this.lists = this.lists || ['Night Drive', 'Heavy Rotation, 2004 to 2012', 'Rust'].map((name, i) => ({ address: ['playlist', 'playlist', 'album'][i] + ':' + 'abcdefghijklmnopqrstu' + i, kind: ['Playlist', 'Playlist', 'Album'][i], name, picture: false }));
+        if (cmd === 'lists.add') throw new Error('This is a preview in a browser: Calypso.exe looks it up.');
+        if (cmd === 'lists.name') l.find(x => x.address === a.address).name = a.name; if (cmd === 'lists.remove') this.lists = l.filter(x => x.address !== a.address);
+        return { lists: this.lists }; }
       case 'openFolder': throw new Error('This is a preview in a browser: Calypso.exe opens folders.');
       case 'window.minimize': case 'window.maximize': case 'window.close': case 'window.dragStart': case 'window.resizeStart': return null;
       default: throw new Error('Unknown command: ' + cmd);
@@ -238,6 +243,7 @@ function show(r) {
   }
   $('#navPlay').textContent = needsSetup() ? 'Setup' : 'Play';
   if (r === 'mods' || !Mods.list) Mods.load();
+  if (r === 'music') OwnMusic.load();
   if (r === 'online') Upd.look(); else if (r === 'install') Upd.setup();
   if (r === 'paint') paintEnter(); else if (was === 'paint' && window.PaintShop) PaintShop.leave();   // paint shop
   render();
@@ -301,19 +307,20 @@ function toast(msg, err) {
 const NOT_SET_UP = 'Calypso is not set up yet. Open Setup.', NEXT_START = 'From the next start of the game.';
 /* The page's own words, until a list of an update brings others. Only what is there: nothing here says that one can play online while the page ONLINE says "Not open yet". */
 const NEWS = () => [
-  ['Three new cars', 'Crazy 8, Yellow Jacket and Twister, with specials of their own.'],
+  ['Four new cars', 'Crazy 8, Yellow Jacket, Twister and Dragula, with specials of their own.'],
   ['Paint shop', 'paint your cars, with your own pictures too.'],
   ['Evil HD and speed', 'sharper textures, light from fire and explosions, reflections, and higher, steadier frame rates.'],
   ['Keyboard and mouse', 'with your own keys, also against a controller in split screen.'],
   noServer() ? ['Online, once it opens', 'bots fill up the match, and others see your paint.'] : ['Online', 'bots fill up the match, and others see your paint.'],
 ];
 const PRESENT_SHORT = { default: '', vsync: 'V-Sync', half: 'V-Sync at half rate', vrr: 'G-Sync / FreeSync' };
-function res(scale) { const k = clamp(+scale || 1, 0.5, 8); return `${1280 * k} \u00d7 ${720 * k}`; }
+/* the size of the 3D scene at this Resolution, in the shape its picture will have (options_display.js, picAcross) */
+function res(scale) { const k = clamp(+scale || 1, 0.5, 8); return `${picAcross() * k} \u00d7 ${720 * k}`; }
 
 function playLine() {
   const s = S.settings, parts = [];
   if (s.fullscreen) parts.push(res(s.scale), 'full screen');
-  else parts.push((!s.windowSize || s.windowSize === 'auto' ? '1280x720' : s.windowSize).replace('x', ' \u00d7 ') + ', window', `drawn at ${+s.scale || 1}x`);
+  else parts.push((!s.windowSize || s.windowSize === 'auto' ? autoWindow().join('x') : s.windowSize).replace('x', ' \u00d7 ') + ', window', `drawn at ${+s.scale || 1}x`);
   if (PRESENT_SHORT[s.present]) parts.push(PRESENT_SHORT[s.present]);
   if (s.hdr && s.hdr !== 'off') parts.push('HDR');
   if (s.evilHd) parts.push('Evil HD');
@@ -573,15 +580,14 @@ function askClose(reason) {
 
 /* ================================================================ settings ================================================================ */
 /* A row: {type:'head'|'text'|'choice'|'range'|'info'|'act', key, label, options:[[value,label]...], min,max,step,fmt,
-   note(), value() (info), button + run() (act), help() -> {t, p:[...], html, note}, draw(i, sel) (its own look), dim(), next(d) (a slider's own steps), optional (shown only when the
+   note(), value() (info), button + run() (act), help() -> {t, p:[...], html, note}, draw(i, sel) (its own look), dim(), take(text) (an 'edit' row that is no setting: what was typed, null when it was left), next(d) (a slider's own steps), optional (shown only when the
    launcher has the key), get()/set() (a value kept by the page itself, not the launcher)} */
 const onOff = [[false, 'Off'], [true, 'On']];
 function aaInfo() {
   const s = S.settings;
   if (upscales()) return 'upscaling smooths the edges';
   if (s.aa === 'off') return '';
-  if (s.aa === 'fxaa') return s.postfx === 'mlaa' ? 'after the game\'s own MLAA' : 'on the GPU';
-  if (s.postfx === 'mlaa') return 'the game\'s own MLAA';
+  if (s.aa === 'fxaa') return 'on the GPU';
   return 'when your screen needs it';
 }
 const pct = v => Math.round(v * 100) + '%';
@@ -660,6 +666,7 @@ const PAGES = {
       help: () => ({ t: 'Songs', p: ['The songs on your own disc.'] }) },
     { type: 'text', html: () => 'The game\u2019s own volumes are in the game: Options, Audio.' },
   ] },
+  music: MusicPage,                 /* options_music.js */
   online: { title: 'Settings', rows: () => [
     ...Upd.rows(),
     { type: 'head', label: 'You' },
@@ -673,6 +680,12 @@ const PAGES = {
       help: () => ({ t: 'Online play', p: ['Multi-player in the game\u2019s menu finds the players of Calypso, wherever they are. Nothing to open or set on your router.', 'Everybody needs the newest Calypso. You add bots in the game, when you set up a match.'], note: 'Mods are for playing offline.' }) },
     { type: 'info', label: 'Online play', hidden: () => noServer() || !('online' in S.settings) || !Mods.on(), value: () => 'Off, a mod is on',
       help: () => ({ t: 'Online play', p: ['Mods are for playing offline. Turn yours off on the Mods page to play online.'] }) },
+    { type: 'choice', key: 'voiceChat', optional: true, label: 'Voice chat', options: [['push', 'Push to talk'], ['open', 'Always open'], ['off', 'Off']],      // the same rows as in the game: PC Settings, Voice
+      help: () => ({ t: 'Voice chat', p: [{ push: 'The others hear you only while you hold T, or Back (Create, Select) on the controller. Before you press it the first time in a room, your microphone is not even opened.',
+        open: 'The others hear you whenever you speak. Your microphone is open as long as you are in a room or an online match. The talk key switches it off and on.',
+        off: 'You hear nobody, nobody hears you, and your microphone is never opened.' }[S.settings.voiceChat] || ''], note: 'The Controls page changes the key and the button. Another microphone: in the game, PC Settings, Voice.' }) },
+    { type: 'range', key: 'voiceVolume', optional: true, label: 'Voices', min: 0, max: 200, step: 25, fmt: x => Math.round(x) + '%', hidden: () => S.settings.voiceChat === 'off',
+      help: () => ({ t: 'Voices', p: ['How loud you hear the other players.'] }) },
     { type: 'choice', key: 'designsOfOthers', optional: true, label: 'Other players\u2019 designs', options: [['all', 'Everyone'], ['none', 'Nobody']],      // paint shop (the same switch as in the game: PC Options, Game)
       help: () => ({ t: 'Other players\u2019 designs', p: ['Paint jobs other players made themselves. Nobody: their cars wear the game\u2019s own paint.'], note: 'To hide just one player\u2019s: pause the match.' }) },
     { type: 'choice', key: 'balance', optional: true, label: 'Balance', options: [['console', 'As on the PS3'], ['official', 'Last official'], ['shipped', 'As shipped']],      // the same row as in the game: PC Options, Game
@@ -683,7 +696,7 @@ const PAGES = {
       help: () => ({ t: 'Server', p: ['Empty: Calypso\u2019s own server. Another one can be named here.'] }) },
   ] },
 };
-const CATS = [['display', 'Display'], ['hdr', 'HDR'], ['graphics', 'Graphics'], ['effects', 'Effects'], ['hud', 'HUD'], ['evilhd', 'Evil HD'], ['audio', 'Audio'], ['online', 'Online'], ['mods', 'Mods']];
+const CATS = [['display', 'Display'], ['hdr', 'HDR'], ['graphics', 'Graphics'], ['effects', 'Effects'], ['hud', 'HUD'], ['evilhd', 'Evil HD'], ['audio', 'Audio'], ['music', 'Music'], ['online', 'Online'], ['mods', 'Mods']];
 
 function rowsFor(route) {
   const page = route === 'controls' ? null : PAGES[route];
@@ -773,15 +786,15 @@ function renderSettings() {
   const rows = rowsFor(route), si = selIndex(route, rows);
   $('#setPanel').innerHTML = rows.map((r, i) => rowHtml(r, i, i === si && S.zone === 'rows' || i === si && !document.body.classList.contains('kb'))).join('');
   fillBars($('#setPanel'));
-  $('#setPanel').classList.toggle('long', route === 'mods');
-  if (route === 'mods') { const el = $('#setPanel .row.sel'); if (el) el.scrollIntoView({ block: 'nearest' }); }
+  $('#setPanel').classList.toggle('long', route === 'mods' || route === 'music');
+  if (route === 'mods' || route === 'music') { const el = $('#setPanel .row.sel'); if (el) el.scrollIntoView({ block: 'nearest' }); }
   renderSide(rows[si]);
 }
 function renderSide(row) {
   const page = PAGES[S.route];
   const h = page && page.side ? page.side() : row && row.help ? row.help() : { t: page ? page.title : '', p: [] };
   if (h.pic === 'ab') loadAb();
-  { const p = $('#sidePic'), u = h.img ? `url("${h.img}")` : ''; p.classList.toggle('own', !!u); p.style.setProperty('--own', u || 'none');
+  { const p = $('#sidePic'), u = h.img ? `url("${h.img}")` : ''; p.classList.toggle('own', !!u); p.classList.toggle('cover', !!u && !!h.cover); p.style.setProperty('--own', u || 'none');
     p.classList.toggle('drawn', !!h.draw); if (h.draw) h.draw(p); else p.replaceChildren(); }      /* a drawing (options_hud.js) */
   const ab = h.pic === 'ab' && S.abShown;
   $('#sideAb').classList.toggle('hidden', !ab);
@@ -868,7 +881,8 @@ function endEdit(keep, stay) {
   const why = keep && d.text !== d.was && d.row.wrong && d.row.wrong(d.text);
   if (why) { toast(stay ? why : `${why} It is still ${d.was}.`, true); if (stay) return; }
   S.edit = null;
-  if (keep && !why && d.text !== d.was) setSetting(d.row.key, d.text); else renderSettings();
+  if (d.row.take) { d.row.take(keep && !why && d.text !== d.was ? d.text : null); renderSettings(); }
+  else if (keep && !why && d.text !== d.was) setSetting(d.row.key, d.text); else renderSettings();
   renderLegend();
 }
 function editType(text) {
@@ -921,7 +935,7 @@ async function resetSettings(keys, done) {
 /* input.cfg next to play.bat (the game reads it when it starts; Services\InputConfig.cs writes it). state.input:
    {exists, path, values:{deadzone_left, ...}, given:[...], pad:[{button:'A', ps3:'CROSS'}, ...],
    keys:[{when:'drive'|'fly'|'menu'|'key' (always), key:'W', to:'GAS'}, ...], keyLines} */
-const INPUT_DEFAULTS = { deadzone_left: 0, deadzone_right: 0, stick_curve: 1.0, sensitivity_right: 100, invert_right_y: 0, trigger_threshold: 30, vibration: 100,
+const INPUT_DEFAULTS = { deadzone_left: 0, deadzone_right: 0, stick_curve: 1.0, sensitivity_right: 100, invert_right_y: 0, trigger_threshold: 30, vibration: 100, trigger_effects: 100, light_bar: 1, touch_pad: 'map', talk_button: 'back',
                          prompts: 'auto', mouse_stick: 'right', mouse_speed: 100, mouse_invert_y: 0 };
 /* the controller's buttons in the browser's standard order (navigator.getGamepads buttons[0..15]) = input.cfg's pad.* names */
 const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT'];
@@ -942,10 +956,10 @@ const PS3_TARGETS = [['SQUARE', 'Gas', 'twice: turbo'], ['CIRCLE', 'Brake'], ['C
 const KEY_ROWS = {
   drive: [['GAS', 'Gas'], ['REVERSE', 'Reverse'], ['BRAKE', 'Brake'], ['LS_LEFT', 'Steer left'], ['LS_RIGHT', 'Steer right'], ['TURN', 'Tight turn'], ['TURBO', 'Turbo'], ['DASH', 'Turbo dash'], ['JUMP', 'Jump'],
           ['FIRE', 'Fire main weapon'], ['SIDEARM', 'Fire sidearm'], ['PREV', 'Cycle main weapon left'], ['NEXT', 'Cycle main weapon right'], ['SPECIAL', 'Std. / alt. special'], ['TARGET', 'Change target'],
-          ['DETONATE', 'Detonate, wheelie'], ['UP', 'Freeze'], ['RIGHT', 'Shield'], ['DOWN', 'Rear fire'], ['LEFT', 'Drop mine'], ['SELECT', 'Camera'], ['START', 'Pause']],
+          ['DETONATE', 'Detonate, wheelie'], ['UP', 'Freeze'], ['RIGHT', 'Shield'], ['DOWN', 'Rear fire'], ['LEFT', 'Drop mine'], ['SELECT', 'Camera'], ['START', 'Pause'], ['TALK', 'Talk to the others']],
   fly: [['LS_UP', 'Forward'], ['LS_DOWN', 'Back'], ['LS_LEFT', 'Left'], ['LS_RIGHT', 'Right'], ['FLYUP', 'Up'], ['FLYDOWN', 'Down'], ['RS_LEFT', 'Turn left'], ['RS_RIGHT', 'Turn right'], ['L3', 'Turbo']],
   menu: [['UP', 'Up'], ['DOWN', 'Down'], ['LEFT', 'Left'], ['RIGHT', 'Right'], ['CROSS', 'OK'], ['CIRCLE', 'Back'], ['SQUARE', 'Default, objective'], ['TRIANGLE', 'Refresh list'], ['L1', 'Page left'], ['R1', 'Page right'],
-         ['L2', 'Previous paint'], ['R2', 'Next paint'], ['START', 'Start'], ['SELECT', 'Camera button']],
+         ['L2', 'Previous paint'], ['R2', 'Next paint'], ['START', 'Start'], ['SELECT', 'Camera button'], ['TALK', 'Talk']],
 };
 const KEY_TABS = [['drive', 'Driving'], ['fly', 'Flying'], ['menu', 'Menus']];
 const KEY_LABEL = { MOUSE1: 'Left mouse', MOUSE2: 'Right mouse', MOUSE3: 'Middle mouse', MOUSE4: 'Mouse 4', MOUSE5: 'Mouse 5', WHEELUP: 'Wheel up', WHEELDOWN: 'Wheel down', UP: '\u2191', DOWN: '\u2193',
@@ -955,6 +969,9 @@ const KEY_LABEL = { MOUSE1: 'Left mouse', MOUSE2: 'Right mouse', MOUSE3: 'Middle
 /* what stands on the key: the launcher knows the signs of this keyboard (\u00dc on a German one, where a US one has ;) */
 const keyLabel = k => (((S.state && S.state.input && S.state.input.signs) || []).find(s => s.key === k) || {}).text || KEY_LABEL[k] || k.replace(/^NUM(\d)$/, 'Num $1');
 const PROMPTS = [['auto', 'As the controller'], ['xbox', 'Xbox'], ['ps', 'PlayStation'], ['switch', 'Switch'], ['keys', 'Keyboard']];
+const TRIGGERS = [[0, 'Off'], [50, 'Light'], [100, 'Normal'], [150, 'Strong']];
+const TOUCH_PAD = [['map', 'Big map'], ['camera', 'Camera'], ['off', 'Nothing']];
+const TALK_BUTTON = [['back', 'BACK'], ['ls', 'LS'], ['rs', 'RS'], ['none', '']];
 const MOUSE_MOVES = [['right', 'Look around, aim'], ['left', 'Left stick (steer)'], ['off', 'Nothing']];
 const CURVES = [[1, 'Straight'], [1.5, 'Smooth'], [2, 'Fine'], [2.5, 'Finer']];
 const promptsPref = () => inputCfg().values.prompts;
@@ -1144,6 +1161,16 @@ function controlRows() {
     { type: 'choice', key: 'invert_right_y', label: 'Invert right stick', options: [[0, 'Off'], [1, 'On']], get: () => v('invert_right_y') ? 1 : 0, set: x => setInput('invert_right_y', x, 0), help: help('Invert right stick', upDown) },
     num1('trigger_threshold', 'Trigger point', 0, 250, 5, x => Math.round(x / 2.55) + '%', 'How far down a trigger counts as pressed.'),
     num1('vibration', 'Vibration', 0, 200, 10, x => x ? x + '%' : 'Off', 'How strongly the controller shakes.'),
+    { type: 'choice', key: 'trigger_effects', label: 'Trigger effects', get: () => v('trigger_effects'), set: x => setInput('trigger_effects', x, 0),
+      options: () => TRIGGERS.some(c => c[0] === v('trigger_effects')) ? TRIGGERS : [...TRIGGERS, [v('trigger_effects'), v('trigger_effects') + '%']],
+      help: help('Trigger effects', 'DualSense: the triggers push back. The gun shakes in its own rhythm, a weapon has a point to break, an empty one is loose.') },
+    { type: 'choice', key: 'light_bar', label: 'Light bar', options: [[0, 'Off'], [1, 'On']], get: () => v('light_bar') ? 1 : 0, set: x => setInput('light_bar', x, 0),
+      help: help('Light bar', 'DualSense and DualShock 4: green, yellow, red as your health goes down, your side\u2019s color in team matches.') },
+    { type: 'choice', key: 'touch_pad', label: 'Touch pad', options: TOUCH_PAD, get: () => ic.values.touch_pad, set: x => setInput('touch_pad', x, 0),
+      help: help('Touch pad', 'DualSense and DualShock 4: what pressing the touch pad does in a match.') },
+    { type: 'choice', key: 'talk_button', label: 'Talk button', get: () => ic.values.talk_button, set: x => setInput('talk_button', x, 0),
+      options: () => [...TALK_BUTTON, ...(TALK_BUTTON.some(b => b[0] === ic.values.talk_button) ? [] : [[ic.values.talk_button, String(ic.values.talk_button).toUpperCase()]])].map(([x, b]) => [x, b ? padLabel(b) : 'None']),
+      help: help('Talk button', 'Hold it to talk to the other players, in the room and in the match. A short press does what it always does.', 'Settings, Online turns voice chat on and off.') },
     { type: 'act', label: 'Buttons', button: 'Change a button', note: () => 'or click one \u2192', run: () => { S.zone = 'map'; S.mapIdx = S.mapIdx | 0; renderControls(); },
       help: help('Buttons', 'Pick one on the right, then press the new button. The button it had takes the old one\u2019s place.') },
   ];

@@ -45,13 +45,13 @@ _Static_assert((int)LIVERY_TEST_MARK == (int)LIVERY_CARS, "the test's mark is th
 typedef struct livery_job {
     struct livery_job* next;
     LONG64 word;                                 /* its name's word while it loads: another word there = dropped meanwhile */
-    u32 name, w, fw, sheets;
+    u32 name, w, fw, sheets, more;               /* more: sheets of the finish file, three times as many when pearl and colour shift have their colours in it */
     const char* path[2]; const u8* bits[2];      /* colour, finish: files, or bytes behind this block */
     float params[16];
 } livery_job;
 typedef struct {
     volatile LONG phase;
-    LONG64 word; u32 name, sheets;
+    LONG64 word; u32 name, sheets, more;
     ID3D12Resource* tex[2];
     u64 last;                                    /* GOING: the fence value after which nothing on the card uses it */
     float params[16];
@@ -108,7 +108,7 @@ static int src_open(livery_src* s, const char* path, u32* w, u32* sheets)
     if (!ReadFile(s->file, h, HEAD, &got, NULL) || got != HEAD || !GetFileSizeEx(s->file, &size)) return E_BADFILE;
     *w = h[4]; *sheets = h[35];
     if (memcmp(h, "DDS ", 4) || h[1] != 124u || memcmp(h + 21, "DX10", 4) || h[32] < (u32)DXGI_FORMAT_BC7_TYPELESS || h[32] > (u32)DXGI_FORMAT_BC7_UNORM_SRGB || h[33] != 3u ||
-        !side_ok(h[4]) || h[3] != h[4] || h[7] != levels(h[4]) || *sheets < 1u || *sheets > 2u || (u64)size.QuadPart != HEAD + (u64)sheet_bytes(h[4]) * *sheets) return E_BADFILE;
+        !side_ok(h[4]) || h[3] != h[4] || h[7] != levels(h[4]) || (*sheets != 1u && *sheets != 2u && *sheets != 3u && *sheets != 6u) || (u64)size.QuadPart != HEAD + (u64)sheet_bytes(h[4]) * *sheets) return E_BADFILE;
     return 0;
 }
 static int copy_ready(void)      /* once, at the first design */
@@ -124,9 +124,16 @@ static int copy_ready(void)      /* once, at the first design */
     if (!w_.queue && FAILED(ID3D12Device_CreateCommandQueue(s_dev, &q, &IID_ID3D12CommandQueue, (void**)&w_.queue))) return 0;
     if (!w_.alloc && FAILED(ID3D12Device_CreateCommandAllocator(s_dev, D3D12_COMMAND_LIST_TYPE_COPY, &IID_ID3D12CommandAllocator, (void**)&w_.alloc))) return 0;
     if (!w_.list && FAILED(ID3D12Device_CreateCommandList(s_dev, 0, D3D12_COMMAND_LIST_TYPE_COPY, w_.alloc, NULL, &IID_ID3D12GraphicsCommandList, (void**)&w_.list))) return 0;
+    ID3D12CommandQueue_SetName(w_.queue, L"paint-queue"); ID3D12GraphicsCommandList_SetName(w_.list, L"paint-list");      /* for the record of a card that went away */
     if (!w_.fence && FAILED(ID3D12Device_CreateFence(s_dev, 0, D3D12_FENCE_FLAG_NONE, &IID_ID3D12Fence, (void**)&w_.fence))) return 0;
     if (!w_.stage && FAILED(ID3D12Device_CreateCommittedResource(s_dev, &hp, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_GENERIC_READ, NULL, &IID_ID3D12Resource, (void**)&w_.stage))) return 0;
     return w_.map || (SUCCEEDED(ID3D12Resource_Map(w_.stage, 0, &none, (void**)&w_.map)) && w_.map);
+}
+static volatile u64 s_back;
+void rsx_livery_say_queue(void)      /* for the log of a card that went away */
+{
+    if (w_.queue) fprintf(stderr, "[queue] copy queue of the designs: %llu asked for last, %llu came back\n", (unsigned long long)w_.value, (unsigned long long)s_back);
+    else fprintf(stderr, "[queue] copy queue of the designs: never used\n");
 }
 static int copy_send(void)      /* what is recorded, and wait for it: this thread has nothing else to do */
 {
@@ -140,6 +147,7 @@ static int copy_send(void)      /* what is recorded, and wait for it: this threa
         if (SUCCEEDED(ID3D12Fence_SetEventOnCompletion(w_.fence, v, w_.done))) WaitForSingleObject(w_.done, 1000); else Sleep(1);      /* not back before: the caller frees what is copied into */
     }
     if (ID3D12Fence_GetCompletedValue(w_.fence) == ~(u64)0) return 0;
+    s_back = v;
     w_.used = 0;
     return SUCCEEDED(ID3D12CommandAllocator_Reset(w_.alloc)) && SUCCEEDED(ID3D12GraphicsCommandList_Reset(w_.list, w_.alloc, NULL));
 }
@@ -221,13 +229,13 @@ static void spot_empty(livery_spot* p)
 }
 static void bring(livery_job* j, livery_spot* p)
 {
-    const double t0 = ms(); int err = 0, k; u32 w[2] = { j->w, j->fw }, sheets[2] = { j->sheets, j->sheets };
+    const double t0 = ms(); int err = 0, k; u32 w[2] = { j->w, j->fw }, sheets[2] = { j->sheets, j->more };
     InterlockedExchange(&p->phase, FILLING);
     if (!copy_ready()) err = E_CARD; else room_make();
     for (k = 0; k < 2 && !err; k++) {
         livery_src s = { INVALID_HANDLE_VALUE, j->bits[k] };
         if (j->path[k]) err = src_open(&s, j->path[k], &w[k], &sheets[k]);
-        if (!err && k && sheets[1] != sheets[0]) err = E_BADFILE;
+        if (!err && (k ? sheets[1] != sheets[0] && sheets[1] != 3u * sheets[0] : sheets[0] > 2u)) err = E_BADFILE;
         if (!err) err = make(&p->tex[k], &s, w[k], sheets[k]);
         if (s.file != INVALID_HANDLE_VALUE) CloseHandle(s.file);
         if (err) break;
@@ -240,11 +248,12 @@ static void bring(livery_job* j, livery_spot* p)
                 err == E_NOFILE ? " cannot be opened" : err == E_BADFILE ? " is not two BC7 sheets with all their mips" : ": the card would not take it");
         return;
     }
-    p->word = j->word; p->name = j->name; p->sheets = sheets[0]; memcpy(p->params, j->params, sizeof p->params);
+    p->word = j->word; p->name = j->name; p->sheets = sheets[0]; p->more = sheets[1]; memcpy(p->params, j->params, sizeof p->params);
+    if (p->params[9] > 1.0f && p->more != 3u * p->sheets) p->params[9] = 1.0f;      /* colours in sheets that are not there: the two in the numbers, everywhere */
     InterlockedExchange(&p->phase, FILLED); InterlockedIncrement(&s_gen);      /* the render thread takes it from here */
     static int said; if (PS3_LOG_FIRST(said, 200))
         fprintf(stderr, "[livery] design %u: %ux%u, finish %ux%u, %u sheets, %.1f MB on the card in %.0f ms\n", design_of(j->word), w[0], w[0], w[1], w[1], sheets[0],
-                (double)(sheet_bytes(w[0]) + sheet_bytes(w[1])) * sheets[0] / 1048576.0, ms() - t0);
+                ((double)sheet_bytes(w[0]) * sheets[0] + (double)sheet_bytes(w[1]) * sheets[1]) / 1048576.0, ms() - t0);
 }
 static DWORD WINAPI worker(LPVOID unused)
 {
@@ -312,14 +321,15 @@ void rsx_live_draw_livery_load(u32 design, const char* colour_dds, const char* f
 void rsx_live_draw_livery_load_mem(u32 design, u32 w, u32 fw, u32 sheets, const void* colour, u32 colour_len, const void* finish, u32 finish_len, const float params[16])
 {
     if (!design || !livery_on()) return;
-    if (!colour || !finish || !side_ok(w) || !side_ok(fw) || sheets < 1u || sheets > 2u || colour_len != sheet_bytes(w) * sheets || finish_len != sheet_bytes(fw) * sheets) {
+    const u32 more = sheets && sheets <= 2u && side_ok(fw) && finish_len == sheet_bytes(fw) * 3u * sheets ? 3u * sheets : sheets;
+    if (!colour || !finish || !side_ok(w) || !side_ok(fw) || sheets < 1u || sheets > 2u || colour_len != sheet_bytes(w) * sheets || finish_len != sheet_bytes(fw) * more) {
         fprintf(stderr, "[livery] design %u: %ux%u and %ux%u with %u sheets do not go with %u and %u bytes; the factory paint stays\n", design, w, w, fw, fw, sheets, colour_len, finish_len);
         job_put(NULL, design, E_BADFILE); return;
     }
     livery_job* const j = (livery_job*)malloc(sizeof *j + (size_t)colour_len + finish_len); u8* const t = (u8*)(j + 1);
     if (!j) { job_put(NULL, design, E_CARD); return; }
     memset(j, 0, sizeof *j); memcpy(t, colour, colour_len); memcpy(t + colour_len, finish, finish_len);      /* before anything is locked */
-    j->bits[0] = t; j->bits[1] = t + colour_len; j->w = w; j->fw = fw; j->sheets = sheets;
+    j->bits[0] = t; j->bits[1] = t + colour_len; j->w = w; j->fw = fw; j->sheets = sheets; j->more = more;
     if (params) memcpy(j->params, params, sizeof j->params);
     job_put(j, design, LOADING);
 }
@@ -397,7 +407,7 @@ static void views(const livery_spot* p, u32 place)
         v.Format = DXGI_FORMAT_BC7_UNORM;                /* the title's programs turn sRGB into linear themselves */
         v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         if (k == 1u) { v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; v.Texture2D.MipLevels = (UINT)-1; }
-        else { v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY; v.Texture2DArray.MipLevels = (UINT)-1; v.Texture2DArray.ArraySize = p->sheets; }
+        else { v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY; v.Texture2DArray.MipLevels = (UINT)-1; v.Texture2DArray.ArraySize = k ? p->more : p->sheets; }
         ID3D12Device_CreateShaderResourceView(s_dev, p->tex[k >> 1], &v, s_slot(place * LIVERY_VIEWS + k));
     }
 }

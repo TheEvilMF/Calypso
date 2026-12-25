@@ -840,6 +840,7 @@ void tm_wide_frame(ppu_context* ctx);   /* tm_wide.cpp */
 void tm_online_frame(ppu_context* ctx); /* tm_online.cpp */
 void tm_hud_frame(ppu_context* ctx); void tm_hud_start(void);   /* tm_hud.cpp */
 void tm_perf_start(void);               /* tm_perf.cpp */
+void tm_music_start(void);              /* tm_music.cpp */
 void tm_online_register();
 void tm_mods_install(void);
 void tm_polish_install(void); void tm_scene_sound_install(void);   /* tm_polish.cpp */
@@ -906,7 +907,7 @@ static void tm_sound_install(void);   /* further down */
 extern "C" int tm_ab_phase(void);
 
 /* Crazy 8, Yellow Jacket and Twister (tm_newcars.cpp). Their part of each frame runs right before the title's own beginning of it: behind tm_frame_begin, which is hooked in front of it further down. */
-void tm_newcars_install(void); void tm_newcars_frame(void); extern float (*tm_newcar_balance)(const char* name, float own, bool whole); float tm_balance_own(const char* name, float own, bool whole);      /* tm_balance.cpp */
+void tm_newcars_install(void); void tm_newcars_pictures(unsigned (*add)(const char* dir)); extern "C" unsigned rsx_live_draw_add_textures(const char* dir); void tm_newcars_frame(void); extern float (*tm_newcar_balance)(const char* name, float own, bool whole); float tm_balance_own(const char* name, float own, bool whole);      /* tm_balance.cpp */
 void tm_fullcars_install(void);      /* tm_fullcars.cpp: the others' cars as their owners see them */
 static tm_ppu_fn s_newcars_frame_orig;
 static void tm_newcars_start(void)
@@ -942,8 +943,9 @@ extern "C" void tm_hle_register_extra(void)
     tm_prompts_install();
     tm_newcars_start();       /* before the mods: a mod's file wins over ours */
     tm_mods_install();        /* after it: a mod's menu file gets the prompts too */
+    tm_newcars_pictures(rsx_live_draw_add_textures);      /* and its textures win over ours */
     tm_polish_install();
-    tm_hud_start(); tm_perf_start();
+    tm_hud_start(); tm_perf_start(); tm_music_start();
     tm_frame_begin_install();
     tm_sound_install(); tm_scene_sound_install();
     tm_clock_hook_install();
@@ -1295,6 +1297,7 @@ extern "C" void tm_mixer_report(void);   /* tm_mixer.c */
 static void tm_mixer_report(void) {}
 #endif
 #include "tm_last_match.h"
+void tm_pad_feel_frame(ppu_context* ctx);      /* tm_pad_feel.cpp */
 static void tm_next_world(const char* next) { cellAudio_report(next); tm_mixer_report(); tm_last_match_world(next); }
 static void tm_title_line(ppu_context* ctx)
 {
@@ -3278,7 +3281,7 @@ extern "C" void rsx_live_draw_playing(void);
 void TM_FN_PLAYERS_UPD(ppu_context* ctx) 
 {
     g_tm_players_upd++; rsx_live_draw_playing();
-    tm_mouse_players(); tm_last_match_frame(ctx);
+    tm_mouse_players(); tm_pad_feel_frame(ctx); tm_last_match_frame(ctx);
     TM_FN_PLAYERS_UPD_LIFTED(ctx);
 }
 void TM_FN_FRAME_UPD_LIFTED(ppu_context* ctx);

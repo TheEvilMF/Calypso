@@ -10,6 +10,7 @@ void tm_hud_set(int size, int sides, int topbottom);            // any thread; h
 void tm_hud_frame(ppu_context* ctx);                            // the start of every frame
 void tm_hud_preview(bool on);                                   // the page HUD lies over a match (true): the HUD is drawn although the match is paused
 bool tm_hud_over_match(void);                                   // the pause page of a match is open. Any thread
+double tm_hud_further(void);                                    // how far the sides of the HUD stand out from the game's own places, canvas units (LEFT AND RIGHT, only beside a wide picture's middle). From the title's drawing
 tmhud::Scene tm_hud_picture(void);                              // players and shape of the game's picture just now. Any thread
 // For parts of a match that another file draws (view: the player's): what is flat between the two goes with that corner of the HUD.
 void tm_hud_group_begin(ppu_context* ctx, int view, tmhud::Group g);

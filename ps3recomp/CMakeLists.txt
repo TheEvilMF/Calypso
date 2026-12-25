@@ -650,6 +650,12 @@ if(PS3RECOMP_BUILD_TESTS)
         target_link_libraries(test_audio_hold PRIVATE m)
     endif()
     add_test(NAME audio_hold COMMAND test_audio_hold)
+    # The voice chat's arithmetic: coder, a player's line with packets late, lost and made up, what is done to a microphone.
+    add_executable(test_voice_codec libs/audio/tests/test_voice_codec.c)
+    if(NOT MSVC)
+        target_link_libraries(test_voice_codec PRIVATE m)
+    endif()
+    add_test(NAME voice_codec COMMAND test_voice_codec)
     # The clock GET_REPORT stamps reports with, and its drain-time scale.
     add_executable(test_gcm_report_clock libs/video/tests/test_gcm_report_clock.c)
     target_include_directories(test_gcm_report_clock PRIVATE include libs/video)

@@ -21,7 +21,7 @@ struct ID3D12GraphicsCommandList;
 #define RSX_ZPASS_NONE 0xFFFFFFFFu
 enum { RSX_ZPASS_BEGIN = 0, RSX_ZPASS_END = 1, RSX_ZPASS_RESOLVE = 2, RSX_ZPASS_FEED = 3, RSX_ZPASS_IF = 4, RSX_ZPASS_ALWAYS = 5 };
 
-/* `scale4`: host pixels per guest pixel each way of the surface drawn into, in quarters. `fence`: the value the list being
+/* `scale4`: host pixels per guest pixel each way of the surface drawn into, in quarters; above bit 8 what a wide picture has more across (LD_SA in rsx_live_draw.c). `fence`: the value the list being
  * recorded is signalled with. `done`: what the card has signalled so far. `clears`: how often 0x17C8 was written. */
 u32  rsx_zpass_draw(struct ID3D12Device* dev, u32 scale4, u64 fence, u64 done, u32 clears);   /* a query for one draw, or RSX_ZPASS_NONE */
 int  rsx_zpass_unresolved(u32* at, u32* n);                                                    /* the next piece to resolve; 0 = nothing (more) */

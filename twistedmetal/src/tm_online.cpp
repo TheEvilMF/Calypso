@@ -15,6 +15,7 @@
 #include "tm_addr.h"
 #include "tm_guest.h"
 #include "np_vlan.h"
+#include "tm_voice.h"
 
 extern "C" int ps3_host_quitting(void);      /* the window is closed (cellSysutil.c) */
 void tm_notice(const char* text);        /* tm_pc_options_ui.cpp */
@@ -171,7 +172,7 @@ void tm_online_frame(ppu_context* ctx)
     if (!np_vlan_on()) { tm_balance_frame(0, false); return; }
     constexpr uint32_t TYPE = 0x0156CF08u, STATE = 0x015F8208u, SPEAKS = 0x01220AC5u;     /* 1 LAN, 2 internet; NetInit's state; it shows its errors */
     const uint32_t type = vm_read32(STATE) ? vm_read32(TYPE) : 0u;      /* the title never puts TYPE back: with its network shut down (state 0) the player is offline */
-    tm_bots_frame(ctx, type); who_hosts(ctx, type); tm_balance_frame(type, s_own); lost_players(type);
+    tm_bots_frame(ctx, type); who_hosts(ctx, type); tm_balance_frame(type, s_own); lost_players(type); tm_voice_frame(type);
     static bool bye; if (!bye && ps3_host_quitting()) { bye = true; std::thread(np_vlan_stop).detach(); }      /* the title plays on for up to 3 s: the others need not wait for it */
     static bool quiet;
     if (type == 2u) { if (vm_read8(SPEAKS)) { vm_write8(SPEAKS, 0); quiet = true; } }

@@ -10,7 +10,7 @@
  */
 #include "tm_page_draw.h"
 
-enum TmPage { TM_PAGE_DISPLAY, TM_PAGE_HDR, TM_PAGE_GRAPHICS, TM_PAGE_EFFECTS, TM_PAGE_HUD, TM_PAGE_CONTROLLER, TM_PAGE_KEYS, TM_PAGE_GAME, TM_PAGES };      /* from left to right; a page without rows is not shown. At most 8 rows */
+enum TmPage { TM_PAGE_DISPLAY, TM_PAGE_HDR, TM_PAGE_GRAPHICS, TM_PAGE_EFFECTS, TM_PAGE_HUD, TM_PAGE_CONTROLLER, TM_PAGE_KEYS, TM_PAGE_MUSIC, TM_PAGE_VOICE, TM_PAGE_GAME, TM_PAGES };      /* from left to right; a page without rows is not shown. At most 8 rows */
 
 struct Choice { std::string val; std::wstring text, help = L""; };      /* val: as it stands in the file ("\"auto\"", "true", "2"); help: instead of the row's */
 struct Row {
@@ -25,6 +25,7 @@ struct Row {
     std::function<std::wstring(const Row&)> off = nullptr;      /* why it cannot be changed now, "" = it can: the row is grey, can be chosen, and the help line says this */
     std::function<std::wstring(const Row&)> tag = nullptr;      /* a small word at the right: BEST FOR THIS PC */
     std::function<void()> act = nullptr; std::wstring verb = L"OPEN";      /* the row opens something: CROSS does it, and is called verb in the last line */
+    std::function<void(uint16_t)> turn = nullptr;               /* the row steers something: left, right and CROSS (B_...) go to it, and verb says what they do */
     std::function<void(Row&)> look = nullptr;                   /* before it is drawn and before it is changed: brings c and cur up to date with the world */
     int cur = -1; std::string start = "";                       /* cur: the chosen one of c, -1 = what the file says; start: what the game runs with */
     bool pale = false;                                          /* of no effect just now, but free to change: dim until it is chosen */

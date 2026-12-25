@@ -17,7 +17,7 @@ static void texture_decode_equivalence(void)
         0x20000u, 0x0001A522u, 0x00030303u, 0x80000000u,
         0xAAE4u, 0x02020000u, 0x00040004u, 0xFFFFFFFFu, 0x00100010u
     };
-    rsx_dispatch oracle;
+    static rsx_dispatch oracle;       /* over 1 MB: too much for a stack */
     rsx_dispatch_init(&oracle, NULL);
     engine_up();
     rsx_draw_engine_test_texture_decode_bypass(0);

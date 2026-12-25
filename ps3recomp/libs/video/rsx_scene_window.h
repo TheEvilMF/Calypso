@@ -22,7 +22,7 @@ static void ld_scene_take(u32 dst, u32 pitch, u32 w, u32 h)
     u32 si = LD_INVALID_SURFACE; const u32 o = dst - 0x1190000u;
     for (u32 i = 0; i < g.n_surfaces; i++) if (g.surfaces[i].tex && g.surfaces[i].location == 0u && g.surfaces[i].offset == 0x1190000u && g.surfaces[i].w == 1280u) si = i;
     if (si == LD_INVALID_SURFACE || dst < 0x1190000u || !pitch) return;
-    const surface_t* s = &g.surfaces[si]; const u32 k = LD_SQ(s), pw = LD_PX(s->w, k), ph = LD_PX(s->h, k), x = o % pitch / 4u, y = o / pitch;
+    const surface_t* s = &g.surfaces[si]; const u32 k = LD_SQ(s), pw = LD_PXA(s->w, k), ph = LD_PX(s->h, k), x = o % pitch / 4u, y = o / pitch;
     if (x >= s->w || y >= s->h) return;
     if (w > s->w - x) w = s->w - x; if (h > s->h - y) h = s->h - y;
     if (!g_scene.tex || g_scene.pw != pw || g_scene.ph != ph) {
@@ -34,7 +34,7 @@ static void ld_scene_take(u32 dst, u32 pitch, u32 w, u32 h)
     if (g_gp.on > 0) ld_gp_mark(0xE00000FDu);
     tmfx_state(s->tex, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE); tmfx_state(g_scene.tex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
     D3D12_TEXTURE_COPY_LOCATION d = {0}, c = {0}; d.pResource = g_scene.tex; c.pResource = s->tex; d.Type = c.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    const D3D12_BOX box = { LD_PX(x, k), LD_PX(y, k), 0, LD_PX(x + w, k), LD_PX(y + h, k), 1 };
+    const D3D12_BOX box = { LD_PXA(x, k), LD_PX(y, k), 0, LD_PXA(x + w, k), LD_PX(y + h, k), 1 };
     g.list->lpVtbl->CopyTextureRegion(g.list, &d, box.left, box.top, 0, &c, &box);
     tmfx_state(s->tex, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET); tmfx_state(g_scene.tex, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     g_scene.at = g_ld_frames;

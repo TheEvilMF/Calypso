@@ -59,6 +59,17 @@ int pad_keys_play(int controller, int key, int button, unsigned long long ms)
     return !controller || last == KEYS;
 }
 
+int pad_twins(pad_twin* t, u16 a, u16 b, unsigned long long ms)
+{
+    if (a != b) {
+        if (!t->apart) { t->apart = 1; t->at = ms; }
+        if (ms - t->at > (t->one ? 500u : 125u)) t->n = t->one = 0; }
+    else {
+        const int late = t->apart && ms - t->at > 125; t->apart = 0;
+        if (a != t->same) { t->same = a; if (a && !late && t->n < 3 && ++t->n == 3) t->one = 1; } }
+    return t->one;
+}
+
 /* ---- a controller that is gone in the middle of a match -------------------------------------------------------------- */
 
 static volatile int s_bye[PAD_PORTS];                 /* packets still to go out: START in the first four, then it is let go */

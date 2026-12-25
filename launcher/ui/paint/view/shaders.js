@@ -136,6 +136,10 @@ uniform sampler2D tColor,tNormal,tScratch,tMask,tCut,tWeight; uniform sampler2DA
 uniform vec4 uBase,uTwo,uOver; uniform int uFinishOn,uFactory; uniform float uGlowK; uniform vec2 uEdge;
 vec3 cellHash(vec2 c){ uvec2 q=uvec2(ivec2(c)); uint h=q.x*1597334677u^q.y*3812015801u; h=(h^(h>>15))*2246822519u; h=(h^(h>>13))*3266489917u; h^=h>>16; return vec3(h&1023u,(h>>10)&1023u,h>>20)/vec3(1023.,1023.,4095.); }
 float wider(float e,float v){ return max(2./(2./(e+2.)+2.*v)-2.,1.); }                 // highlight exponent of a surface whose normal varies inside the pixel
+// Pearl and colour shift (engine/film.js): uFilm 0 = none, the older two finishes stay as they were; 1 = the same second and third colour everywhere (uFilmB, uFilmC); 2 = in tFilm, layers 0, 1 = second, 2, 3 = third colour, premultiplied
+uniform int uFilm; uniform vec3 uFilmB,uFilmC; uniform sampler2DArray tFilm;
+float wayIn(float c){ return (1.-sqrt(1.-(1.-c*c)*.5251))*3.2168; }                                 // 0 straight on .. 1 at the edge, by the way the light has inside of the film (n = 1.38)
+vec3 ramp(vec3 a,vec3 b,vec3 c,float x){ float u=smoothstep(.05,.42,x),v=smoothstep(.52,.90,x); vec3 m=mix(mix(a,b,u),c,v); return max(mix(vec3(dot(m,vec3(.2126,.7152,.0722))),m,1.+2.2*(u*(1.-u)+v*(1.-v))),0.); }          // between two colours the mixture stays a colour, not grey
 vec3 hue(vec3 c,float a){ float s=sin(a),k=cos(a); vec3 q=vec3(.57735); return max(c*k+cross(q,c)*s+q*dot(q,c)*(1.-k),0.); }
 #ifdef MATCH
 ${LEVEL}
@@ -179,14 +183,19 @@ void main(){ vec4 vc=clamp(vC,0.,1.); vec3 va=clamp(vAO,0.,1.);          // at t
  if(uKind==3){ bool pane=uNum.w>0.; vec4 d=(uHas&8)!=0&&pane?texture(tMask,vU1):vec4(0.); alb=min(2.*mix((pane?toSrgb(pic)*vc.b:pic)*uTint,d.rgb,d.a*vc.g*uWear),vec3(1.)); thick=uSpec.w>=0.?uSpec.w:uNum.w<0.?vc.a:uNum.w*(.2+.8*see); }          // glass: its cracks come with the damage; thicker at the edge; the alpha of the sheet is how strongly it mirrors
  if(uKind==5&&(uHas&8)!=0){ float k=tx.a*uNum.w; vec3 lens=texture(tMask,vU1-uLamp*texture(tMask,vU1).g*vec2(dot(V,T),dot(V,B))).a*uTint; alb=min(2.*mix(pic,lens,k)*uTint2,vec3(1.)); own=.5*lens*mix(pic,vec3(1.),k)*vc.g*uGlow; }          // lamps: the bulb lies behind the lens, vertex G = how bright it burns
  // ---- the finish of the paint, the same for both builds
- float clean=1.-scr, metal=fin.g*clean, coat=fin.b*clean, gb=(1.-fin.r)*clean, gl=mix(gb,1.,coat), flake=metal*coat*smoothstep(.12,.36,fin.r), pearl=sat(eff*2.-1.02)*clean, glow=sat(1.-eff*2.04)*clean*uGlowK;          // gb, gl: gloss of the paint itself, of what lies on top
- vec3 Ns=N,Nf=N,base=lack,Fm=vec3(0.); float Fc=0.,g5=0.,glint=0.,fl=0.;
+ float clean=1.-scr, metal=fin.g*clean, coat=fin.b*clean, gb=(1.-fin.r)*clean, gl=mix(gb,1.,coat), film=uFilm>0?sat(eff*2.04-1.04)*clean:0., shift=smoothstep(.35,.60,fin.g), flake=film>0.?film*smoothstep(.14,.46,fin.r):metal*coat*smoothstep(.12,.36,fin.r), pearl=uFilm>0?0.:sat(eff*2.-1.02)*clean, glow=sat(1.-eff*2.04)*clean*uGlowK;          // gb, gl: gloss of the paint itself, of what lies on top
+ vec3 fb=uFilmB,fc=uFilmC; if(uFilm==2){ vec4 b=texture(tFilm,vec3(vU,float(vSide))),q=texture(tFilm,vec3(vU,float(vSide)+2.)); fb=b.rgb/max(b.a,.004); fc=q.rgb/max(q.a,.004); }
+ vec3 Ns=N,Nf=N,base=lack,Fm=vec3(0.),nacre=vec3(0.),sheen=vec3(0.); float share=mix(1.,mix(.05,.30,coat),metal),wide=metal,Fc=0.,g5=0.,glint=0.,fl=0.,hot=0.,soft=0.;
  if(weight>.003){
   Ns=normalize(mix(G,N,1.-.5*max(metal*gl,coat*.6))); float g=1.-sat(dot(Ns,V)); g5=g*g*g*g*g;
   base=mix(base,mix(hue(base,2.4),uTwo.rgb,uTwo.a),pearl*sat(g*1.5-.15));                       // pearl: towards the second colour at the edges
-  base=mix(base,pow(max(base,1e-4),vec3(1.+1.1*g)),coat*metal);                                 // candy: the longer way through the colour at the edge
-  if(flake>0.){ vec2 uvc=vU*900.; float cell=max(length(dFdx(uvc)),length(dFdy(uvc))), vis=sat(1.6-cell); vec3 h=cellHash(floor(uvc)+float(vSide)*4099.); Nf=normalize(Ns+((h.x-.5)*T+(h.y-.5)*B)*(.6*flake)); glint=flake*mix(.4,8.*smoothstep(.93,1.,fract(h.z*7.-dot(V,h*9.))),vis); fl=.65*flake*vis; }          // flakes: cells on the sheet, each with its own tilt; they melt into the mean when a cell gets smaller than a pixel
-  Fc=(.04+(max(gl,.04)-.04)*g5)*mix(1.,coat,metal); Fm=(base+(max(vec3(gb),base)-base)*g5)*metal*(1.-Fc); }
+  if(film>0.){ vec2 uvc=vU*2200.; float cell=max(length(dFdx(uvc)),length(dFdy(uvc))); vec3 h=cellHash(floor(uvc)+float(vSide)*4099.); float x=wayIn(1.-g); fb=toLin(fb); fc=toLin(fc);
+   vec3 s=mix(base,ramp(base,fb,fc,sat(x+(h.y-.5)*.30*flake*sat(1.6-cell)))*(1.-.38*smoothstep(.40,1.,x)),film), p=mix(base,fb,film*.26*smoothstep(.45,1.,x));          // colour shift: from one colour to the next, every flake a little off, and deeper where it is seen at a slant. Pearl: over the paint, towards the edge
+   base=mix(p,s,shift); share=mix(share,.40,film*shift); nacre=fb*film*(1.-shift); sheen=nacre*(.09+.33*x*x); wide=max(metal,.6*film);
+   float even=smoothstep(.96,.999,dot(Ns,G)); hot=mix(.10,.16,even); soft=mix(.90,.55,even)*film*(1.-shift); }          // mica throws a lamp back wide and soft, wider still where the relief tilts it (as in the game's program: rivets were hard dots of light)
+  base=mix(base,pow(max(base,1e-4),vec3(1.+1.1*g)),coat*metal*(1.-film));                                 // candy: the longer way through the colour at the edge
+  if(flake>0.){ vec2 uvc=vU*(film>0.?2200.:900.); float cell=max(length(dFdx(uvc)),length(dFdy(uvc))), vis=sat(1.6-cell); vec3 h=cellHash(floor(uvc)+float(vSide)*4099.); Nf=normalize(Ns+((h.x-.5)*T+(h.y-.5)*B)*(.6*flake)); glint=flake*mix(.4,8.*smoothstep(.93,1.,fract(h.z*7.-dot(V,h*9.))),vis); fl=.65*flake*vis; }          // flakes: cells on the sheet, each with its own tilt; they melt into the mean when a cell gets smaller than a pixel
+  Fc=(.04+(max(gl,.04)-.04)*g5)*mix(1.,coat,metal); Fm=((base+(max(vec3(gb),base)-base)*g5*(1.-film))*metal+sheen)*(1.-Fc); }
 #ifdef MATCH
  // ---- what the car's own programs write: t0 light that needs no lamp, t1 = 2 * colour, t2 = 2 * colour of the highlight, ta = its sharpness, t3 = direction.
  // First everything with the factory's look, each kind the way its own program of the game does it (tools/programs.py lists them: these five draw 94 % of all cars)
@@ -203,8 +212,8 @@ void main(){ vec4 vc=clamp(vC,0.,1.); vec3 va=clamp(vAO,0.,1.);          // at t
   q=sat(2.*q); t2=mix(min(normalize(t1+.05)*1.732*q,vec3(1.)),vec3(q),uKind==3?1.:sat(2.*ta-1.)); }
  t0=min(t0,vec3(8.));                                                                                                                                                          // more does not fit into the game's picture
  float lod=cubeLod(R0); vec3 vx=dFdx(N),vy=dFdy(N); float var=min(.5*(dot(vx,vx)+dot(vy,vy)),.2);
- if(weight>.003){ vec3 R=reflect(-V,Ns), rc=cubeAt(R,gl,lod), rb=mix(cubeAt(R,gb,lod),cubeAt(reflect(-V,Nf),.8,lod),fl), a2=base*dark*mix(1.,mix(.05,.30,coat),metal)*(1.-Fc); float ec=wider(exp2(mix(1.,9.6,gl)),var), eb=wider(exp2(mix(1.,9.6,gb)),var);
-  t0=mix(t0,(rc*Fc+rb*Fm)*dark*vc.a*uMirrorK+.1*(.25+.75*gl)*g5*g5*uSunC*vc.a+base*glow,weight); t1=mix(t1,sat3(a2),weight); t2=mix(t2,sat3(2.*mix(vec3(.04+.5*g5*gl)*mix(.4,1.,gl),base,metal)*(1.+glint)*dark),weight); ta=mix(ta,mix(log2(ec),log2(eb),metal)*.1,weight); t3=normalize(mix(N,Ns,weight)); }
+ if(weight>.003){ vec3 R=reflect(-V,Ns), rc=cubeAt(R,gl,lod), rb=mix(cubeAt(R,gb,lod),cubeAt(reflect(-V,Nf),.8,lod),fl), a2=base*dark*share*(1.-Fc); float ec=wider(exp2(mix(1.,9.6,gl)),var), eb=wider(exp2(mix(1.,9.6,gb)),var);
+  t0=mix(t0,(rc*Fc+rb*Fm)*dark*vc.a*uMirrorK+.1*(.25+.75*gl)*g5*g5*uSunC*vc.a+base*glow,weight); t1=mix(t1,sat3(a2),weight); t2=mix(t2,sat3(2.*(mix(vec3(.04+.5*g5*gl)*mix(.4,1.,gl),base,metal)+hot*nacre)*(1.+glint)*dark),weight); ta=mix(ta,mix(mix(log2(ec),log2(eb),wide),min(log2(eb),4.),soft)*.1,weight); t3=normalize(mix(N,Ns,weight)); }
  // ---- the light: ambient by height of the normal and baked shadow; the sun with the car's own shadow
  vec3 hemi=mix(uDn,uUp,sat(t3.z))*(1.-.5*sat(-t3.z)), h=normalize(uSun+V); float nl=max(dot(t3,uSun),0.), e=exp2(10.*ta), sun=nl>0.?inSun(vP+G*.05)*uSunOn*nl:0.;
  vec3 amb=.5*(uKind==3&&uSpec.w<0.?.125+.375*aoA:.05+.45*aoA)*hemi; c=t0+t1*amb+.25*uSunC*sun*(t1+t2*pow(max(dot(t3,h),0.),e)*(e+2.)*.125);
@@ -223,7 +232,7 @@ void main(){ vec4 vc=clamp(vC,0.,1.); vec3 va=clamp(vAO,0.,1.);          // at t
  c=weight<.997?alb*E/PI+mirror(vP,N,V,nv,F0,rough,ao,edge):vec3(0.);
  if(weight>.003){ vec3 R=reflect(-V,Ns),Rf=reflect(-V,Nf); float rl=widen(Ns,clamp(1.-gl,.03,1.)), rr=widen(Ns,clamp(1.-gb,.03,1.)); band=mix(.12,1.,metal);
   vec3 rb=envOnly(vP,R,rr)+lampMirror(vP,R,rr)*(1.-fl); if(fl>.003) rb+=(textureLod(tEnv,Rf,1.2).rgb-textureLod(tEnv,R,rr*LODS).rgb)*fl+min(lampMirror(vP,Rf,.32),vec3(4.))*(.6*fl+.12*glint); band=.12; face=.6; vec3 rc=Fc>.002?envAt(vP,R,rl):vec3(0.);
-  c=mix(c,base*dark*mix(1.,mix(.05,.30,coat),metal)*(1.-Fc)*.94*E/PI+(rc*Fc+rb*Fm)*hid(ao)+base*glow*2.4,weight); }
+  c=mix(c,base*dark*share*(1.-Fc)*.94*E/PI+(rc*Fc+rb*Fm)*hid(ao)+base*glow*2.4,weight); }
  float alpha=cover, fv=pow(1.-max(dot(N,V),.02),5.);
  if(uKind==3){ float F=.06+.94*fv; vec3 R=reflect(-V,N); c=alb*E/PI*thick+(envAt(vP,R,.05)-.72*lampMirror(vP,R,.05))*F*smoothstep(0.,.35,ao); alpha=clamp(thick+F,0.,1.); }
  if(uKind==5) c=alb*E/PI+envAt(vP,reflect(-V,N),.10)*(.04+.96*fv)*smoothstep(0.,.35,ao)+own;

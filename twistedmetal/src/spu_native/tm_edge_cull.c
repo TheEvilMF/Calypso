@@ -35,6 +35,7 @@ void job_36DBDE8DC251D8C4_spu_func_00007928(spu_context* ctx);
 void job_36DBDE8DC251D8C4_spu_func_000024A0(spu_context* ctx);
 extern volatile uint32_t g_ld_opt_mask;
 extern volatile int g_ups_edge_q, g_ups_edge_phases;      /* rsx_upscale.h */
+extern int rsx_live_draw_across(void);                    /* rsx_live_draw.h */
 extern unsigned long long ps3_ms_now(void);
 
 enum { FLUSH_INDICES = 4608, VERTS_MAX = 65536 };
@@ -78,11 +79,11 @@ static edge_grid edge_cells(const edge_in* in)
     int e = __atomic_load_n(&s_env, __ATOMIC_RELAXED);
     if (!e) {
         const char* a = getenv("LD_SCALE"); const char* b = getenv("LD_SHADOW_SCALE"); const double v = a ? atof(a) : 1.0; const int w = b ? atoi(b) : 1;
-        e = (v >= 0.5 && v <= 4.0 ? (int)(v * 4.0 + 0.5) : 4) | (w >= 1 && w <= 4 ? w : 1) << 8;
+        e = (v >= 0.5 && v <= 6.0 ? (int)(v * 4.0 + 0.5) : 4) | (w >= 1 && w <= 4 ? w : 1) << 8;
         __atomic_store_n(&s_env, e, __ATOMIC_RELAXED);
     }
-    const int q = g_ups_edge_q;
-    return edge_grid_of(in->sx, in->sy, in->ox, in->oy, (float)(q ? q : e & 0xFF) * 0.25f, (float)(e >> 8), g_ups_edge_phases);
+    const int q = g_ups_edge_q & 0xFF;
+    return edge_grid_of(in->sx, in->sy, in->ox, in->oy, (float)(q ? q : e & 0xFF) * 0.25f, (float)rsx_live_draw_across() / 1280.0f, (float)(e >> 8), g_ups_edge_phases);
 }
 
 /* ---- vertices to the screen ---- */

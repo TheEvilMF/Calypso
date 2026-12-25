@@ -1,8 +1,8 @@
 /*
- * The people in Crazy 8, Yellow Jacket and Twister. BCUS98106 1.06.
+ * The people in Crazy 8, Yellow Jacket, Twister and the Dragula. BCUS98106 1.06.
  *
  * The program makes and moves the people of a car by the number at vehicle+0x68. For ours that is the lender's, so all of it works; what has to be different:
- *   size      .74 / .76 / .58 of a grown person. With the lender's .85 / .85 / .70 heads and knees go through roof and doors.
+ *   size      .74 / .76 / .58 / .80 of a grown person. With the lender's .85 / .85 / .70 heads and knees go through roof and doors.
  *   specials  the lender's gunner climbs out of the window with a rocket launcher as soon as his special attack is chosen. Ours come from the car, nobody moves.
  *   Twister   has one seat. The game's cars with one seat give their driver other clips and other weapons, so she keeps a gunner who holds the heavy weapons: .001 big, at the muzzle of her right gun (locator 2 of her
  *             file). He says nothing and does not fly out of the wreck. Her driver has both hands on the wheel all the time (there is no gear lever), and Sweet Tooth's head burns, as in the game's other open cars.
@@ -20,7 +20,7 @@ void func_00397208_lifted(ppu_context*); void func_003A8A6C_lifted(ppu_context*)
 static inline bool one_seat(const TmNewCar* c) { return c && c->k == 2; }
 static inline uint32_t rel(uint32_t a) { return a + vm_read32(a); }      /* a pointer that counts from its own place */
 
-/* The clip of a driver with both hands on the wheel: the player's own clip 0x10 (31 pictures, full left .. full right) turned by k_hand_turn; the right arm is the left one at the opposite steering angle. It is written once
+/* The clip of a driver with both hands on the wheel: the player's own clip 0x10 (31 pictures, full left .. full right) turned by k_hand_turn; the right arm is the left one at the opposite steering angle, the legs lie flat under the wheel. It is written once
  * a level over the empty clips 1..33: they all have the number 0, and a search stops at the first of these, entry 0. -> its entry, 33, or -1 when the list is not the one we know.
  * A clip: +0 number, pictures | +4 bytes of list and constants, bytes of one picture | +8 events, speed, length | +0x14 list | +0x18 constants | +0x1C pictures. The list: how many floats and angles stand still, how many
  * floats and angles move, then the place of each in the pose. List and pictures begin at 16 bytes and a picture is a multiple of 16, because the SPU program fetches them by these numbers. */
@@ -41,7 +41,7 @@ static int hands_clip(uint32_t list)
     for (uint32_t i = 0; i < still + move; i++) {
         const uint32_t k = (vm_read16(L + 8 + 2 * (floats + i)) - angles) / 2; if (k >= N) return -1;
         has[k] = true; for (uint32_t p = 0; p < PICS; p++) a[k][p] = (int16_t)vm_read16(i < still ? C + 4 * floats + 2 * i : P + step * p + 2 * (i - still)); }
-    for (uint32_t j = 0; j < 9; j++) for (uint32_t x = 0; x < 3; x++) { const uint32_t k = 3 * k_hand_joint[j] + x; if (!has[k]) return -1; for (uint32_t p = 0; p < PICS; p++) a[k][p] = (int16_t)(a[k][p] + k_hand_turn[j][p][x]); }
+    for (uint32_t j = 0; j < sizeof k_hand_joint; j++) for (uint32_t x = 0; x < 3; x++) { const uint32_t k = 3 * k_hand_joint[j] + x; if (!has[k]) return -1; for (uint32_t p = 0; p < PICS; p++) a[k][p] = (int16_t)(a[k][p] + k_hand_turn[j][p][x]); }
     static constexpr uint8_t ARM[4][2] = { { 9, 32 }, { 10, 33 }, { 11, 34 }, { 13, 36 } };      /* right, left; both sides count their angles the same way */
     for (const auto& m : ARM) for (uint32_t x = 0; x < 3; x++) { has[3 * m[0] + x] = true; for (uint32_t p = 0; p < PICS; p++) a[3 * m[0] + x][p] = a[3 * m[1] + x][PICS - 1 - p]; }
 

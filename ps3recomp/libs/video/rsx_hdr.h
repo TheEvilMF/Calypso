@@ -187,7 +187,7 @@ static void ld_hdr_curve(float c[48])
 /* Before the finishing pass draws into surface sb (sa: the title's other colour picture; c: a row for each of its nv views): 1 = it writes the light down too. */
 static int ld_hdr_light_begin(u32 sa, u32 sb, float (*c)[48], u32 nv)
 {
-    const surface_t* b = &g.surfaces[sb]; const u32 w = LD_PX(b->w, LD_SQ(b)), h = LD_PX(b->h, LD_SQ(b));
+    const surface_t* b = &g.surfaces[sb]; const u32 w = LD_PXA(b->w, LD_SQ(b)), h = LD_PX(b->h, LD_SQ(b));
     g_hdr.at = ~0u;
     if (g_hdr.failed) return 0;
     if (!tmfx.pso[TMFX_FINAL_HDR]) {
@@ -230,7 +230,7 @@ static void ld_hdr_alpha0(void)
     g_ld_bind_epoch++;
     if (g_gp.on > 0) ld_gp_mark(0xE00000FEu);
     g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_hdr.rs);
-    ld_hdr_triangle(g_hdr.alpha0, rtv_handle(LD_SWAP_BUFFERS + g_hdr.sa), LD_PX(s->w, LD_SQ(s)), LD_PX(s->h, LD_SQ(s)), NULL);
+    ld_hdr_triangle(g_hdr.alpha0, rtv_handle(LD_SWAP_BUFFERS + g_hdr.sa), LD_PXA(s->w, LD_SQ(s)), LD_PX(s->h, LD_SQ(s)), NULL);
     ld_surface_note_write(g_hdr.sa, LD_SURFACE_WRITE_DRAW);
 }
 /* Two players: the lower view was moved inside the picture (ld_surface_move); the light stays where it was drawn. */

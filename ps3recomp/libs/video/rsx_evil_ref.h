@@ -27,8 +27,8 @@ static void evr_run(int stage)
 {
     if (g_evr_contact < 0) { g_evr_contact = ev_env("LD_EVIL2_CONTACT", 1); g_evr_mirror = ev_env("LD_EVIL2_MIRROR", 1); const char* f = getenv("LD_EVIL2_REF_TEXT"); if (f && *f) for (int i = 0; i < EVR_N; i++) g_evr[i].name = f; }
     if (stage != EV_RESOLVE && stage != EV_OPAQUE) return;
-    /* a cell: one pixel of ours, so many of the scene that there are about 1280 of them in a row */
-    const float W = g_ev.f[0].size[0], H = g_ev.f[0].size[1]; const u32 n = W < 1500.0f ? 1u : W < 2700.0f ? 2u : W < 4000.0f ? 3u : 4u, w = ((u32)W + n - 1u) / n, h = ((u32)H + n - 1u) / n;
+    /* a cell: one pixel of ours, so many of the scene that there are about 1280 of them in a row (at 16:9) */
+    const float W = g_ev.f[0].size[0], H = g_ev.f[0].size[1], at169 = W * g_ev.f[0].nlamp[2]; const u32 n = at169 < 1500.0f ? 1u : at169 < 2700.0f ? 2u : at169 < 4000.0f ? 3u : 4u, w = ((u32)W + n - 1u) / n, h = ((u32)H + n - 1u) / n;
     float u[EVR_U] = { (float)n, 0, 0, 0,
         ev_live("ref.feet", 7.0f), ev_live("ref.dark", 1.3f), g_evr_contact ? ev_live("ref.bounce", ev_env("LD_EVIL2_LIGHT", 1) ? 0.0f : 1.0f) : 0.0f, ev_live("ref.sun", 0.35f),
         g_evr_mirror ? ev_live("ref.mirror", 1.0f) : 0.0f, ev_live("ref.level", 0.2f), ev_live("ref.coat", 1.0f), ev_live("ref.damp", 6.0f),

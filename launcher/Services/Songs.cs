@@ -66,7 +66,7 @@ public static class Songs
     };
 
     /// <summary>The music folder under a disc root (PS3_GAME folder), whether it exists or not.</summary>
-    public static string MusicDir(string discRoot) => Path.Combine(discRoot, "USRDIR", "audio", "streams", "music");
+    public static string MusicDir(string discRoot) => Os.Find(Path.Combine(discRoot, "USRDIR", "audio", "streams", "music"));
 
     /// <summary>
     /// The playable songs on the disc, in playlist order (table order, then unknown files by name). Empty when the disc
@@ -81,7 +81,7 @@ public static class Songs
         // stem (lower case, without "_mc2") -> full path; stereo _mc2 files, or files with no _mcN suffix at all
         var byStem = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string[] files;
-        try { files = Directory.GetFiles(dir, "*.xvag", SearchOption.TopDirectoryOnly); }
+        try { files = Directory.GetFiles(dir, "*.xvag", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = false }); }
         catch (Exception) { return Array.Empty<SongInfo>(); }
         foreach (var f in files)
         {

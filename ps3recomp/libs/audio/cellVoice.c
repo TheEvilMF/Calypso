@@ -1,8 +1,11 @@
 /*
  * ps3recomp - cellVoice HLE implementation
  *
- * Stub. Init/end work, port creation succeeds but no voice
- * data is captured or played. Games handle gracefully.
+ * The calls and the bookkeeping of ports only: no speech flows through the
+ * ports, a title that reads from one gets nothing and is quiet. Speech has a
+ * way of its own (voice_chat.h): ports hand it out in Sony's own coding, which
+ * a title packs into its match packets, and a lost packet would then hold up
+ * the match. The title's glue says who is in the room.
  */
 
 #include "cellVoice.h"
@@ -130,7 +133,11 @@ s32 cellVoiceGetPortInfo(CellVoicePortId portId, CellVoicePortParam* param)
     if (portId >= CELL_VOICE_PORT_MAX || !s_ports[portId].in_use)
         return (s32)CELL_VOICE_ERROR_PORT_NOT_FOUND;
     if (!param) return (s32)CELL_VOICE_ERROR_INVALID_ARGUMENT;
-    *GUEST_PTR(param, CellVoicePortParam*) = s_ports[portId].param;
+    /* What comes back is CellVoiceBasePortInfo, not the parameters: portType @0, state @4 (1 ready, 2 running), numEdge u16 @8,
+     * pEdge @0xC, numByte @0x10 (waiting in the port: none), frameSize @0x14. A title reads numByte bytes next. */
+    const u32 a = (u32)(uintptr_t)param; const uint8_t* const t = (const uint8_t*)&s_ports[portId].param;      /* kept as the guest's bytes */
+    vm_write32(a, (u32)t[0] << 24 | (u32)t[1] << 16 | (u32)t[2] << 8 | t[3]); vm_write32(a + 4, s_started ? 2u : 1u);
+    vm_write16(a + 8, 0); vm_write32(a + 0xC, 0); vm_write32(a + 0x10, 0); vm_write32(a + 0x14, 0);
     return CELL_OK;
 }
 

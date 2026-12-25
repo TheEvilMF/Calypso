@@ -40,7 +40,7 @@ constexpr uint32_t CLIENTS = 0x01652B28u, CLIENT = 0xE8u, C_TEXT = 0x10u /* "10.
 #ifndef MAX_FILES      /* the test rig builds a small one */
 constexpr int MAX_FILES = 96 /* more than 16 players offer at once: 16 x NS_HAVES */, MAX_CARD = 20 /* of the renderer's 24: 4 are for the players here */;
 #endif
-constexpr uint32_t FIRST = 900u, NEW = 925u, LAST = 931u;      /* vehicle types: the first one, the first that is not the game's own, the last a design can be for */
+constexpr uint32_t FIRST = 900u, NEW = 925u, LAST = 931u, DRAGULA = 916u;      /* vehicle types: the first one, the first that is not the game's own, the last a design can be for; one of ours among the game's */
 constexpr int MAX_ASKED = 24 /* different designs of one player at once, then one a minute */; constexpr uint64_t DISK = 256ull << 20;
 
 struct Name { uint8_t b[16]; bool operator==(const Name& o) const { return !memcmp(b, o.b, 16); } };
@@ -66,7 +66,7 @@ std::string brief(const Name& n) { char s[9]; snprintf(s, sizeof s, "%02x%02x%02
 void ip_of(uint16_t p, uint8_t ip[4]) { ip[0] = 10; ip[1] = 77; ip[2] = (uint8_t)(p >> 8); ip[3] = (uint8_t)p; }
 File*  file(const Name& n) { for (int i = 0; i < s_files; i++) if (s_file[i].name == n) return &s_file[i]; return nullptr; }
 Offer* offer(uint16_t ip) { for (Offer& o : s_offer) if (ip && o.ip == ip) return &o; return nullptr; }
-bool a_car(uint32_t veh) { return veh >= FIRST && veh <= LAST && (veh < NEW || tm_newcar_there(veh)); }      /* a new one without its files wears the body of another car here: no design fits */
+bool a_car(uint32_t veh) { return veh >= FIRST && veh <= LAST && ((veh < NEW && veh != DRAGULA) || tm_newcar_there(veh)); }      /* a new one without its files wears the body of another car here: no design fits */
 bool hidden(const Name& n) { return std::find(s_hidden.begin(), s_hidden.end(), n) != s_hidden.end(); }
 bool trusted(const Offer* o) { return !o || o->bad < 2; }      /* twice something that was not what he said: no more from him, nor through him */
 bool wanted(const Offer& o, const ns_file& f) { return s_all && !o.hidden && trusted(&o) && !hidden(*(const Name*)f.name); }
@@ -309,7 +309,7 @@ void tm_designs_frame(ppu_context* ctx, uint32_t type)
         static uint16_t drove[NS_HAVES]; static struct { uint16_t what; uint64_t at; } seen[4]; const uint64_t t = now();
         for (uint32_t pad = 4; pad-- > 0;) if (const uint32_t e = vm_read32(ME + 4u * pad)) if (const uint32_t v = vm_read32(e + 0x124u); a_car(v)) {
             const uint16_t what = (uint16_t)(v | pad << 12); if (seen[pad].what != what) seen[pad] = { what, t }; if (drove[0] == what || t < seen[pad].at + 1000000) continue; uint16_t* at = std::find(drove, drove + NS_HAVES, what); if (at == drove + NS_HAVES) at--; std::copy_backward(drove, at, at + 1); drove[0] = what; }
-        for (uint16_t what : drove) if (const int d = what ? tm_design_for(what >> 12, what & 0xFFFu) : 0) w.mine[w.nmine].what = what, w.mine[w.nmine++].design = d;
+        for (uint16_t what : drove) if (const int d = what ? tm_design_for(what >> 12, what & 0xFFFu) : 0; d && tm_design_ready(d) > 0) w.mine[w.nmine].what = what, w.mine[w.nmine++].design = d;
     }
     uint32_t shows[16] = {}; bool off[16]; std::fill(off, off + 16, true); Name names[16];      /* off: nothing of his may be seen (hidden, the switch, he has gone); names: for the log */
     { std::unique_lock<std::mutex> g(s_lock, std::try_to_lock); if (!g) { beat = 0; return; }      /* one of the others has it: again in the next frame */

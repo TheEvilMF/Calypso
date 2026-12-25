@@ -20,7 +20,7 @@ namespace {
 constexpr uint32_t PLAYERS = 0x01695380u, PLAYER = 0x200u, CARS = 0x012BB0F0u;      /* the 16 places of a match; their cars, by [record+0x169] */
 constexpr uint32_t R_CAR = 0x124u, R_LOOK = 0x128u, R_SEAT = 0x175u;                /* in a record: car, the four words of its look, pad on this PC (above 3: bot, or a player elsewhere) */
 constexpr uint32_t FRONT_END = 0x00F52408u, PAINTER = 0x00FD6E50u, PAINTED = PAINTER + 0x528u;                  /* not 0: the menus with their cars are there; 1: no paint is being mixed */
-constexpr uint32_t ROWS = 25u, ALL_ROWS = 32u;                                      /* the menu cars 900 + row; from 925 on the new ones, whose rows are not in the game's tables */
+constexpr uint32_t ROWS = 25u, ALL_ROWS = 32u;                                      /* the menu cars 900 + row; from 925 on, and 916, the new ones, whose looks are not in the game's tables */
 constexpr uint32_t BODY = 0x017B9AECu, BODY_OF_PAD = 0x017B9B50u, KIND = 0x017B9B60u, TRAILER = 0x017B9BC4u, RIMS = 0x017B9980u, SKINS = 0x017B99E4u;      /* RIMS, SKINS: what 3D354C has ordered last */
 constexpr uint32_t PROFILE = 0x011F83B8u, GOLDEN = 12u; constexpr int IN_THE_MENUS = 16;
 
@@ -30,7 +30,7 @@ std::atomic<uint64_t> s_place[16];                       /* car << 32 | design: 
 std::atomic<int> s_pad[ALL_ROWS], s_on[ALL_ROWS];        /* menu cars: the pad that had it last; the design it shows + 1, 0: not marked since the menus are there */
 
 uint32_t rgb(const uint8_t c[3]) { return (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | 0xFFu; }
-bool is_new(uint32_t veh) { return veh >= 900u + ROWS; }
+bool is_new(uint32_t veh) { return veh >= 900u + ROWS || tm_newcar(veh); }
 int own(uint32_t pad, uint32_t veh) { return is_new(veh) && !tm_newcar_there(veh) ? 0 : tm_design_for((int)pad, veh); }      /* 0 for a new car whose files are not on this PC */
 void say(uint32_t pad, uint32_t veh, int design)
 {
@@ -54,6 +54,7 @@ int on_card(int design)
 {
     static std::mutex lock; static struct { int design; bool said; uint32_t used; ULONGLONG at; } card[4]; static uint32_t beat;
     if (!design) return 0;
+    if (const int r = tm_design_ready(design); r < 1) return r ? r : 1;      /* a ready coat that is being made */
     std::lock_guard<std::mutex> g(lock); auto* c = card; for (auto& x : card) if (x.design == design) { c = &x; break; } else if (x.used < c->used) c = &x;
     const bool mine = c->design == design; const int state = mine ? rsx_live_draw_livery_state((u32)design) : 0; if (mine) c->used = ++beat;
     if (state < 0 && !c->said) { c->said = true; fprintf(stderr, "[design] own: design %d cannot be shown (%d): factory paint\n", design, state); }
@@ -110,7 +111,7 @@ bool follow(ppu_context* ctx, uint32_t i, uint32_t car)
 }
 
 /* ---- the menus ---- */
-uint32_t stand(uint32_t row) { return row < ROWS ? row : row == 25u ? 3u : row == 26u ? 6u : row == 27u ? 7u : ALL_ROWS; }      /* the new cars stand in the places of three that have none (tm_newcars_paint.cpp) */
+uint32_t stand(uint32_t row) { const uint32_t k = tm_newcar_k(900u + row); return row < ROWS ? row : k < TM_NEWCARS ? tm_newcar_menu_row(k) : ALL_ROWS; }      /* the new cars stand in the places of three that have none (tm_newcars_paint.cpp) */
 uint32_t body(uint32_t row) { const uint32_t p = stand(row); return p < ROWS ? vm_read32(BODY + 4u * p) : 0; }
 /* everything with this car's picture: the row's own body (pad 4), those of the split screen, the trailers of 909 (their bit "drawn" is always set) */
 template <class F> void each_body(uint32_t row, bool trailers, F what)
@@ -128,13 +129,13 @@ bool tm_design_put_on(ppu_context* ctx, int seat, uint32_t veh)
     Frame f(ctx); const uint32_t tex = f.call(0x00084AF8u, veh); if (!tex) return true;
     s_pad[row] = seat; if (vm_read32(PAINTED) != 1u) return false;      /* false: a car that is drawn is asked for again by tm_designs_own_frame, too */
     const int d = own((uint32_t)seat, veh), was = s_on[row] - 1; if (d && on_card(d) == 1 && was != d && shows(was)) return false;      /* the old one stays until the new one is on the card */
-    const bool mix = was > 0 && !d && row >= ROWS; if (mix && vm_read32(PAINTER + 0x110u)) return false;      /* its list of orders is not to be touched while it works */
+    const bool mix = was > 0 && !d && is_new(veh); if (mix && vm_read32(PAINTER + 0x110u)) return false;      /* its list of orders is not to be touched while it works */
     uint32_t bytes = 0; if (const uint32_t pic = texels(f, tex, bytes)) rsx_live_draw_livery_stamp(vm_base + pic, bytes, IN_THE_MENUS, (int)veh, (u32)d); rsx_live_draw_livery_bind(IN_THE_MENUS, (int)veh, (u32)d);
     TmDesign t; if (d && tm_design_get(d, &t)) rims(body(row), rgb(t.wheel));
     if (mix) {      /* a new car: its own look is ordered by the hook of the new cars, and mixed as carry_out in tm_designs_menu.cpp does it. Without the start LOADING CUSTOM PAINT stood over it for good */
         for (uint32_t o : { 0x51Cu, 0x520u, 0x524u, 0x528u }) vm_write32(PAINTER + o, 0);
         f.call(0x003D354Cu, row, (uint32_t)seat); if (vm_read32(PAINTER + 0x51Cu)) f.call(0x000CA8C8u, PAINTER); else vm_write32(PAINTED, 1); }
-    else if (was > 0 && row < ROWS) {      /* wheels and golden skin as the game has ordered them */
+    else if (was > 0 && !is_new(veh)) {      /* wheels and golden skin as the game has ordered them */
         if (!d) rims(body(row), vm_read32(RIMS + 4u * row));
         if (!shows(d)) each_body(row, true, [&](uint32_t o, uint32_t pad) { golden(o, pad < 4u ? vm_read32(factory(f, pad, row) + 0x10u) == GOLDEN : vm_read32(SKINS + 4u * row) == GOLDEN); });
     }
@@ -148,7 +149,7 @@ void tm_design_request(ppu_context* ctx)
     if ((ctx->gpr[6] & 0xFFu) != 1u || player > 15u || row >= ALL_ROWS || vm_read8(p + 2u) != 1u || vm_read8(p + 3u) != row) return;      /* it was not written */
     uint32_t pad = vm_read8(PLAYERS + PLAYER * player + R_SEAT), w[4]; if (pad > 3u) pad = 0;
     Frame f(ctx); for (uint32_t k = 0; k < 4u; k++) w[k] = vm_read32(p + 4u + 4u * k);
-    if (!design_words(own(pad, 900u + row), w)) { if (row >= ROWS) return; own_words(f, taste(pad, 900u + row), row, w); }
+    if (!design_words(own(pad, 900u + row), w)) { if (is_new(900u + row)) return; own_words(f, taste(pad, 900u + row), row, w); }
     for (uint32_t k = 0; k < 4u; k++) vm_write32(p + 4u + 4u * k, w[k]);
 }
 
@@ -197,7 +198,7 @@ void func_000CA6C0(ppu_context* ctx)
     }
     func_000CA6C0_lifted(ctx); drain(ctx);
 }
-/* (row, pad): a menu car's paint is ordered, wheels and golden skin are set at once. Rows 25 to 27: the first part is the new cars' (tm_newcars_paint.cpp), also with the paint shop off */
+/* (row, pad): a menu car's paint is ordered, wheels and golden skin are set at once. Rows 25 to 27 and 16: the first part is the new cars' (tm_newcars_paint.cpp), also with the paint shop off */
 void func_003D354C_lifted(ppu_context* ctx);
 void func_003D354C(ppu_context* ctx)
 {
@@ -213,7 +214,7 @@ void func_002B8214(ppu_context* ctx)
     const uint32_t veh = (uint32_t)ctx->gpr[4], row = veh - 900u, pad = vm_read8((uint32_t)ctx->gpr[3] + R_SEAT);
     if (pad < 4u && row < ALL_ROWS) {
         uint32_t w[4] = { (uint32_t)(ctx->gpr[5] >> 32), (uint32_t)ctx->gpr[5], (uint32_t)(ctx->gpr[6] >> 32), (uint32_t)ctx->gpr[6] };
-        if (!design_words(own(pad, veh), w) && row < ROWS) {
+        if (!design_words(own(pad, veh), w) && !is_new(veh)) {
             /* A look out of a paint scheme: this pad's own one, not player 0's, and in its own colours. A look the game has set itself (a campaign's cars) stays. */
             Frame f(ctx); const uint32_t t = f.local(0x40u);
             for (uint32_t p = 0; p <= pad; p += pad ? pad : 1u) { f.call(0x00085BCCu, scheme(f, p, row), veh, t); if (vm_read32(t) == w[0] && vm_read32(t + 4u) == w[1] && vm_read32(t + 8u) == w[2] && vm_read32(t + 12u) == (w[3] & ~0x80u)) { own_words(f, taste(pad, veh), row, w); break; } }

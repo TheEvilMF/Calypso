@@ -49,7 +49,7 @@ int skill_now() { const int s = vm_read8(SKILL) >> 6; return s < SKILLS ? s : SK
 void set_skill() { const uint8_t v = vm_read8(SKILL); if (v >> 6 != s_skill) vm_write8(SKILL, (uint8_t)((v & 0x3F) | s_skill << 6)); }      /* a change of the type of match puts it back to 0 */
 void set_places() { set_skill(); if (vm_read32(STATE) != 2u) return; const uint8_t v = vm_read8(AIS); const int n = vm_read8(MODE) == 6u ? 0 /* there the same bits are places for launchers */ : last_place(s_want); if ((v >> 4) != n) { vm_write8(AIS, (uint8_t)((v & 15) | n << 4)); fprintf(stderr, "[bots] %d in this room (places up to %d), difficulty %d\n", s_want, n, skill_now()); fflush(stderr); } }
 
-const struct { uint32_t type; const char *file, *name; } CARS[] = { { 901, "crimson", "Crimson Fury" }, { 902, "bullet", "Reaper" }, { 904, "tankcar", "Warthog" }, { 905, "sweet", "Sweet Tooth" }, { 908, "towtruck", "Junkyard Dog" }, { 925, "crazy8", "Crazy 8" }, { 926, "yjacket", "Yellow Jacket" }, { 927, "twister", "Twister" },
+const struct { uint32_t type; const char *file, *name; } CARS[] = { { 901, "crimson", "Crimson Fury" }, { 902, "bullet", "Reaper" }, { 904, "tankcar", "Warthog" }, { 905, "sweet", "Sweet Tooth" }, { 908, "towtruck", "Junkyard Dog" }, { 925, "crazy8", "Crazy 8" }, { 926, "yjacket", "Yellow Jacket" }, { 927, "twister", "Twister" }, { 916, "dragula", "Dragula" },
     { 910, "muscle", "Death Warrant" }, { 912, "suv", "Outlaw" }, { 913, "roadboat", "Road Boat" }, { 914, "classic", "Roadkill" }, { 915, "esport", "Kamikaze" }, { 917, "ambu", "Meat Wagon" }, { 918, "commvan", "Vermin" }, { 919, "hearse", "Shadow" } };
 const char* car_name(uint32_t type) { for (const auto& c : CARS) if (c.type == type) return c.name; return type == 921u ? "Axel" : nullptr; }      /* he drives only where the title itself fills a place */
 /* A bot that took a leaver's place gets onto the map as one does whose time after its death is over, with the car it really has (the title goes on asking for the leaver's). */
@@ -144,7 +144,7 @@ void tm_bots_frame(ppu_context* ctx, uint32_t type)
 /* Which car a bot gets (the game's own draw takes Shadow every third time and leaves five cars out): all of them in turn, in a new order each time. */
 void tm_bot_car(ppu_context* ctx)
 {
-    constexpr int N = (int)(sizeof CARS / sizeof *CARS); static_assert(N == 16); static uint32_t bag[N]; static int left; static uint32_t x = (uint32_t)std::chrono::steady_clock::now().time_since_epoch().count() | 1u;
+    constexpr int N = (int)(sizeof CARS / sizeof *CARS); static_assert(N == 17); static uint32_t bag[N]; static int left; static uint32_t x = (uint32_t)std::chrono::steady_clock::now().time_since_epoch().count() | 1u;
     { const uint32_t i = ((uint32_t)ctx->gpr[28] - PLAYERS) / P_SIZE; if (s_host && i < 15u && with_sides() && side_of(i) > 1u) give_side(ctx, i, "starts on"); }      /* before his car gets its place on the map */
     if (!left) for (const auto& c : CARS) if (!tm_newcar(c.type) || tm_newcar_there(c.type)) bag[left++] = c.type;      /* the new ones where their files are */
     x ^= x << 13; x ^= x >> 17; x ^= x << 5; const int k = (int)(x % (uint32_t)left); const uint32_t t = bag[k]; bag[k] = bag[--left];

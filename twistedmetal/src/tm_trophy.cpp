@@ -6,6 +6,7 @@
 #include "tm_page_draw.h"
 #include <wincodec.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +16,7 @@
 #include <thread>
 #include "ps3emu/ps3_notice.h"
 #include "tm_pc_options.h"
+#include "tm_hud.h"
 #include "tm_perf.h"
 
 extern "C" {
@@ -23,10 +25,10 @@ int  rsx_live_draw_layer(int layer, const void* bgra, uint32_t w, uint32_t h, in
 }
 
 namespace {
-constexpr int LAYER = 1;      /* RSX_LAYER_PLATE (rsx_live_draw.h) */
+constexpr int LAYER = 2;      /* RSX_LAYER_PLATE (rsx_live_draw.h) */
 constexpr float HIGH = 80, PIC = 60, LEFT = 12 + PIC + 14, EDGE = 24;      /* in units of 1280 x 720 */
 struct Won { int id, grade; std::wstring name; };
-std::mutex s_mx; std::deque<Won> s_line; bool s_runs;
+std::mutex s_mx; std::deque<Won> s_line; bool s_runs; std::atomic<float> s_low{ 0 };
 
 /* The trophy's picture, side x side: what the pages' Direct2D takes. Empty: there is none. */
 std::vector<uint8_t> picture(int id, UINT side)
@@ -50,7 +52,8 @@ bool make(const Won& t, Plate& p)
     Pen m{ nullptr, nullptr }; float size = 23, wide = m.width(t.name, size, bold); if (wide > 430) { size *= 430 / wide; wide = 430; }
     const float all = LEFT + std::max(wide, 210.0f) + 20; p.w = (uint32_t)std::ceil(all * k) + 2; p.h = (uint32_t)std::ceil(HIGH * k) + 2;
     const UINT side = (UINT)std::lround(PIC * k); const std::vector<uint8_t> pic = picture(t.id, side);
-    p.x = (int)p.W - (int)p.w - (int)std::lround(EDGE * k); p.y = (int)std::lround(EDGE * k);
+    const float right = std::min((float)p.W, p.W * 0.5f + (640 + (float)tm_hud_further()) * k);      /* where the HUD ends: the real corner of an ultrawide screen is far away */
+    p.x = (int)(right + 0.5f) - (int)p.w - (int)std::lround(EDGE * k); p.y = (int)std::lround(EDGE * k);
     if (tm_perf_on()) { tmhud::Box b; if (tm_perf_plate(0, b) && b.x1 > 640 && b.y0 < 200) p.y = (int)std::lround((b.y1 + 10) * k); }      /* the performance display has that corner: under it */
     return tm_paint(p.w, p.h, [&](Pen& q) {
         q.k = k; q.ox = q.oy = 1; q.page(); q.box(3, 3, all - 3, HIGH - 3, 0x0A0605, 0.86f); q.frame(3, 3, all - 6, HIGH - 6, 2.2f);
@@ -62,11 +65,12 @@ bool make(const Won& t, Plate& p)
 }
 void put(const Plate& p, float a)      /* premultiplied: all four by the same share */
 {
+    s_low = (p.y + p.h) / std::min(p.H / 720.0f, p.W / 1280.0f);
     if (a >= 1) { rsx_live_draw_layer(LAYER, p.px.data(), p.w, p.h, p.x, p.y); return; }
     std::vector<uint8_t> o(p.px); const int s = (int)(a * 256); for (uint8_t& v : o) v = (uint8_t)(v * s >> 8);
     rsx_live_draw_layer(LAYER, o.data(), p.w, p.h, p.x, p.y);
 }
-void away() { rsx_live_draw_layer(LAYER, nullptr, 0, 0, 0, 0); }
+void away() { s_low = 0; rsx_live_draw_layer(LAYER, nullptr, 0, 0, 0, 0); }
 
 void work()
 {
@@ -93,4 +97,5 @@ void won(int id, const char* name, int grade)
 }
 }   // namespace
 
+float tm_trophy_low(void) { return s_low; }      /* where the plate that is up ends, in units of the page; 0 = none is (tm_music_page.cpp) */
 void tm_trophy_install(void) { const char* e = getenv("TM_TROPHY_PLATE"); if (!e || e[0] != '0') ps3_trophy_hook = won; }

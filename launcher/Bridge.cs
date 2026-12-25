@@ -33,6 +33,8 @@ namespace Calypso;
 ///   play             {dryRun?:bool} -> {started, pid, error, folder, stopped, notice, env}; 'gameStarted' comes first on a real start
 ///   play.stop        ends the start while the mods are prepared: play then answers stopped
 ///   mods.list, mods.set {id, on}   -> {problems, mods} (ModsNode)
+///   music.folder -> {path, there}   music.pick -> {path} | null   (the songs of a folder: OwnMusic.Folder; the page keeps the choice as ownMusicFolder)
+///   lists.list | lists.add {link} | lists.name {address, name} | lists.remove {address}   -> {lists:[{address, kind, name, picture}], added, named (false: Spotify did not say its name)}   (OwnMusic)
 ///   input.set        {key, value} or {values:{key: value, ...}} -> input (as in state): writes input.cfg
 ///   input.keys       {keys:[{when, key, to}, ...]} -> input: the whole keyboard and mouse map; without keys: back to the defaults
 ///   input.reset      -> input: the controller settings of input.cfg back to the defaults (keyboard lines stay)
@@ -88,8 +90,8 @@ public sealed partial class Bridge
         host.CloseAsked += OnCloseAsked;
         host.Place = settings.Get(PlaceKey) as string;
         host.Placed += place => Enqueue(() => settings.Set(PlaceKey, place));
-        GameLauncher.ScreenBack();                 // a rate a game left behind when even its guard was gone
-        if (settings.FirstStart) Enqueue(AskPc);   // before the page's first question: it shows what suits this PC from the start
+        if (!Os.Linux) GameLauncher.ScreenBack();  // a rate a game left behind when even its guard was gone
+        if (settings.FirstStart && !Os.Linux) Enqueue(AskPc);   // before the page's first question: it shows what suits this PC from the start
         else Task.Run(AskPc);
         StartPaint();
         EvilHdMaker.Changed += OnEvilMake;
@@ -139,7 +141,7 @@ public sealed partial class Bridge
             pc = answer; settings.SuitThisPc(PcInfo.BestSet(answer));
             if (id != null && settings.Monitor == monitor) { settings.Set("monitorName", id); settings.Set("monitor", 0); }      // the number of an older file: another screen as soon as one is unplugged
         }
-        Event(new JsonObject { ["event"] = "pc", ["pc"] = answer.DeepClone(), ["settings"] = id == null ? null : SettingsNode() });
+        Event(new JsonObject { ["event"] = "pc", ["pc"] = answer.DeepClone(), ["settings"] = id == null && !(Os.Linux && settings.FirstStart) ? null : SettingsNode() });
     }
     const string PlaceKey = "launcherWindow";            // Calypso.json: the window's size and place (WinHost.Place)
 
@@ -237,8 +239,8 @@ public sealed partial class Bridge
 
         // a start (many pictures in the mods) and a look at the mods (a big .zip) can take minutes: they come after what was
         // asked before them, and nothing waits for them
-        if (name is "update.check" or "play" or "mods.list" or "install.look" or "install.found") Enqueue(() => Task.Run(() => Answer(id, name, args)));
-        else if (name == "install.pick" || IsPaintDialog(name)) OnOwnThread(() => Answer(id, name, args));
+        if (name is "update.check" or "lists.add" or "play" or "mods.list" or "install.look" or "install.found") Enqueue(() => Task.Run(() => Answer(id, name, args)));
+        else if (name is "install.pick" or "music.pick" || IsPaintDialog(name)) OnOwnThread(() => Answer(id, name, args));
         else Enqueue(() => Answer(id, name, args));
     }
 
@@ -284,6 +286,13 @@ public sealed partial class Bridge
                 try { Mods.Set(Str(args, "id") ?? "", Bool(args, "on")); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("mods: " + e.Message); throw new BridgeException(NotSaved); }
                 return ModsNode();
+            case "lists.list": return OwnMusic.Node();
+            case "lists.add": { var (item, why) = OwnMusic.Add(Str(args, "link") ?? "").GetAwaiter().GetResult(); return item == null ? throw new BridgeException(why) : OwnMusic.Node(item); }
+            case "lists.name": OwnMusic.Rename(Str(args, "address") ?? "", Str(args, "name") ?? ""); return OwnMusic.Node();
+            case "lists.remove": OwnMusic.Remove(Str(args, "address") ?? ""); return OwnMusic.Node();
+            // the songs of a folder: which one it is; another one (null: the window was closed without a choice)
+            case "music.folder": return OwnMusic.Folder(settings.OwnMusicFolder);
+            case "music.pick": { var is_ = OwnMusic.Folder(settings.OwnMusicFolder); return PlayerSetup.Folder(host.Handle, "The folder with your songs", is_["there"]!.GetValue<bool>() ? (string?)is_["path"] : null) is { } f ? new JsonObject { ["path"] = f } : null; }
             case "openFolder": return OpenFolder(Str(args, "which") ?? "root");
             case "setup.start": { var why = Setup.Start(); return new JsonObject { ["started"] = why == null, ["error"] = why, ["setup"] = SetupNode() }; }
             case "setup.status": return SetupNode();
@@ -349,6 +358,7 @@ public sealed partial class Bridge
             ["settingsError"] = settingsError,
             ["monitors"] = Monitors(),
             ["pc"] = PcNode(),
+            ["songsOfAFolder"] = !Os.Linux,      // the game plays them with Windows' decoders
             ["upscalers"] = Upscalers(),
             ["onlineServer"] = Paths.OnlineServer,
             ["input"] = Input(),
@@ -631,12 +641,17 @@ public sealed partial class Bridge
             "licenses" => Path.Combine(Paths.Root, "licenses"),
             _ => throw new ArgumentException("unknown folder '" + which + "'"),
         };
+#if LINUX
+        if (which != "licenses" || !File.Exists(Licenses)) Directory.CreateDirectory(dir); else dir = Licenses;
+        Desk.Open(dir); return new JsonObject { ["path"] = dir };
+#else
         if (which == "licenses" && File.Exists(Licenses)) { using (Process.Start(new ProcessStartInfo("notepad.exe") { UseShellExecute = false, ArgumentList = { Licenses } })) { } return new JsonObject { ["path"] = Licenses }; }      // the one file with all of them
         Directory.CreateDirectory(dir);
         var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
         psi.ArgumentList.Add(dir);
         using (Process.Start(psi)) { }
         return new JsonObject { ["path"] = dir };
+#endif
     }
 
     // ---------------- helpers ----------------

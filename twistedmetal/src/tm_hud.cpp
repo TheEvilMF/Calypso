@@ -243,6 +243,7 @@ void tm_hud_start(void)
 }
 void tm_hud_preview(bool on) { s_board_want = on; }
 Scene tm_hud_picture(void) { return picture(layout(), rf(SHAPE)); }
+double tm_hud_further(void) { const double room = s_scene.beyond_x(); return s_look.sides >= 0 ? 0 : s_look.sides <= EDGE ? room : std::min(room, -s_look.sides * 12.8); }
 bool tm_hud_over_match(void) { return GetTickCount64() - s_page_at.load(std::memory_order_relaxed) < 300; }
 void tm_hud_group_begin(ppu_context* ctx, int view, Group g) { if (s_act) put(ctx, s_at[view & 3][g]); }
 void tm_hud_group_end(ppu_context* ctx) { if (s_act) put(ctx, {}); }

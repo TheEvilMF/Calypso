@@ -137,7 +137,7 @@ public static class Paths
     public static string DesignsDir => designs ??=
         Environment.GetEnvironmentVariable("CALYPSO_DESIGNS") is { Length: > 0 } d ? Path.GetFullPath(d) : Path.Combine(Root, "designs");
 
-    /// <summary>The files of the three new cars, where the game finds them, too: newcars\ (with its stamp) beside the
+    /// <summary>The files of the new cars, where the game finds them, too: newcars\ (with its stamp) beside the
     /// program or up to five folders above it. Null: a Calypso without them. TM_NEWCARS_DIR, tests only: another folder.</summary>
     public static string? NewCarsDir
     {

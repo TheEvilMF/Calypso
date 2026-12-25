@@ -103,7 +103,7 @@ public static class EvilHdMaker
             }
             foreach (var d in new[] { "pack_new", "pack_old", "make" }) { var i = new DirectoryInfo(Path.Combine(Dir, d)); if (i.Exists) { Log.Write("Evil HD: clearing away " + d); i.Delete(i.LinkTarget == null); } }
             var links = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Calypso"));                // evilhd.cpp, plain(): links only, never what is behind them
-            if (links.Exists) foreach (var l in links.EnumerateDirectories("hd*")) if (l.LinkTarget is { } to && to.Replace("\\??\\", "").StartsWith(Dir + "\\", StringComparison.OrdinalIgnoreCase)) l.Delete();
+            if (!Os.Linux && links.Exists) foreach (var l in links.EnumerateDirectories("hd*")) if (l.LinkTarget is { } to && to.Replace("\\??\\", "").StartsWith(Dir + "\\", StringComparison.OrdinalIgnoreCase)) l.Delete();
             if (refused) File.Delete(AwayFile);
             lock (gate) { permille = -1; left = -1; } needsAt = -100000; Changed?.Invoke(false);
         }
@@ -114,7 +114,7 @@ public static class EvilHdMaker
     [StructLayout(LayoutKind.Sequential)] struct Power { public byte Line, Battery, Percent, Saver; public int Left, Full; }
     [DllImport("kernel32")] static extern bool GetSystemPowerStatus(out Power p);
     /// <summary>A notebook without its cable: an hour of full load would empty it.</summary>
-    static bool OnBattery => Environment.GetEnvironmentVariable("CALYPSO_BATTERY") == "1" || GetSystemPowerStatus(out var p) && p.Line == 0;
+    static bool OnBattery => Environment.GetEnvironmentVariable("CALYPSO_BATTERY") == "1" || Os.Linux && Os.OnBattery() || !Os.Linux && GetSystemPowerStatus(out var p) && p.Line == 0;
 
     static bool Few => cardMB >= 0 && (shared || cardMB is > 0 and < CardMB);
 
@@ -134,7 +134,7 @@ public static class EvilHdMaker
 
     static long Free()
     {
-        try { return long.TryParse(Environment.GetEnvironmentVariable("CALYPSO_FREE_MB"), NumberStyles.None, CultureInfo.InvariantCulture, out var made) ? made << 20 : new DriveInfo(Path.GetPathRoot(Paths.Root)!).AvailableFreeSpace; }
+        try { return long.TryParse(Environment.GetEnvironmentVariable("CALYPSO_FREE_MB"), NumberStyles.None, CultureInfo.InvariantCulture, out var made) ? made << 20 : Os.Drive(Paths.Root).AvailableFreeSpace; }
         catch (Exception) { return long.MaxValue; }                         // a network folder: the script finds out
     }
     static long needs = Room, have, needsAt = -100000, noRoomUntil;
@@ -171,15 +171,9 @@ public static class EvilHdMaker
     static void Start()
     {
         if (!File.Exists(Python) || !File.Exists(Script)) { Stopped(7, "PARTS OF CALYPSO ARE MISSING", "Unzip Calypso again over this folder. Your game and your saves are safe."); return; }
-        var p = new Process
-        {
-            StartInfo = new ProcessStartInfo(Python)
-            {
-                WorkingDirectory = Paths.Root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-            },
-        };
-        foreach (var a in new[] { "-I", "-X", "utf8", Script, "--home", Paths.Root, "--tool", Paths.EvilHdTool, "--esrgan", Paths.EsrganExe, "--talk" }) p.StartInfo.ArgumentList.Add(a);
+        var psi = Os.Program(Python); psi.WorkingDirectory = Paths.Root; psi.UseShellExecute = false; psi.CreateNoWindow = psi.RedirectStandardInput = psi.RedirectStandardOutput = psi.RedirectStandardError = true;
+        psi.StandardOutputEncoding = psi.StandardErrorEncoding = Encoding.UTF8; var p = new Process { StartInfo = psi };
+        foreach (var a in new[] { "-I", "-X", "utf8", Script, "--home", Paths.Root, "--tool", Paths.EvilHdTool, "--esrgan", Paths.EsrganExe, "--talk" }) p.StartInfo.ArgumentList.Add(Os.Arg(a));
         lock (gate)
         {
             if (choice == "yes") p.StartInfo.ArgumentList.Add("--yes");
@@ -191,7 +185,7 @@ public static class EvilHdMaker
             p.OutputDataReceived += (_, e) => Take(e.Data);
             p.ErrorDataReceived += (_, e) => Keep(e.Data);
             try { p.Start(); }
-            catch (Exception e) { Log.Write("Evil HD: " + e.Message); stop = No(1, "EVIL HD COULD NOT START", "Windows did not let it start. A virus scanner may be in the way."); return; }
+            catch (Exception e) { Log.Write("Evil HD: " + e.Message); stop = No(1, "EVIL HD COULD NOT START", Os.Linux ? "Wine did not start it. The log is logs/launcher.log." : "Windows did not let it start. A virus scanner may be in the way."); return; }
             p.BeginOutputReadLine(); p.BeginErrorReadLine(); proc = p;
         }
         Log.Write("Evil HD: at work, pid " + p.Id); Keep("---- " + DateTime.Now.ToString("s") + " Calypso " + Bridge.Version);
@@ -262,7 +256,7 @@ public static class EvilHdMaker
             return new JsonObject
             {
                 ["state"] = why, ["percent"] = permille < 0 ? (int)Math.Min(99, have * 100 / (6600L << 20)) : permille / 10, ["left"] = left, ["reading"] = phase == "scan" ? said : "", ["needs"] = needs, ["free"] = free == long.MaxValue ? -1 : free,
-                ["drive"] = (Path.GetPathRoot(Paths.Root) ?? "").TrimEnd('\\'), ["card"] = cardMB, ["shared"] = shared, ["head"] = (string?)stop?["head"] ?? "", ["text"] = (string?)stop?["text"] ?? "",
+                ["drive"] = Os.Linux ? "" : (Path.GetPathRoot(Paths.Root) ?? "").TrimEnd('\\'), ["card"] = cardMB, ["shared"] = shared, ["head"] = (string?)stop?["head"] ?? "", ["text"] = (string?)stop?["text"] ?? "",
             };
     }
 }

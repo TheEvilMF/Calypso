@@ -132,6 +132,12 @@ def patient(f, *a):
             if getattr(e, 'winerror', 0) not in BUSY or time.monotonic() - t > 30: raise
             time.sleep(wait); wait = min(wait * 2, 5)
 
+def to_disk(path):
+    """what lies in this file is on the drive when this returns, not only on its way there. Held by a virus scanner just now: then it goes there by itself, as always (Setup.made looks before it is used)"""
+    try:
+        with open(path, 'r+b') as f: os.fsync(f.fileno())
+    except OSError: pass
+
 def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True); part = path + '.part'
     with open(part, 'wb') as f: f.write(data); f.flush(); os.fsync(f.fileno())
@@ -466,13 +472,13 @@ class Setup:
         rt = crate('ppu_rt', os.path.join(s.work, 'tmrs', 'crates', 'ppu_rt', 'src', 'lib.rs')); ppu = [crate(n, os.path.join(rs, n, 'src', 'lib.rs'), [rt]) for n in sorted(os.listdir(rs)) if n.startswith('ppu_') and os.path.isdir(os.path.join(rs, n))]
         shutil.copyfile(os.path.join(own, 'tm_spu_jobs.c'), os.path.join(tm, 'src', 'gen', 'tm_spu_jobs.c')); gen = os.path.join(tm, 'src', 'spu_gen')
         spus = [spu(os.path.join(gen, d, f), d.startswith('job_')) for d in sorted(os.listdir(gen)) for f in ('spu_recomp.c', 'spu_regions.c') if os.path.isfile(os.path.join(gen, d, f))] + [spu(os.path.join(tm, 'src', 'gen', f), False) for f in ('spu_workloads.c', 'tm_spu_jobs.c')]
-        everything = [rt] + ppu + spus; total = sum(u['weight'] for u in everything); ready = [u for u in everything if os.path.isfile(s.unit(u))]; n = len(everything) + 1; count = [len(ready)]; L.guess = 600; L.even = True; L.begin(total * 5 // 4, total // 5 + sum(u['weight'] for u in ready))
-        L.text = 'Building it for this PC. Part %d of %d' % (count[0], n); L.show(True); todo = sorted((u for u in ppu + spus if not os.path.isfile(s.unit(u))), key=lambda u: u['weight']); again = []; most = [max(1, min(int(os.environ.get('CALYPSO_JOBS') or (os.cpu_count() or 4) - 1), len(todo) or 1))]; busy = [0]; cv = threading.Condition()
+        everything = [rt] + ppu + spus; total = sum(u['weight'] for u in everything); ready = [u for u in everything if s.made(u)]; n = len(everything) + 1; count = [len(ready)]; L.guess = 600; L.even = True; L.begin(total * 5 // 4, total // 5 + sum(u['weight'] for u in ready))
+        L.text = 'Building it for this PC. Part %d of %d' % (count[0], n); L.show(True); todo = sorted((u for u in ppu + spus if not s.made(u)), key=lambda u: u['weight']); again = []; most = [max(1, min(int(os.environ.get('CALYPSO_JOBS') or (os.cpu_count() or 4) - 1), len(todo) or 1))]; busy = [0]; cv = threading.Condition()
         def one(u):
             t = s.p('setup', 'tmp', u['name'] + '-' + str(os.getpid())); gone(t); os.makedirs(t); cmd, env = u['cmd'](t); rc, said = run(cmd, cwd=t, env=env); f = os.path.join(t, u['file'])
-            if rc == 0 and size(f) > 0: os.makedirs(os.path.dirname(s.unit(u)), exist_ok=True); patient(os.replace, f, s.unit(u)); gone(t); count[0] += 1; L.add(u['weight'], 'Building it for this PC. Part %d of %d' % (count[0], n)); return True
+            if rc == 0 and size(f) > 0: to_disk(f); os.makedirs(os.path.dirname(s.unit(u)), exist_ok=True); patient(os.replace, f, s.unit(u)); gone(t); count[0] += 1; L.add(u['weight'], 'Building it for this PC. Part %d of %d' % (count[0], n)); return True
             log('%s: code %d\n%s' % (u['name'], rc, said[-1500:])); gone(t); s.room(); return False
-        if not os.path.isfile(s.unit(rt)) and not one(rt): raise s.not_built()
+        if not s.made(rt) and not one(rt): raise s.not_built()
         def work():
             try:
                 while True:
@@ -492,7 +498,7 @@ class Setup:
             step()
             if not one(u) and not one(u): raise s.not_built()
         top = crate('tm_ppu', os.path.join(rs, 'tm_ppu', 'src', 'lib.rs'), [rt] + ppu)
-        if not os.path.isfile(s.unit(top)) and not one(top): raise s.not_built()
+        if not s.made(top) and not one(top): raise s.not_built()
         core = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(KIT, 'rust', 'lib')) for f in fs if f.startswith(('libcore-', 'libcompiler_builtins-')) and f.endswith('.rlib')]
         lst = s.p('setup', 'tmp', 'link.txt'); write(lst, '\n'.join([s.unit(u) for u in spus] + [s.unit(u) for u in [top, rt] + ppu] + core).encode()); os.makedirs(os.path.dirname(s.dat), exist_ok=True); L.text = 'Putting it together'; L.show(True)
         rc, said = run([maker, 'link', s.dat + '.part', '--id', s.id, '--roots', os.path.join(own, 'needs.txt'), '@' + lst], env=s.env); log(said[:600])
@@ -514,6 +520,11 @@ class Setup:
         if room(s.home) < 300 * MB: raise why(OSError(errno.ENOSPC, ''))
 
     def unit(s, u): return os.path.join(s.units, u['key'], u['file'])
+    def made(s, u):
+        """is this part there? A power cut can leave a file with its name and nothing in it, or only zeros (seen 2026-12-24: 6 of 47); taken for built, it would stop the setup for good"""
+        try:
+            with open(s.unit(u), 'rb') as f: return any(f.read(64))
+        except OSError: return False
     def not_built(s): return Stop(1, 'THE SETUP STOPPED', 'One part of the game could not be built. Restart the PC and open Calypso again: it goes on from there.')
 
     # ---- what really came out of a step. Each says what is wrong, or None
@@ -536,7 +547,19 @@ class Setup:
         except OSError: pass
         if len(L) < 2 or L[-2] != 'END %d' % (len(L) - 3): return 'no list of them, or half of one'
         there = [(l.split(' ', 4) if own else l.split(' ')) for l in L[1:-2]]; bad = [x[-1] if own else x[0] for x in there if size(os.path.join(top, *([x[0], *x[4].split('/')] if own else [x[0]]))) != int(x[1])]
-        lack = set(O.NEW) - {x[0] for x in there} if own else set(O.CARS) - {x[0].removesuffix('.psarc') for x in there}; return 'not whole: ' + ', '.join(sorted(bad + list(lack))) if bad or lack else None
+        lack = s.pack_cars() - {x[0] for x in there} if own else set(O.CARS) - {x[0].removesuffix('.psarc') for x in there}; return 'not whole: ' + ', '.join(sorted(bad + list(lack))) if bad or lack else None
+
+    def pack_cars(s):
+        """the new cars this Calypso brings along: the names in its pack"""
+        import zipfile
+        try:
+            with zipfile.ZipFile(os.path.join(ENGINE, 'newcars.pack')) as z: return {c['car'] for c in json.loads(z.read('set.json'))['cars']}
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile): return set()
+
+    def pack_sum(s):
+        """checksum of that pack as engine\\release.json gives it. It goes into setup.json: an update may bring other cars and leave the game's code as it is, and then only this tells the launcher that there is something to do (PlayerSetup.cs)"""
+        try: return str(json.load(open(os.path.join(ENGINE, 'release.json'), encoding='utf-8'))['files']['engine/newcars.pack'][1])
+        except (OSError, ValueError, KeyError, IndexError, TypeError): return ''
 
     def wrong_parts(s):
         """the sound decoder and the reader of other players' paint are DLLs beside the game: do they load, does the decoder open a stream?"""
@@ -576,7 +599,7 @@ class Setup:
         if os.path.isfile(pack):
             L.text = 'Adding the new cars'; L.show(True); rc, said = s.tool('tools/newcars_assemble.py', pack, s.vfs, s.p('newcars'), line=log)
             if rc: log(said[-600:])
-            s.outcome(s.wrong_cars(True), 1, 'THE NEW CARS ARE NOT COMPLETE', 'Crazy 8, Yellow Jacket or Twister could not be made. Go on: it is tried once more, and without them if it must be. The log is logs\\setup.txt.', 'The new cars could not be added. The game plays without them.')
+            s.outcome(s.wrong_cars(True), 1, 'THE NEW CARS ARE NOT COMPLETE', 'One of them could not be made. Go on: it is tried once more, and without them if it must be. The log is logs\\setup.txt.', 'The new cars could not be added. The game plays without them.')
         L.text = 'Making the other players\' cars'; L.show(True); cars = [0]
         def car(l):                                 # `cars <done> <total> <name>`
             w = l.split(); log(l)
@@ -613,7 +636,7 @@ class Setup:
             os.makedirs(check, exist_ok=True)
         gone(check)
         if not up: said = [l for l in said.splitlines() if l.startswith('failed ')]; raise Stop(1, 'THE GAME DID NOT START', 'Everything is built, but the first start failed. ' + (said[-1][7:] if said else 'Go on: it is tried again. If it happens once more, restart the PC and install the newest driver of your graphics card. The log is logs\\check.txt.'))
-        write(s.p('setup.json'), json.dumps({'version': '01.06', 'title': 'BCUS98106', 'id': s.id, 'datBytes': str(size(s.dat)), 'calypso': s.kit['version'], 'done': time.strftime('%Y-%m-%dT%H:%M:%S')}).encode()); gone(s.work); gone(s.p('setup', 'tmp')); L.end('Ready')
+        write(s.p('setup.json'), json.dumps({'version': '01.06', 'title': 'BCUS98106', 'id': s.id, 'datBytes': str(size(s.dat)), 'cars': s.pack_sum(), 'calypso': s.kit['version'], 'done': time.strftime('%Y-%m-%dT%H:%M:%S')}).encode()); gone(s.work); gone(s.p('setup', 'tmp')); L.end('Ready')
 
     def failed(s, e):
         with s.quiet:

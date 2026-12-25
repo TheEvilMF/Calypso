@@ -91,6 +91,7 @@ static bool on() { if (s_on < 0) { const char* e = getenv("TM_PC_OPTIONS"); s_on
 /* What func_0049110C passes for its rows, kept from the last one. */
 static thread_local struct { int active; uint32_t factory, w, h, list, a4; } t_row;
 void func_005F7FBC_lifted(ppu_context* ctx);
+bool tm_quit_list(ppu_context* ctx, bool before); void tm_quit_after_row(ppu_context* ctx, const uint64_t a[6]);      /* tm_quit_row.cpp: QUIT GAME in the main menu */
 void func_005F7FBC(ppu_context* ctx)
 {
     if (t_row.active) {
@@ -99,12 +100,13 @@ void func_005F7FBC(ppu_context* ctx)
             fprintf(stderr, "[pc-options] a row's text at 0x%08X: %08X %08X %08X, clip 0x%08X, movie 0x%08X\n", s, vm_read32(s), vm_read32(s + 4), vm_read32(s + 8),
                     (uint32_t)ctx->gpr[7], (uint32_t)ctx->gpr[8]); }
     }
-    func_005F7FBC_lifted(ctx);
+    uint64_t a[6]; for (int i = 0; i < 6; i++) a[i] = ctx->gpr[3 + i];
+    func_005F7FBC_lifted(ctx); drain(ctx); tm_quit_after_row(ctx, a);
 }
 
 /* The list is made with room for its rows (five here): one more while the Options page builds. */
 void func_005F10B0_lifted(ppu_context* ctx);
-void func_005F10B0(ppu_context* ctx) { if (ctx->gpr[4] == 4u && tm_designs_page_building()) ctx->gpr[4] = 5u; /* the page of a car: the row PAINT, tm_designs_menu.cpp */ else if (t_row.active && ctx->gpr[4] == 5u) ctx->gpr[4] = 6u; else if (ctx->gpr[4] == 47u) ctx->gpr[4] = 50u; /* a match's settings: three more, tm_bots.cpp */ func_005F10B0_lifted(ctx); }
+void func_005F10B0(ppu_context* ctx) { if (ctx->gpr[4] == 4u && tm_designs_page_building()) ctx->gpr[4] = 5u; /* the page of a car: the row PAINT, tm_designs_menu.cpp */ else if (t_row.active && ctx->gpr[4] == 5u) ctx->gpr[4] = 6u; else if (ctx->gpr[4] == 47u) ctx->gpr[4] = 50u; /* a match's settings: three more, tm_bots.cpp */ const bool quit = tm_quit_list(ctx, true); func_005F10B0_lifted(ctx); if (quit) { drain(ctx); tm_quit_list(ctx, false); } }
 
 static std::atomic<uint32_t> s_page;       /* the Options page object while its list has the sixth entry */
 /* The rows from top to bottom and where they stand: the first where the game has it (145.6; the page's title is at 105),
