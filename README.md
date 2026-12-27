@@ -1,5 +1,5 @@
 <a name="top"></a>
-<h3 align="center"><a href="https://discord.gg/VAktdU92Bt">Join us on Discord: discord.gg/VAktdU92Bt</a></h3>
+<h3 align="center"><a href="https://discord.gg/twistedmetal">Join us on Discord: discord.gg/twistedmetal</a></h3>
 
 <p align="center">
   <picture>
