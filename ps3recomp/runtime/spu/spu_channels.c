@@ -38,6 +38,9 @@
 #include <sched.h>   /* sched_yield */
 #endif
 #include <time.h>
+#ifdef _WIN32
+#include <malloc.h>   /* _resetstkoflw */
+#endif
 #include "../platform/win32_compat.h"
 #include "../platform/ps3_backtrace.h"
 #include "ps3emu/log_first.h"
@@ -227,6 +230,7 @@ void (*g_spu_put_hook)(uint32_t ea, uint32_t size) = 0;
  *   SPU_LANDING_DROP=n  a test: every n-th job is ended like that in the middle
  *                       of its work (at one of its first 40 waits for a transfer
  *                       or a clock, another one each time)
+ *   SPU_LANDING_DEEP=n  a test: every n-th job calls itself without end
  *   SPU_LANDING_DUMP=1  local store and registers into the run folder at the
  *                       first text, the first refused transfer and the first
  *                       landing (default: with TM_TOOLS=1) */
@@ -310,6 +314,25 @@ void spu_landing_refused(spu_context* ctx)
     spu_land(p, "a refused transfer", 0);
 }
 
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+/* A job that calls itself without end (a loop whose count was overwritten; its fast form calls itself): Windows reports the end of the thread's stack. The program's
+ * handler for that asks here first: 1 = the thread goes on in deep_end below, with the stack as it was when the job began, and the job ends as after an assertion. */
+static __declspec(noinline) void spu_deep_end(void)
+{
+    _resetstkoflw();      /* the guard page is back: the next one is reported, too */
+    spu_land(t_landing, "it called itself without end", 0);
+}
+int spu_landing_stack(void* context)
+{
+    CONTEXT* const c = (CONTEXT*)context;
+    if (!t_landing) return 0;
+    c->Rsp = ((((_JUMP_BUFFER*)t_landing->env)->Rsp - 256) & ~(DWORD64)15) - 8;      /* as after a call, clear of the frame the pad lies in */
+    c->Rip = (DWORD64)(uintptr_t)spu_deep_end;
+    return 1;
+}
+static __declspec(noinline) int spu_deep_test(volatile int* n) { volatile char room[256]; room[0] = (char)*n; ++*n; return spu_deep_test(n) + room[0]; }
+#endif
+
 /* From a transfer of the running job (spu_ea_map.h): somebody else has done this job meanwhile, or nobody needs it. */
 void spu_landing_leave(void)
 {
@@ -333,11 +356,12 @@ int spu_host_put(const uint8_t* from, uint32_t ea, uint32_t size)
 static mfc_engine* mfc_for(spu_context* ctx);
 void spu_run_landed(spu_context* ctx, void (*program)(spu_context*), const char* name)
 {
-    static int s_on = -1; static unsigned s_every;
+    static int s_on = -1; static unsigned s_every, s_deep;
     int on = __atomic_load_n(&s_on, __ATOMIC_ACQUIRE);
     if (on < 0) {
         const char* e = getenv("SPU_LANDING"), * d = getenv("SPU_LANDING_DROP");
         s_every = d && atoi(d) > 0 ? (unsigned)atoi(d) : 0;
+        d = getenv("SPU_LANDING_DEEP"); s_deep = d && atoi(d) > 0 ? (unsigned)atoi(d) : 0;
         on = !(e && e[0] == '0');
         __atomic_store_n(&s_on, on, __ATOMIC_RELEASE);
     }
@@ -356,6 +380,9 @@ void spu_run_landed(spu_context* ctx, void (*program)(spu_context*), const char*
     p.prev = t_landing; t_landing = &p;
     if (SPU_SETJMP(p.env) == 0) {
         spu_jmp_no_unwind(p.env);
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+        if (s_deep && job % s_deep == 0) { volatile int n = 0; spu_deep_test(&n); }
+#endif
         program(ctx);
         spu_drain_call(ctx, ret);
     } else {

@@ -843,7 +843,7 @@ void tm_perf_start(void);               /* tm_perf.cpp */
 void tm_music_start(void);              /* tm_music.cpp */
 void tm_online_register();
 void tm_mods_install(void);
-void tm_polish_install(void); void tm_polish_frame(void); void tm_scene_sound_install(void);   /* tm_polish.cpp */
+void tm_polish_install(void); void tm_polish_frame(void); void tm_scene_sound_install(void); void tm_mash_install(void); void tm_talon_install(void);   /* tm_polish.cpp */
 /* After an update Calypso keeps the old version until this one has been at its title once (launcher\Services\UpdateStep.cs): 20 seconds of pictures after the title's
  * first screen to read. A picture that takes longer than half a second counts for nothing, so a game that stands still is never taken for one that works. */
 std::string tm_root(void);              /* tm_pc_options_ui.cpp */
@@ -947,7 +947,7 @@ extern "C" void tm_hle_register_extra(void)
     tm_polish_install();
     tm_hud_start(); tm_perf_start(); tm_music_start();
     tm_frame_begin_install();
-    tm_sound_install(); tm_scene_sound_install();
+    tm_sound_install(); tm_scene_sound_install(); tm_mash_install(); tm_talon_install();
     tm_clock_hook_install();
     /* TM_POKE32=<addr hex>:<value hex>[,...]: overwrite 32-bit words of the loaded
      * image before any guest code runs (experiments on its constants). */

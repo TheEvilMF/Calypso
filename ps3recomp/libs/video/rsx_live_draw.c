@@ -17862,9 +17862,9 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
                         if (zdepth_snapshot(1 + i) && g.zdepths[i].pack) packed_depth = (int)i;
                         break;
                     }
-            if (packed_depth >= 0 && g_view_n && (t.format & TEX_FMT_UNNORM) && t.pitch == g.zdepths[packed_depth].pitch &&
+            if (packed_depth >= 0 && (t.format & TEX_FMT_UNNORM) && t.pitch == g.zdepths[packed_depth].pitch &&
                 (t.width < g.zdepths[packed_depth].snapshot_w || t.height < g.zdepths[packed_depth].snapshot_h)) {
-                const int vw = ld_view_zpack((u32)packed_depth, &t, 0, 0);      /* the upper view's part */
+                const int vw = ld_view_zpack((u32)packed_depth, &t, 0, 0);      /* its upper left corner: the first view of a split screen, or the small picture of a remote bomb, a ricochet, the Juggernaut (256x144), which showed the whole depth squeezed */
                 if (vw >= 0) { slots[u] = (u32)vw; g_ld_zdepth_srv_binds++; continue; }
             }
             if (packed_depth >= 0) {
@@ -18824,6 +18824,11 @@ static int make_depth_snapshot_pipeline(void)
 }
 
 /* The device, its queue and command list. 0; -1 no graphics card for Direct3D 12; -2 a card without the depth bounds test. */
+/* One graphics device at a time. The start picture (a D3D11 device on its own thread) and the renderer make theirs in the same moments, and NVIDIA's driver has
+ * one library for both: one start in some hundreds died in it with a call to address 0, before the first picture. Whoever comes second waits (some 0.1 s). */
+static SRWLOCK g_ld_device_gate = SRWLOCK_INIT;
+void rsx_device_gate(int in) { if (in) AcquireSRWLockExclusive(&g_ld_device_gate); else ReleaseSRWLockExclusive(&g_ld_device_gate); }
+
 static int ld_make_device(IDXGIFactory4** factory)
 {
     ld_ck_enable();
@@ -18832,8 +18837,10 @@ static int ld_make_device(IDXGIFactory4** factory)
     /* The high-performance adapter first, then the default one, then WARP
      * (rsx_d3d12_device.h); D3D12CreateDevice(NULL) alone is the integrated
      * GPU on a dual-GPU laptop. */
-    if (rsx_d3d12_create_device(*factory, &g.dev, "live renderer",
-                                DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE) < 0) {
+    rsx_device_gate(1);
+    const int made = rsx_d3d12_create_device(*factory, &g.dev, "live renderer", DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE);
+    rsx_device_gate(0);
+    if (made < 0) {
         (*factory)->lpVtbl->Release(*factory); *factory = NULL; return -1;
     }
 #if defined(YZ_PERF_PROFILE)

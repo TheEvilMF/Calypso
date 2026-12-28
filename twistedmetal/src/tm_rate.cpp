@@ -39,6 +39,7 @@ static bool rules() { return tm_rate_now.since != 0; }      /* on at all; tm_rat
 static void near_store(void);
 static void springs(double k);
 static void pickups(double k);
+static void crane(double k);
 
 static bool wanted()
 {
@@ -65,7 +66,7 @@ extern "C" double tm_rate_clock(double seconds, uint32_t places)
     if (!on) {
         passed = raw - tm_rate_now.behind; sum = 0;
         put(tm_rate_now.k, 1.0); put(tm_rate_now.ratio, 1.0); put(tm_rate_now.half, 0.5); put(tm_rate_now.since, 0.0);
-        put(tm_rate_now.tick, 1u); put(tm_rate_now.uneven, 0u); springs(1); pickups(1);
+        put(tm_rate_now.tick, 1u); put(tm_rate_now.uneven, 0u); springs(1); pickups(1); crane(1);
         return seconds;
     }
     seconds = std::min(seconds, LONGEST);
@@ -74,7 +75,7 @@ extern "C" double tm_rate_clock(double seconds, uint32_t places)
     sum += seconds; if (is != was || tm_rate_now.since == 0) put(tm_rate_now.since, sum);
     if (is != was) sum = 0;
     put(tm_rate_now.k, k); put(tm_rate_now.ratio, k / before); put(tm_rate_now.half, 1 - pow(0.5, k));
-    put(tm_rate_now.tick, (uint32_t)(is != was)); put(tm_rate_now.behind, raw - is); put(tm_rate_now.uneven, (uint32_t)(k != 1 || before != 1)); springs(before); pickups(k);
+    put(tm_rate_now.tick, (uint32_t)(is != was)); put(tm_rate_now.behind, raw - is); put(tm_rate_now.uneven, (uint32_t)(k != 1 || before != 1)); springs(before); pickups(k); crane(k);
     return seconds;
 }
 
@@ -231,6 +232,25 @@ static void pickups(double k)
     own[0] = k == 1 ? base[0] : (float)cos(turn * k); own[1] = k == 1 ? base[1] : (float)sin(turn * k); if (!memcmp(now, own, sizeof own)) return;
     const auto write = [](uint32_t to, float f) { uint32_t w; memcpy(&w, &f, 4); vm_write32(to, w); };
     write(STEP, own[0]); write(STEP + 4, -own[1]); write(STEP + 0x10, own[1]); write(STEP + 0x14, own[0]);
+}
+
+/* The crane with the clown's head, last fight of the story (level 13, the boss at 00FAFED0). What turns it after the player and lifts the head (3F958, 3F5A0, 3F220, 3EF90,
+ * 3EAC0) goes a fixed step in every picture: a 400th of a round, so 27 degrees a second on the console and 149 at 165 pictures a second; and its swaying (up to .005 of a round times a
+ * sine, +6DEC and its goal +6DF4) was added in every picture too. A player told of it: with the helicopter the head could not be reached any more. The steps stand as numbers in front of
+ * the code; here they become the part k of themselves, as the pickups' step above. Three of them also are the least step of the smoothing behind them (63F9C0), which has the time in it
+ * already (2k of it): with half of the number that comes out as k of the whole. In all other levels, and with k = 1, the game's own numbers stand there. TM_CRANE=0: as the title has it. */
+static void crane(double k)
+{
+    constexpr uint32_t SWAY = 0x00FB6CBCu, GOAL = 0x00FB6CC4u, FIRST = 0x00F37590u; struct Step { uint32_t at; bool half; float base; };
+    static Step all[] = { { 0x3F940u, false, 0 }, { 0x3F580u, false, 0 }, { 0x3F200u, true, 0 }, { 0x3EF80u, true, 0 }, { 0x3EAA0u, true, 0 } };
+    static const bool off = []{ const char* e = getenv("TM_CRANE"); return e && *e == '0'; }(); static double had = 1, sway, goal; static float gave[2];
+    const auto f = [](uint32_t at) { return as_float(vm_read32(at)); }; const auto write = [](uint32_t to, float v) { uint32_t w; memcpy(&w, &v, 4); vm_write32(to, w); };
+    const bool here = !off && (vm_read32(0x016519D4u) >> 8 & 0xFF) == 0x13; if (!here) k = 1; if (!here && had == 1 && !gave[0]) return;
+    for (Step& s : all) { if (!s.base) s.base = f(s.at); write(s.at, k == 1 ? s.base : (float)(s.base * (s.half ? std::max(k, .5) : k))); }
+    if (!here) { had = 1; gave[0] = gave[1] = 0; return; }      /* the boss is made anew with the next start of the level */
+    /* what the game has put there since the last picture is a whole one, unless it only went on from the part that stood there */
+    const float s = f(SWAY), g = f(GOAL); if (g != gave[1] || !gave[1]) goal = g; if (!gave[0] || s == f(FIRST)) sway = s; else if (s != gave[0]) sway = s / had;
+    write(SWAY, gave[0] = (float)(sway * k)); write(GOAL, gave[1] = (float)(goal * k)); had = k;
 }
 
 /* Wheels near the ground: a car loses a tenth of its speed along the ground's normal, once a picture. One that leaves the ground

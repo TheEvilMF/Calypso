@@ -87,9 +87,18 @@ def right(path, sha):
         return False
 
 
+def wine():
+    """Linux: Wine has a vcomp140.dll of its own, and Microsoft's is not in that package (tools/linux/make_player.py: MICROSOFT)"""
+    try:
+        return hasattr(ctypes.WinDLL('ntdll'), 'wine_get_version')
+    except (AttributeError, OSError):
+        return False
+
+
 def ensure_esrgan(dest, download):
     exe = os.path.join(dest, 'realesrgan-ncnn-vulkan.exe')
-    if all(right(os.path.join(dest, *f.split('/')), h) for f, h in ESRGAN_FILES.items()):
+    have = lambda f: os.path.exists(os.path.join(dest, *f.split('/')))
+    if all(right(os.path.join(dest, *f.split('/')), h) or f == 'vcomp140.dll' and not have(f) and wine() for f, h in ESRGAN_FILES.items()):
         return exe
     if talk:
         raise MISSING

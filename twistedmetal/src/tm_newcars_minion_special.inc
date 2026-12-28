@@ -57,6 +57,7 @@ void rider_ends(Game& f, Rider& r) { hush(f, MN_RIDER + 16u * (uint32_t)(&r - s_
 void rider_strikes(Game& f, Rider& r, V3 at, uint32_t v)      /* v: whom he has met, 0: a wall, the road */
 {
     Ground g; if (ground(f, at, 30, g)) at.z = g.z; const bool death = r.which == 3; const uint32_t me = r.of; const V3 way = flat(r.way); rsx_hit& h = room_for(s_hits, s_nhits); a3(h.at, at); a3(h.up, r.up); h.strength = death ? 1.f : .8f; h.which = r.which; h.seed = r.seed;
+    if (Special* s = find(me)) { volley(*s).said = 0; mn_words(); } hurt_things(f, me, at + V3{ 0, 0, 4 }, BY_NEAR, T_WIND, RIDE_DMG[r.which]);
     each_car([&](uint32_t c) {
         if (!enemy(me, c)) return; V3 out = place(c) - at; const bool direct = c == v; if (!direct && (len(flat(out)) > BY_NEAR + half_of(c, unit(flat(out))) || std::fabs(out.z) > 14 || !(free_line(f, at + V3{ 0, 0, 5 }, place(c) + V3{ 0, 0, 2 }) || object(f, vm_read16(f.local(0) + 0x2Au))))) return;
         mn_hurt(f, me, c, 0, direct ? RIDE_DMG[r.which] : RIDE_BY[r.which], at - way * 6); if (rf(c + V_SHIELD) > 0) return; burn(f, c, me, 0); rumble(f, c); shake(f, c, direct ? death ? 1.3f : .8f : .4f); if (hangs(c)) return;
@@ -109,6 +110,7 @@ void rider_rides(Game& f, Rider& r, float d)
     const V3 seg = flat(p - was); const float l = len(seg) + .001f, reach = r.which == 3 ? 4.5f : 3.2f; uint32_t hit = 0; float first_ = 1e9f; const V3 dir = l > .01f ? seg * (1 / l) : r.way;
     each_car([&](uint32_t v) { if (!enemy(r.of, v)) return; const V3 o = flat(place(v) - was); const float along = dot(o, dir), off_ = std::fabs(o.x * dir.y - o.y * dir.x), high = place(v).z - p.z; if (along + half_of(v, dir) * .8f < 0 || along - half_of(v, dir) * .8f > l || off_ > reach + .85f * half_of(v, V3{ dir.y, -dir.x, 0 }) || high > (r.which == 3 ? 26 : 18) || high < -6) return; if (along < first_) first_ = along, hit = v; });
     if (hit) { rider_strikes(f, r, was + dir * lim(first_, 0, l + 3), hit); return; }
+    if (boss_here() && hurt_things(f, r.of, p + V3{ 0, 0, 6 }, 8, T_WIND, RIDE_DMG[r.which], .05f) > 0) { rider_strikes(f, r, p, 0); return; }      /* a part of a boss */
     /* what stops him: only what both lines meet, breast high and higher; a post, a kerb, a low fence does not */
     if (l > .05f) { V3 stop{}; int shut = 0; for (int i = 0; i < 2; i++) { const V3 o = across * (i ? 2.2f : -2.2f) + V3{ 0, 0, i ? 6.f : 8.5f }; if (free_line(f, was + o, p + o + dir * 1.5f) || object(f, vm_read16(f.local(0) + 0x2Au))) break; stop = rv(f.local(0) + 0x40u) - o; shut++; } if (shut == 2) { stop.z = p.z; rider_strikes(f, r, stop - dir * 1.5f, 0); return; } }
     if (r.age >= r.land) { if (r.aimed) rider_strikes(f, r, r.at, 0); else r.gone = 0; }
@@ -150,6 +152,7 @@ void mark_placed(Game& f, Special& s, V3 at, float yaw)
 }
 void mark_throws(Game& f, Mark& k)      /* whoever is in the pillar, whether he stood there or drives in: once */
 {
+    if (Special* s = find(k.of); s && boss_here()) { volley(*s).said = 1; mn_words(); hurt_things(f, k.of, k.at + V3{ 0, 0, 6 }, MARK_WIDE, T_WIND, MARK_DMG[0], 6); }
     each_car([&](uint32_t v) {
         const uint32_t bit = 1u << (player(v) & 31u); if (k.had & bit || !enemy(k.of, v)) return; const V3 r = place(v) - k.at; const float l = len(flat(r)), high = k.roof > 0 ? k.roof : MARK_HIGH; if (l > MARK_WIDE + 3 || r.z < -5 - .4f * l || r.z > high) return; k.had |= bit;
         mn_hurt(f, k.of, v, 1, MARK_DMG[0] + (MARK_DMG[1] - MARK_DMG[0]) * lim(l / MARK_WIDE, 0, 1), k.at); if (rf(v + V_SHIELD) > 0) { tell("the mark of player %u does nothing to player %u: his shield", player(k.of), player(v)); return; }

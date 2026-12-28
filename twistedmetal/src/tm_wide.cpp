@@ -100,6 +100,10 @@ float wanted()
 }
 }
 
+/* Where the pictures of the weapons stand, as slopes from the camera (15F740; nine numbers for each player, three layouts of the screen): the sparks of a thing picked up
+ * fly there, two feet before the camera. Made for the title's own field of view: with a wider one they came together beside the picture. */
+static const uint32_t SLOT = 0x00F3F95Cu; enum { SLOTS = 3 * 4 * 9 };
+
 double tm_fov_share(int percent) { return percent >= 50 && percent <= 200 ? percent / 100.0 : 1.0; }
 void tm_fov_set(int percent) { s_more_want = tm_fov_share(percent); }      /* the options page */
 double tm_fov_now(void) { return s_more; }      /* as the cameras have it in this picture */
@@ -123,7 +127,12 @@ void tm_wide_frame(ppu_context* ctx)
     ppu_context* c = (ppu_context*)malloc(sizeof *ctx); if (!c) return;
     memcpy(c, ctx, sizeof *ctx); s_new_in_pause = paused();
     if (more != s_more) { s_again = true;      /* the HUD's 3D parts stand 20 feet x these two before the camera: with this they keep their size */
-        s_more = more; wf(0x00137AF4u, (float)(1 / more)); wf(0x000D6D30u, (float)(1 / more)); fprintf(stderr, "[wide] field of view %.0f %%\n", more * 100); }
+        s_more = more; wf(0x00137AF4u, (float)(1 / more)); wf(0x000D6D30u, (float)(1 / more));
+        /* Not 0x2052C, 0x17124C, 0x17F5F0, 0x137E98, which look alike: the bars of the bosses and of the story's special events stand right with the title's 1 at every field of
+         * view, and with another number they are drawn in another order (the second boss's green went pale). The arrow of F8918 is never made (0xF492BC). */
+        static float slot[SLOTS]; if (!slot[0]) for (int i = 0; i < SLOTS; i++) slot[i] = rf(SLOT + 4 * (uint32_t)i);
+        for (int i = 0; i < SLOTS; i++) wf(SLOT + 4 * (uint32_t)i, (float)(slot[i] * more));
+        fprintf(stderr, "[wide] field of view %.0f %%\n", more * 100); }
     wf(SHAPE, s); ctx->gpr[3] = vm_read32(LAYOUT); func_006C02C0(ctx); s_again = false;
     memcpy(ctx, c, sizeof *ctx); free(c);
     if (std::fabs(s - now) < 0.0002f) return;

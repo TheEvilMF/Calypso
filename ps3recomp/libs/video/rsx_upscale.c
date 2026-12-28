@@ -60,7 +60,7 @@ static struct {
     ID3D12Resource *sums, *zero, *back[4]; struct { uint32_t frame; uint8_t of[UPM_NUMBERS]; } meta[4]; uint32_t n_back; tally_t sum[G_N]; int n_sum;
     float bias[8]; int bias_at;                              /* 1 .. 4: of the quality steps; 5 .. 7: of the test key */
     /* the library */
-    uint32_t ow, ohh, oq; int fresh, shown, smooth; float expo, expo_in; LARGE_INTEGER t_call; float gpu_ms; uint32_t called; int many, full;       /* many: more than one player's view; full: so the scene has the picture's size, whatever step was chosen */
+    uint32_t ow, ohh, oq; int fresh, shown, smooth; float expo, expo_in; LARGE_INTEGER t_call; float gpu_ms; uint32_t called; int many, blind, full;       /* many: more than one player's view; full: so the scene has the picture's size, whatever step was chosen */
     /* the log */
     uint32_t scenes, ran, no_table, torn, cuts, resets, unknown, lost; int most_own, refused, clash; double us; LARGE_INTEGER hz;
 } U = { .jitter = 1, .own = 1, .gain = 4.0f, .bias = { 0.0f, -1.0f }, .bias_at = 1, .fresh = 1, .expo = 1.0f };
@@ -366,7 +366,9 @@ void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready)
 static void scene_begins(void)
 {
     U.phase = PH_SCENE; g_ups_scene = 1; U.scenes++; memset(U.numbered, 0, sizeof U.numbered); U.covered = 0;
-    U.many = U.have_table && U.table[U.t].views > 1;
+    /* Another size drops the table with the pictures: what is not known in this scene stays as it was. (It counted as one player: in split screen the scene went from the
+     * small size to the full one and back in every picture, each time with new targets: 134 pictures a second alone, 35 with two players.) */
+    if (U.have_table) { U.many = U.table[U.t].views > 1; U.blind = 0; } else if (++U.blind > 60) U.many = 0;
     U.asks = U.have_table && target(T_NUM) && target(T_MOT) && target(T_OUT) && target(T_COVER) && (U.kind == UPS_TEST || (!U.many && !U.full && target(T_LIB) && target(T_EXPO)));      /* jitter and numbers of ours only in a frame that will surely be put right again */
     U.gx = U.gy = 0.0f;
     if (!U.asks) return;

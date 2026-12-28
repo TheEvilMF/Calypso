@@ -47,6 +47,7 @@ const wchar_t* tm_page_font(IDWriteFactory* dw);      /* tm_page_draw.cpp */
 #pragma comment(lib, "gdi32")
 #pragma comment(lib, "user32")
 #include "ps3emu/ps3types.h"
+extern "C" void rsx_device_gate(int in);
 extern "C" {
 #include "../../ps3recomp/libs/input/pad_hid.h"
 int ps3_savedata_busy(void);          /* cellSaveData.c */
@@ -216,8 +217,10 @@ struct Picture {
     bool device()
     {
         const UINT fl = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;      /* one thread, no more */
-        if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, fl, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx)) &&
-            FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, fl, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx))) return false;
+        rsx_device_gate(1);     /* never in the same moment as the renderer's: the driver does not bear it (rsx_live_draw.c) */
+        const bool made = SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, fl, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx)) ||
+            SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, fl, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx));
+        rsx_device_gate(0); if (!made) return false;
         ComPtr<IDXGIDevice1> dx; if (FAILED(dev.As(&dx)) || FAILED(dx->GetAdapter(&adapter))) return false;
         dx->SetMaximumFrameLatency(1); dx->SetGPUThreadPriority(7); return true;      /* very little work, but on time */
     }

@@ -6,6 +6,8 @@
  *
  * Here the scene's two sounds are looked at while it waits. One that is gone is given back to the title as "not made yet", and its own next look makes it anew. And no scene waits
  * longer than WAITS: it goes on without what is missing. The time while the picture is still being faded in does not count, the title waits for that too.
+ * The scene with the health truck or the Juggernaut has no end of its own: the script asks once a frame "is it there?" (5B3C4) and goes on after 200 times yes. That was 6.7 s at the
+ * title's 30 frames a second and 1.2 s at 165: the picture was gone before the voice had said how it works. The answer is yes thirty times a second now, however many frames there are.
  * TM_SCENE_SOUND=0: as the title has it.
  * TM_SCENE_TEST=<file> (testing): 1 in it = the voice of the next scene is stopped once while the scene waits, 2 = it never gets ready. The file is emptied then.
  */
@@ -25,7 +27,7 @@ constexpr uint32_t THERE = 0x009C3378u, STREAMS = 0x009C406Cu, STREAM = 0x009C3F
 constexpr uint32_t LOCK = 0x009F084Cu, FIND = 0x009F0714u, UNLOCK = 0x009F07BCu, FADE = 0x0010D4D4u, FADER = 0x00F5A498u;
 constexpr double WAITS = 3.0, GONE = 0.3, NEVER = 1.0;      /* seconds: the longest wait; a stream that was there and is not; one that never came */
 
-tm_ppu_fn s_semi, s_pager;
+tm_ppu_fn s_semi, s_pager, s_there;
 struct Wait { ULONGLONG at; double all; double gone[2]; bool seen[2]; int again[2]; char test; } s_w;
 
 bool missing(int i) { return vm_read8(k_sound[i].name) && !vm_read8(k_sound[i].ready); }
@@ -61,6 +63,15 @@ void wait(ppu_context* ctx, tm_ppu_fn title)
         drop(f, i); vm_write8(k_sound[i].ready, 1); }
     s_w.test = '0';      /* the title's next look finds both ready and starts the scene */
 }
+void there(ppu_context* ctx)
+{
+    static LARGE_INTEGER rate, at; static double have; constexpr double STEP = 1.0 / 30.0;
+    s_there(ctx); drain(ctx); if (!(ctx->gpr[3] & 0xFFu)) { at.QuadPart = 0; return; }
+    if (!rate.QuadPart) QueryPerformanceFrequency(&rate);
+    LARGE_INTEGER now; QueryPerformanceCounter(&now); const double past = at.QuadPart ? (double)(now.QuadPart - at.QuadPart) / (double)rate.QuadPart : 1.0; at = now;
+    if (past > 0.5) { have = 0; return; }      /* another scene, or the first look */
+    have += past < 0.1 ? past : 0.1; if (have < STEP) ctx->gpr[3] = 0; else have = have - STEP < STEP ? have - STEP : STEP;
+}
 void semi(ppu_context* ctx) { wait(ctx, s_semi); }
 void pager(ppu_context* ctx) { wait(ctx, s_pager); }
 }
@@ -70,4 +81,5 @@ void tm_scene_sound_install(void)
     if (const char* e = getenv("TM_SCENE_SOUND"); e && e[0] == '0') return;
     if ((s_semi = ppu_lookup_function(0x0005BCB0u))) ppu_register_function(0x0005BCB0u, semi);
     if ((s_pager = ppu_lookup_function(0x0005BD48u))) ppu_register_function(0x0005BD48u, pager);
+    if ((s_there = ppu_lookup_function(0x0005B3C4u))) ppu_register_function(0x0005B3C4u, there);
 }

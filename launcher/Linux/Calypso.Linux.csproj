@@ -13,7 +13,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>1.1.6</Version>
+    <Version>1.1.7</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DefineConstants>$(DefineConstants);LINUX</DefineConstants>
     <DefineConstants Condition="'$(UpdateTest)' == '1'">$(DefineConstants);UPDATE_TEST</DefineConstants>

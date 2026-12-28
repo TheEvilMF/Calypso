@@ -156,7 +156,7 @@ void skull_bursts(Game& f, Special& s, Skull& k)
         V3 out = r; out.z = 0; out = unit(out); const V3 was = speed(v), spin = turning(v); hurt(f, s.veh, v, T_ARC, his ? SKULL_DMG : SKULL_BY, c); rumble(f, v); shake(f, v, his ? 1.f : .6f);
         if (his) { const float how = rd(v + V_TYPE) == 909 ? .5f : 1 /* with a trailer */; out = throw_way(f, s.veh, v); speeds(f, v, (out * SKULL_OUT + V3{ 0, 0, SKULL_UP }) * how, V3{ 1.5f * out.y, -1.5f * out.x, 4 } * (how < 1 ? 0 : 1)); burn(f, v, s.veh, 1); tell("the skull of player %u throws player %u: %.0f %.0f %.0f ft/s", player(s.veh), player(v), out.x * SKULL_OUT, out.y * SKULL_OUT, SKULL_UP); }
         else speeds(f, v, was + out * 38 + V3{ 0, 0, 18 }, spin + V3{ 0, 0, 2 }); });
-    shake(f, s.veh, .35f); rumble(f, s.veh);
+    hurt_things(f, s.veh, c, SKULL_REACH, T_ARC, held ? SKULL_BY : SKULL_DMG, 1); shake(f, s.veh, .35f); rumble(f, s.veh);
     noise_at(f, s.veh, BANG, c, 1); noise_at(f, s.veh, storm_sound(BLOW), c, 1, -.4f); noise_at(f, s.veh, shot_sounds(0xB, 0x54), c, 1); noise_at(f, s.veh, storm_sound(ERUPTS), c, .9f);
     if (!s_bone) { puff(f, 0xBB, c, 1.5f); puff(f, 0x14, c, 3); puff(f, 0x12, c, 2.5f); puff(f, 0x5C, c, 2); puff(f, 0x53, V3{ c.x, c.y, k.ground + .5f }, 1.5f); }
 }
@@ -230,6 +230,8 @@ void skull_tick(Game& f, Special& s, Skull& k, float d)
     if (s.st == SKULL) {
         skull_looks(f, s, k, 0, d);
         if (k.age > WHIP_FROM && own(s.veh)) { V3 to; if (const uint32_t v = whipped(f, s, k, to)) { skull_place(s, to); rumble(f, s.veh); enter(f, s, DRAG, handle(f, v)); return; } }
+        /* a part of a boss on its way: it bursts there (the burst itself is then too late for the same part) */
+        if (own(s.veh) && boss_here() && hurt_things(f, s.veh, k.at, 9, T_ARC, SKULL_DMG, 1.5f) > 0) { enter(f, s, BURSTS); return; }
         if (k.age >= (own(s.veh) ? SKULL_LIFE : SKULL_LIFE + .4f)) enter(f, s, BURSTS, 0, !own(s.veh));
         return; }
     const uint32_t v = object(f, s.target), held = v && v == k.held && alive(v) ? v : 0; skull_looks(f, s, k, held, d); if (held) k.over = lim(k.over + d / .7f, 0, 1);
@@ -261,6 +263,7 @@ void turbine_tick(Game& f, Special& s, float d)
         for (; s.tick <= s.t; s.tick += .2f) if (j.heat > .5f) each_car([&](uint32_t c) {      /* who is in the jet? The victim's PC takes his points */
             if (!enemy(v, c) || rf(c + V_SHIELD) > 0) return; float& had = s.jet[player(c) & 15u]; const V3 r = place(c) - out_there(v, LENS); const float back = -dot(r, front(v)); const V3 off_ = r + front(v) * back; if (back < 0 || back > JET_LONG + 6 || len(off_) > 6 + .12f * back || !free_line(f, place(v) + V3{ 0, 0, 2 }, place(c) + V3{ 0, 0, 2 })) return;
             burn(f, c, v, 1); if (had < JET_MOST) { had += JET_DMG; hurt(f, v, c, T_ARC, JET_DMG, place(v)); } });
+        hurt_things(f, v, place(v) + front(v) * 10, 9, T_ARC, PUSH_DMG, PUSH_TIME + 1);
         glow(f, s, out_there(v, LENS + V3{ 0, -5, 1 }), V3{ 3.2f, 1.35f, .45f } * (j.heat * (.85f + .15f * std::sin(s.t * 47))), 55, 0); }
     if (!s_bone) {      /* the program's own fire for the jet: a cone out of the lens */
         const uint32_t m = PLACE + 0x40u * slot_of(s); const V3 a = side(v), b = up(v), c = front(v) * -1, p = out_there(v, LENS); wv(m, a); wv(m + 16, b); wv(m + 32, c); wv(m + 48, p, 1);

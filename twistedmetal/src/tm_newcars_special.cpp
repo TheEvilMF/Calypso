@@ -253,6 +253,23 @@ void hurt(Game& f, uint32_t from, uint32_t v, uint32_t type, float points, V3 so
     vm_write16(e + 0x50, (uint16_t)type); vm_write8(e + 0x52, 0xFF); vm_write8(e + 0x54, 0xFF); vm_write8(e + 0x57, 0xB0); f.virt(v, 0x14, { e });
     tell("player %u hurts player %u: type %02X, %.1f, health %.1f -> %.1f", player(from), player(v), type, points * k, before, rf(v + V_HEALTH));
 }
+/* The parts of the story's bosses (the clown's head, the crane's cabin and their like) are no cars. Every blow of the program asks which bodies are within its reach (0x643318, as at 0x2DE0F0) and gives each of them its block; our specials
+ * looked for cars only and did nothing to a boss (until 1.1.6). Once in `again` seconds for each part; in the three boss levels of the story only. Returns how many were hit. */
+bool boss_here() { return !net() && vm_read8(0x16519D5u) == 7 && vm_read8(0x16519D6u) >= 0x11 && vm_read8(0x16519D6u) <= 0x13; }
+int hurt_things(Game& f, uint32_t from, V3 c, float reach, uint32_t type, float points, float again = .2f)
+{
+    struct Had { uint32_t of, what; double until; }; static Had had[32]; static int next; if (!boss_here() || !own(from)) return 0;
+    Game g(f.c, 0x900); constexpr uint32_t MOST = 14; const uint32_t hits = g.local(0xC0), e = g.local(0x20); for (uint32_t i = 0; i < MOST; i++) vm_write8(hits + 0x50 * i, 0);
+    const int n = (int)g.go(0x643318u, { hi(c), lo(c), 0, hits, MOST, 0xFFFFFFFF00040000ull }, { reach, 0, 1 }); int hit = 0;
+    for (int i = 0; i < n && i < (int)MOST; i++) {
+        const uint32_t h = hits + 0x50u * (uint32_t)i, id = vm_read8(h) ? vm_read16(h + 0xA) : 0, o = id ? g.go(0x13E468u, { id }) : 0; if (!o || vm_read16(o + 4) == 2) continue;
+        if (!rd(o + 8) && (vm_read16(o + 4) != 7 || vm_read16(rd(o + 0x2C) + 4) == 0x46)) continue; const uint32_t at = rd(o + 8) ? rd(o + 8) + 0x40 : g.virt(o, 0x10); if (!at) continue;
+        bool was = false; for (auto& q : had) was |= q.of == from && q.what == id && now() < q.until && q.until < now() + 20; if (was) continue; had[next++ & 31] = { from, id, now() + again };
+        name(from, type); for (uint32_t j = 0; j < 0x80; j += 4) wr(e + j, 0); const V3 way = unit(c - rv(at));
+        wf(e, points); wr(e + 8, from); wr(e + 0xC, from + V_SPECIAL); wv(e + 0x10, way * -.01f + V3{ 0, 0, .01f }); wv(e + 0x30, rv(at), 1); vm_write16(e + 0x50, (uint16_t)type); vm_write8(e + 0x52, 0xFF); vm_write8(e + 0x54, 0xFF); vm_write8(e + 0x57, 0xB0);
+        tell("player %u hurts a thing: handle %u, kind %u, table %08X, type %02X, %.1f, %.0f ft away", player(from), id, vm_read16(o + 4), rd(o), type, points, len(c - rv(at))); g.virt(o, 0x14, { e }); hit++; }
+    return hit;
+}
 void speeds(Game& f, uint32_t v, V3 vel, V3 spin) { const uint32_t p = f.local(0x100); wv(p, vel); f.virt(v, 0x1E8, { p }); wv(p, spin); f.virt(v, 0x1EC, { p }); }
 void move(Game& f, uint32_t v, V3 vel, V3 spin) { if (on_wheels(v)) speeds(f, v, vel, spin); }      /* Talon is not pushed, a copy is, on every PC */
 void twitch(Game& f, uint32_t v) { move(f, v, speed(v) + V3{ 0, 0, 1.5f }, turning(v) + side(v) * (chance() - .5f) + front(v) * (chance() - .5f)); }      /* the car jerks under a surge, but its driver keeps the wheel */
@@ -442,12 +459,15 @@ void c8_input(Game& f, Special& s, bool down, bool edge, bool alt, bool rear)
 {
     if (link(s.st)) { s.gap += dt(); if ((edge && s.gap >= SURGE_FAST) || (down && s.gap >= SURGE_SLOW)) { s.gap = 0; enter(f, s, s.st == LINK_A ? LINK_B : LINK_A); } return; }
     if (s.st == CHARGE) {
-        if (down && s.t < TOO_LONG) return; const uint32_t v = nearest(f, s.veh, SURGE_REACH, SURGE_CONE, s.rear ? -1.f : 1.f); if (!v) { enter(f, s, IDLE); nobody(f, s); return; }
+        if (down && s.t < TOO_LONG) return; const uint32_t v = nearest(f, s.veh, SURGE_REACH, SURGE_CONE, s.rear ? -1.f : 1.f);
         const int st = s.t >= TOO_LONG || s.t < TOO_SHORT ? BURST_WEAK : s.t >= MAX_FROM && s.t <= MAX_TO ? BURST_MAX : BURST;
+        const bool boss = hurt_things(f, s.veh, place(s.veh) + front(s.veh) * (s.rear ? -75.f : 75.f), 75, T_ARC, BURST_DMG[st - BURST], 1) > 0; if (!v && !boss) { enter(f, s, IDLE); nobody(f, s); return; }
+        if (!v) { take_round(f, s); rumble(f, s.veh); sound(f, s, DISCHARGE, true); sound(f, s, SHOCK, true); puff(f, 0x12, out_there(s.veh, knot(s.rear)), 1.2f); done(f, s); return; }
         take_round(f, s); if (st == BURST_MAX) say(f, s.veh, MAX, true); rumble(f, s.veh); enter(f, s, st, handle(f, v)); return; }
     if (s.st >= LINK_A || s.wait > 0 || !edge || rounds(f, s) < 1) return;
     if (alt) { enter(f, s, CHARGE, rear); return; }
-    const uint32_t v = nearest(f, s.veh, LINK_REACH); if (!v) { nobody(f, s); return; }
+    const uint32_t v = nearest(f, s.veh, LINK_REACH); const bool boss = hurt_things(f, s.veh, place(s.veh), LINK_REACH, T_ARC, LINK_DMG * (LINK_TIME / LINK_TICK), 1) > 0; if (!v && !boss) { nobody(f, s); return; }
+    if (!v) { take_round(f, s); rumble(f, s.veh); sound(f, s, ZAP, true); puff(f, SPARKS, place(s.veh) + V3{ 0, 0, 4 }, 1); done(f, s); return; }
     take_round(f, s); s.gap = 0; rumble(f, s.veh); enter(f, s, LINK_A, handle(f, v));
 }
 
@@ -722,7 +742,7 @@ void pass_by(Game& f)
     for (uint32_t i = 0; i < n; i++) {
         Pass& p = s_pass[i]; const uint32_t v = rd(CARS + 4 * i), b = v ? rigid(v) : 0; if (p.veh && (p.veh != v || p.body != b)) p = {}; if (!b) continue;
         uint32_t of = 0; bool blows = false; for (const auto& s : s_all) if (s.veh && s.car == TWISTER && s.veh != v) for (int k = 0; k < s.ngot; k++) if (s.got[k].veh == v && !blows) of = s.veh, blows = in_her_eye(s.veh);
-        /* The bucket goes before a storm. A storm that is over keeps its list until her next one: Mr. Slam, thrown by it once, kept the numbers of HER group for minutes, met whom he held, and was pushed with 50 to 117 ft/s in every tick of every hold (2026-12-25) */
+        /* The bucket goes before a storm. A storm that is over kept its list until her next one (until 1.1.6): Mr. Slam, thrown by it once, kept the numbers of HER group for minutes, met whom he held, and was pushed with 50 to 117 ft/s in every tick of every hold (2026-12-25) */
         const Special* me = find(v); const bool slam = me && me->car == SLAM, has = slam && grips(*me); bool had = has; if (slam) for (const auto& q : s_pass) had |= q.veh && q.of == v;      /* he holds somebody; or whom he threw is still beside him */
         if (const uint32_t l = lifter(v)) of = l; else if (has || (had && !blows)) of = 0; else if (of && !blows && p.of && p.of != of && alive(p.of)) if (const Special* q = find(p.of); q && q->car == SLAM && len(place(v) - place(p.of)) < 24) of = p.of;
         if (!of && !had && p.of && alive(p.of)) if (const float away = len(place(v) - place(p.of)); away < 24 || (away < 90 && !alive(v) && in_her_eye(p.of))) of = p.of;      /* still beside her, a wreck too: who dies in the storm
@@ -741,10 +761,14 @@ void pass_by(Game& f)
 void tw_tick(Game& f, Special& s, float d)
 {
     const bool spin = link(s.st); s.tilt = lim(s.tilt + d / (spin && s.t < SPIN_TIME ? RISE : -SETTLE), 0, 1);
+    if (!in_her_eye(s.veh)) for (int i = 0; i < s.ngot;) { Catch& k = s.got[i]; if (!alive(k.veh) || !k.done || (k.rest -= d) <= 0) s.got[i] = s.got[--s.ngot]; else i++; }      /* the storm is over: its list ends too. Until 1.1.6 it lasted to her next storm, and whoever had been in one drove right through her (pass_by) */
     if (s.st < SPIN_A || s.over) return;
     const V3 c = eye(s); if ((spin && s.t < SPIN_TIME) || s.st == CYCLONE || s.st == DEVIL) { s.angle = std::fmod(s.angle + 6.28319f / ROUND * d, 6.28319f); Took took; const V3 p = foot(f, s, d); upright(PLACE + 0x40u * slot_of(s), p); funnel(s, p, d); storm_life(f, s, d); }
     if (spin && s.t > RISE && s.t < SPIN_TIME) whirl(f, s, c + V3{ 0, 0, 2 }, { SPIN_REACH, SPIN_RING, SPIN_HIGH, 8, ROUND, SPIN_DMG + TAP_DMG * (float)s.taps }, d);
     if (s.st == CYCLONE) whirl(f, s, c + V3{ 0, 0, 2 }, { CYC_REACH, CYC_RING, CYC_HIGH, CYC_MOST, 0, CYC_DMG }, d);
+    if (spin && s.t > RISE + ROUND && s.t < SPIN_TIME) hurt_things(f, s.veh, c, SPIN_REACH, T_WIND, SPIN_DMG + TAP_DMG * (float)s.taps, SPIN_TIME + 1);
+    if (s.st == CYCLONE) hurt_things(f, s.veh, c, CYC_REACH, T_WIND, CYC_DMG + CYC_THROW, CYC_TIME + 1);
+    if (s.st == DEVIL) hurt_things(f, s.veh, s.devil, DEVIL_REACH, T_WIND, DEVIL_DMG, DEVIL_TIME + 1);
     if ((spin || s.st == CYCLONE) && own(s.veh) && shocked(s.veh)) { done(f, s, DOWN); return; }
     if ((spin && s.t >= SPIN_TIME) || (s.st == CYCLONE && s.t >= CYC_TIME)) let_go(f, s, PAUSE);
     if (s.st == DEVIL) each_car([&](uint32_t v) {

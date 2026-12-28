@@ -74,6 +74,7 @@ extern "C" const char* g_last_hle_name;
 
 extern "C" __declspec(thread) ppu_context* g_active_ctx;
 extern "C" void cellPad_at_end(void);
+extern "C" int spu_landing_stack(void* context);      /* spu_channels.c */
 static LONG WINAPI tm_crash_filter(EXCEPTION_POINTERS* ep)
 {
     EXCEPTION_RECORD* er = ep->ExceptionRecord;
@@ -83,7 +84,7 @@ static LONG WINAPI tm_crash_filter(EXCEPTION_POINTERS* ep)
             g_last_hle_nid, g_last_hle_name ? g_last_hle_name : "");
     if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2)
         fprintf(stderr, "[CRASH] %s fault address 0x%llX\n",
-                er->ExceptionInformation[0] ? "write" : "read",
+                er->ExceptionInformation[0] == 8 ? "call," : er->ExceptionInformation[0] ? "write" : "read",
                 (unsigned long long)er->ExceptionInformation[1]);
     if (g_active_ctx) fprintf(stderr, "[CRASH] guest ctr=0x%08X lr=0x%08X r3=0x%08X\n",
           (uint32_t)g_active_ctx->ctr, (uint32_t)g_active_ctx->lr, (uint32_t)g_active_ctx->gpr[3]);
@@ -96,7 +97,14 @@ static LONG WINAPI tm_crash_filter(EXCEPTION_POINTERS* ep)
             (unsigned long long)((char*)er->ExceptionAddress - (char*)mod));
     /* The call stack from where it happened (#0). */
     void* frames[32]; char name[160];
-    USHORT n = ps3_backtrace_from(ep->ContextRecord, 32, frames);
+    CONTEXT at = *ep->ContextRecord;
+    if (at.Rip == 0 || (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2 && er->ExceptionInformation[0] == 8)) {      /* a call to nowhere: there is no code to walk from. Who called stands on top of the stack */
+        SIZE_T got = 0; DWORD64 back = 0;
+        if (ReadProcessMemory(GetCurrentProcess(), (const void*)at.Rsp, &back, 8, &got) && got == 8 && back) { at.Rip = back; at.Rsp += 8; fprintf(stderr, "[CRASH] a call to nowhere, from:\n"); } }
+    { PWSTR what = NULL; char w[80] = ""; using name_fn = HRESULT(WINAPI*)(HANDLE, PWSTR*);      /* Windows 10 1607 */
+      if (const auto f = (name_fn)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetThreadDescription"); f && SUCCEEDED(f(GetCurrentThread(), &what)) && what) { WideCharToMultiByte(CP_UTF8, 0, what, -1, w, sizeof w - 1, NULL, NULL); LocalFree(what); }
+      fprintf(stderr, "[CRASH] thread %lu %s%s\n", GetCurrentThreadId(), w, g_active_ctx ? "" : " (none of the game's own)"); }
+    USHORT n = ps3_backtrace_from(&at, 32, frames);
     for (USHORT i = 0; i < n; i++) fprintf(stderr, "[CRASH]   #%-2u %s\n", i, ps3_code_name(frames[i], name, sizeof name));
     cellPad_at_end();      /* a controller must not rattle on, Windows' key helpers are the player's again */
     fflush(stderr);
@@ -1911,6 +1919,7 @@ int main(int argc, char** argv)
     SetUnhandledExceptionFilter(tm_crash_filter);
     AddVectoredExceptionHandler(0 /*last*/, [](EXCEPTION_POINTERS* ep)->LONG{
         if (ep->ExceptionRecord->ExceptionCode == 0xC00000FDu /*STACK_OVERFLOW*/) {
+            if (spu_landing_stack(ep->ContextRecord)) return EXCEPTION_CONTINUE_EXECUTION;      /* one sound job ends, not the game */
             fprintf(stderr,"\n[STACKOVERFLOW] infinite recursion detected; backtrace (RVAs):\n");
             void* fr[62]; char name[160]; USHORT n=ps3_backtrace_from(ep->ContextRecord,62,fr);
             for(USHORT i=0;i<n;i++) fprintf(stderr," %s",ps3_code_name(fr[i],name,sizeof name));

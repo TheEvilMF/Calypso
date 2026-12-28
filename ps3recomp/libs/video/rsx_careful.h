@@ -15,8 +15,9 @@
  *
  * Without LD_CAREFUL the program decides, by steps:
  *   0  the usual way
- *   1  lists, states, bounds: what costs next to nothing. An AMD card with AMD's own driver (on Linux it is another one) begins here (LD_CAREFUL_AMD)
- *   2  waits as well. The picture is the same in 0, 1 and 2
+ *   1  lists, states: what costs next to nothing. An AMD card with AMD's own driver (on Linux it is another one) begins here (LD_CAREFUL_AMD).
+ *      Not bounds: on AMD cards it puts stripes into the light (three players with 1.1.4 to 1.1.6; gone with states,lists, 2026-12-27). Not seen on an NVIDIA card
+ *   2  bounds and waits as well
  *   3  counts as well
  * When a card went away, a note beside the shaders says so, and the next start goes one step further. The note belongs to the card: it stays through a
  * new driver and a new version, for a step that holds is worth more than the speed. Back: LD_CAREFUL=none, or without the note; and with a higher
@@ -34,7 +35,7 @@ static int ld_wine(void);                             /* rsx_wine.h */
 enum { LC_BOUNDS = 1, LC_COUNTS = 2, LC_WAITS = 4, LC_STATES = 8, LC_RECORD = 16, LC_LISTS = 32, LC_N = 6 };
 #define LD_CAREFUL_AMD 1      /* the step an AMD card begins with; 0: it is played as every other one until it stops */
 static const char* const g_careful_word[LC_N] = { "bounds", "counts", "waits", "states", "record", "lists" };
-static const u32 g_careful_step[] = { 0, LC_LISTS | LC_STATES | LC_BOUNDS, LC_LISTS | LC_STATES | LC_BOUNDS | LC_WAITS, LC_LISTS | LC_STATES | LC_BOUNDS | LC_WAITS | LC_COUNTS };
+static const u32 g_careful_step[] = { 0, LC_LISTS | LC_STATES, LC_LISTS | LC_STATES | LC_BOUNDS | LC_WAITS, LC_LISTS | LC_STATES | LC_BOUNDS | LC_WAITS | LC_COUNTS };
 #define LD_CAREFUL_STEPS 3
 static struct { int read, by_hand, step; u32 words; char card[96], note[RSX_STORE_PATH]; } g_careful;
 

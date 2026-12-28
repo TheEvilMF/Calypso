@@ -147,6 +147,7 @@ void strike(Game& f, Special& s, int n, bool late)      /* late: made up for, it
     if (late) { if (v && alive(v)) hurt(f, s.veh, v, T_WIND, SLAM_DMG, place(s.veh)); return; }
     V3 at, up_; const bool road = under_teeth(f, s, at, up_), has = v && grips(s) && slam_of(v) == &s;
     if (road) { quake(f, at, up_, front(s.veh), has ? .75f + .125f * (float)n : .35f, seed_of(s, n)); if (has) blow_sounds(f, s, n, at); else noise_at(f, s.veh, storm_sound(ERUPTS), at, .5f, .3f); flash(g, at, has ? 1.f : .4f); }
+    hurt_things(f, s.veh, at, BY_REACH, T_WIND, SLAM_DMG);
     near_shake(f, at, has ? .8f + .15f * (float)n : .3f); hop(f, s.veh, has ? 9.f + 1.5f * (float)n : 4.f, has ? -1.5f - .2f * (float)n : -.6f); if (!has) return;
     hurt(f, s.veh, v, T_WIND, SLAM_DMG, at); shake(f, v, 1.1f); rumble(f, v); puff(f, 0x7E, place(v) + V3{ 0, 0, 1.5f }, 1.3f); puff(f, 0x15, place(v) + V3{ 0, 0, 1 }, 1.4f); if (alive(v) && road) bystanders(f, s, at, v, BY_DMG, BY_REACH);
 }
@@ -238,7 +239,7 @@ void slams_on(Game& f, float d)
     int n = 0; for (int i = 0; i < s_nblows; i++) { s_blows[i].age += d; if (s_blows[i].age < CRACK_STAYS) { if (n != i) s_blows[n] = s_blows[i]; n++; } } s_nblows = n;
     for (auto& k : s_cracks) if (k.on) {
         k.c.age += d; k.c.gone = lim((k.c.age - 5.2f) / 1.4f, 0, 1); if (k.c.age > CRACK_STAYS) { k = Crack{}; continue; } if (k.c.age > 1.4f) continue;
-        k.was = k.c.reach; k.c.reach = lim(TEAR * k.c.age, 0, k.long_); if (k.c.reach > k.was || k.c.age <= d * 1.5f) crack_throws(f, k, k.was, k.c.reach);
+        k.was = k.c.reach; k.c.reach = lim(TEAR * k.c.age, 0, k.long_); if (k.c.reach > k.was || k.c.age <= d * 1.5f) crack_throws(f, k, k.was, k.c.reach), hurt_things(f, k.of, crack_at(k, k.c.reach) + V3{ 0, 0, 3 }, 9, T_WIND, CRACK_DMG[0], 4);
         const V3 at = crack_at(k, k.c.reach); Special* s = find(k.of); if (s && s->st == S_ROAD) wv(PLACE + 0x40u * slot_of(*s) + 0x30, at, 1);
         while (k.puffed * CRACK_STEP <= k.c.reach && k.puffed <= k.n) { const V3 p = crack_at(k, CRACK_STEP * (float)k.puffed); if (!s_quake) { puff(f, 0x52, p + V3{ 0, 0, .5f }, .55f); if (k.puffed & 1) puff(f, 0x2A, p + V3{ 0, 0, .5f }, .9f); else puff(f, 0x14, p + V3{ 0, 0, 1 }, 1.2f); }
             if (k.puffed % 4 == 2) { noise_at(f, k.of, storm_sound(LANDS), p, .8f, .6f * dice(k.c.seed, k.puffed) - .5f); near_shake(f, p, .35f, 60); } k.puffed++; } }
@@ -358,7 +359,7 @@ void sl_tick(Game& f, Special& s, float d)
         const int n = std::min(g.blows, 3); const float more = g.at - p.lasts; bool low = s.target & HELD_LOW; if (mine_ && !g.heavy) low = low_roof(f, s, g);
         const uint32_t word_ = held_word(s.target & 31u, n, low, g.heavy); if (mine_) enter(f, s, S_HOLD, word_); else { s.target = word_; next_blow(f, s, n, low); } g.at = lim(more, 0, .05f); g.was = here; return; }
     if (s.st == S_MISS) {
-        if (!g.struck && g.at >= p.hit) { g.struck = true; quiet(f, s); V3 at, up_; if (under_teeth(f, s, at, up_)) { quake(f, at, up_, front(v), .35f, seed_of(s, 9)); noise_at(f, v, storm_sound(ERUPTS), at, .7f, .3f); noise_at(f, v, CLANK, at, 1, -.5f); bystanders(f, s, at, 0, MISS_DMG, MISS_REACH); } near_shake(f, at, .4f); if (mine_) { V3 y = front(v); y.z = 0; speeds(f, v, unit(y) * -KICKED_BACK + V3{ 0, 0, 7 }, turning(v) - side(v) * 1.1f); } }
+        if (!g.struck && g.at >= p.hit) { g.struck = true; quiet(f, s); V3 at, up_; if (under_teeth(f, s, at, up_)) { quake(f, at, up_, front(v), .35f, seed_of(s, 9)); noise_at(f, v, storm_sound(ERUPTS), at, .7f, .3f); noise_at(f, v, CLANK, at, 1, -.5f); bystanders(f, s, at, 0, MISS_DMG, MISS_REACH); } hurt_things(f, v, at, BY_REACH, T_WIND, 3 * SLAM_DMG);      /* a boss does not go into the bucket: what the three blows cost a car */ near_shake(f, at, .4f); if (mine_) { V3 y = front(v); y.z = 0; speeds(f, v, unit(y) * -KICKED_BACK + V3{ 0, 0, 7 }, turning(v) - side(v) * 1.1f); } }
         else if (mine_ && g.struck && g.at > p.hit + .2f) { V3 y = front(v); y.z = 0; y = unit(y); const V3 u = speed(v); if (const float l = dot(u, y); l < -1) speeds(f, v, u + y * std::min(-l, 95 * d), turning(v)); } }      /* and stands again after some 8 ft: a loader without gas rolled back 60 */
     if (s.st == S_FIST) {
         if (mine_ && (shocked(v) || lifted(v) || (s_holding && holds(v)))) { slam_drops(f, s, "Mr. Slam cannot"); return; }

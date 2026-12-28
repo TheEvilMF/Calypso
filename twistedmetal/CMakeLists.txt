@@ -239,6 +239,8 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_pc_options_ui.cpp" # and its page
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mouse.cpp"      # keyboard and mouse
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_pad_feel.cpp"   # a DualSense feels the car: triggers, light bar, touch pad, battery
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mash.cpp" # a tap out of the ice or a magnet counts the same at every frame rate
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_talon.cpp" # the helicopter's turbo is as fast at every frame rate
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_scene_sound.cpp" # a story scene never waits for a voice that is gone
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_start_screen.cpp"  # the picture until the game's own first one
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_look.cpp"       # the mouse turns the view around the car
