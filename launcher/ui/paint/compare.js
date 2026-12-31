@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The line that compares (drawing 07): left of it the car with fresh paint, right of it the car as it is. Pulled at its handle or anywhere on the line; hold W (paint.js) shows the whole car fresh.
 //   const c = new Compare(P, () => 'Veteran');   c.words() = the name on the right side anew   c.leave() = away with it          alike(a, b) = two documents show the same car as soon as wear and dirt are off
 // The car is drawn a second time with the sheet that has no wear, no dirt and no torn edges (P.fresh()): the half on the right of the picture that was there first is kept and laid over it.

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The start picture (tm_start_screen.h says what it is and how it is used).
  *
@@ -69,7 +70,7 @@ struct Still { int w = 0, h = 0; std::vector<uint8_t> px; };          /* 32-bit,
 struct Note { std::atomic<bool> ready{ false }; bool times = false, fresh = false; std::string path, card, was; };      /* times: this PC's own; fresh: shaders were never prepared for this card and driver */
 std::mutex& s_mx = *new std::mutex; Said& s_said = *new Said; Still& s_still = *new Still; Note& s_note = *new Note;
 std::atomic<bool> s_on, s_lives, s_words, s_closing, s_asked, s_pressed; bool s_plain; bool s_opened; double s_opened_at; int s_fail_code = 1;
-HWND s_wnd; HANDLE s_wnd_there, s_still_there; DWORD s_wnd_thread;
+HWND s_wnd; HANDLE s_wnd_there, s_still_there, s_device_there; DWORD s_wnd_thread;
 
 /* the program ends here and now. What it said last gets out first: stdout and stderr lead through a pipe in memory (ps3_stdio.h), and fflush alone ends there: the setup missed the "up" of a start that was fine */
 [[noreturn]] void gone(UINT code) { ps3_stdio_flush_crash(); fflush(nullptr); TerminateProcess(GetCurrentProcess(), code); for (;;) Sleep(1000); }
@@ -200,7 +201,7 @@ void shaders(Code& code)
  * together: whoever asks Windows for memory while the renderer comes up (it takes its gigabyte in these moments) waits 0.1 s and more, and the whole picture stands still. */
 enum { LEFT, RIGHT, MIDDLE }; constexpr wchar_t k_signs[] = L"0123456789%,of "; constexpr int N_SIGNS = 15;
 struct Text { float size, base; uint32_t rgb; bool bold, soft; float space; int side; bool num; std::wstring is; float a; bool stale; float wide[N_SIGNS]; };
-enum { T_HEAD, T_PERCENT, T_LINE, T_COUNT, T_ASK, N_TEXTS };
+enum { T_HEAD, T_PERCENT, T_LINE, T_COUNT, T_ASK, T_MARK, N_TEXTS };
 
 struct Picture {
     Art art; Code code;
@@ -211,7 +212,7 @@ struct Picture {
     ComPtr<ID3D11ShaderResourceView> face, word, shade, noise, texts; ComPtr<ID3D11Texture2D> page;
     IWICImagingFactory* wic = nullptr; ComPtr<ID2D1Factory> d2f; ComPtr<IWICBitmap> sheet; ComPtr<ID2D1RenderTarget> d2; ComPtr<ID2D1SolidColorBrush> brush; ComPtr<IDWriteFactory> dw; std::wstring font;
     int w = 0, h = 0, tw = 0, row = 0, cell = 0; float u = 1; Consts k = {};
-    Text t[N_TEXTS] = { { 24, 605, 0xF2ECE4, true, true, .012f, LEFT }, { 30, 605, 0xFFFFFF, true, false, .012f, RIGHT, true }, { 17, 665, 0xCFC6BC, false, true, .01f, LEFT }, { 17, 665, 0xA99E93, false, false, .01f, RIGHT, true }, { 17, 699, 0xF2ECE4, true, true, .04f, MIDDLE } };
+    Text t[N_TEXTS] = { { 24, 605, 0xF2ECE4, true, true, .012f, LEFT }, { 30, 605, 0xFFFFFF, true, false, .012f, RIGHT, true }, { 17, 665, 0xCFC6BC, false, true, .01f, LEFT }, { 17, 665, 0xA99E93, false, false, .01f, RIGHT, true }, { 17, 699, 0xF2ECE4, true, true, .04f, MIDDLE }, { 14, 699, 0xCFC6BC, true, false, .02f, RIGHT } };
     struct Ember { float x, y, size, a; } ember[70];
 
     bool device()
@@ -316,6 +317,7 @@ struct Picture {
         if (word) { const float z = 430 * u / art.ww, x0 = cx - 215 * u, y0 = 470 * u + (71 * u - art.wh * z) / 2, p = SHADE_PAD * 4 * z; quad(PS_SHADE, shade.Get(), x0 - p, y0 + 3 * u - p, x0 - p + art.sw * 4 * z, y0 + 3 * u - p + art.sh * 4 * z, 1); quad(PS_PICTURE, word.Get(), x0, y0, x0 + 430 * u, y0 + art.wh * z, 1, 0, 1, 1 / z); }
         const float bx = std::round(cx - 320 * u), bw = std::round(640 * u), tx = bx - std::round(130 * u);
         for (int i = 0; i < N_TEXTS; i++) { const Text& x = t[i]; if (x.a <= 0 || x.is.empty()) continue; const float y = std::round(x.base * u) - std::round(36 * u), v0 = (float)i / (int)N_TEXTS, v1 = (float)(i + 1) / (int)N_TEXTS;
+            if (i == T_MARK) { const float at = w - std::round(22 * u) - std::round(770 * u); quad(PS_PICTURE, texts.Get(), at, y, at + tw, y + row, x.a, v0, v1); continue; }      /* in the corner */
             if (!x.num) { quad(PS_PICTURE, texts.Get(), tx, y, tx + tw, y + row, x.a, v0, v1); continue; }
             const auto sign = [](wchar_t c) { const wchar_t* p = wcschr(k_signs, c); return p && c ? (int)(p - k_signs) : N_SIGNS - 1; }; float at = tx + std::round(770 * u) - cell / 8; for (const wchar_t c : x.is) at -= x.wide[sign(c)];
             for (const wchar_t c : x.is) { const int n = sign(c); if (c != L' ') quad(PS_PICTURE, texts.Get(), at, y, at + cell, y + row, x.a, v0, v1, 1, (float)n / N_SIGNS, (float)(n + 1) / N_SIGNS); at += x.wide[n]; } }
@@ -404,16 +406,23 @@ void words(HDC dc, int W, int H)
     if (!s.ask.empty()) say(asked(s.ask, pad), 17, FW_BOLD, RGB(242, 236, 228));
 }
 
+/* NVIDIA's mark, small in the corner, for as long as its DLSS lies beside the program: its licence asks for it on the start picture (RTX SDKs License, 7.1 b, 7.2 c). Without the file no word of it. */
+std::wstring nvidia_mark()
+{
+    wchar_t at[MAX_PATH]; GetModuleFileNameW(nullptr, at, MAX_PATH); if (wchar_t* e = wcsrchr(at, L'\\')) wcscpy(e + 1, L"nvngx_dlss.dll");
+    const HMODULE n = GetModuleHandleA("ntdll.dll"); return GetFileAttributesW(at) == INVALID_FILE_ATTRIBUTES || (n && GetProcAddress(n, "wine_get_version")) ? L"" : L"NVIDIA RTX\u2122";
+}
+
 DWORD WINAPI thread(LPVOID)
 {
     SetThreadDescription(GetCurrentThread(), L"start-picture"); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     ComPtr<IWICImagingFactory> wic; if (!s_plain) CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)); if (wic && !picture(wic.Get(), ART_STILL, GUID_WICPixelFormat32bppBGR, 4, s_still.w, s_still.h, s_still.px)) s_still.w = 0;
     const double t_still = now_ms(); double t_art = 0, t_abc = 0, t_code = 0; bool abc = false; SetEvent(s_still_there); if (WaitForSingleObject(s_wnd_there, 0) == WAIT_OBJECT_0) InvalidateRect(s_wnd, nullptr, FALSE);      /* the window did not wait for it */
     auto p = std::make_unique<Picture>(); p->wic = wic.Get(); std::thread more([&] { CoInitializeEx(nullptr, COINIT_MULTITHREADED); note_read(); if (!s_plain) art(wic.Get(), p->art); t_art = now_ms(); CoUninitialize(); }), text([&] { CoInitializeEx(nullptr, COINIT_MULTITHREADED); abc = !s_plain && p->letters(); t_abc = now_ms(); CoUninitialize(); }), code([&] { if (!s_plain) shaders(p->code); t_code = now_ms(); });
-    bool ok = !s_plain && p->device(); const double t_dev = now_ms(); more.join(); text.join(); code.join(); ok = ok && abc && p->make(); const double t_make = now_ms();
+    bool ok = !s_plain && p->device(); SetEvent(s_device_there); const double t_dev = now_ms(); more.join(); text.join(); code.join(); ok = ok && abc && p->make(); const double t_make = now_ms();
     while (ok && !s_closing && WaitForSingleObject(s_wnd_there, 100) != WAIT_OBJECT_0) { std::lock_guard<std::mutex> l(s_mx); if (s_said.end) ok = false; }
     ok = ok && !s_closing && p->layer(s_wnd); const double t_layer = now_ms();
-    Bar bar; double t0 = 0, last = 0, beat = 0, clock = 0, out = 0, gap = 0, shown = 0, counted = 0, step_began = s_opened_at, took[TM_START_STEPS] = {}; unsigned frames = 0; bool slow = false, slow_shaders = false, pad_was = true; int step = TM_START_OPENING, pad = PAD_KIND_NONE;
+    Bar bar; double t0 = 0, last = 0, beat = 0, clock = 0, out = 0, gap = 0, shown = 0, counted = 0, step_began = s_opened_at, took[TM_START_STEPS] = {}; unsigned frames = 0; bool slow = false, slow_shaders = false, pad_was = true; int step = TM_START_OPENING, pad = PAD_KIND_NONE; const std::wstring mark = nvidia_mark();
     while (ok && !s_closing) {
         Said s; { std::lock_guard<std::mutex> l(s_mx); s = s_said; }
         if (s.end && !frames) break;      /* the game was faster */
@@ -430,7 +439,7 @@ DWORD WINAPI thread(LPVOID)
         Text* const t = p->t; const size_t nl = s.fail ? s.line.find(L'\n') : std::wstring::npos;
         if (s.fail && t[T_LINE].side != MIDDLE) { t[T_HEAD].side = t[T_LINE].side = t[T_COUNT].side = MIDDLE; t[T_HEAD].base = 610; t[T_LINE].base = 639; t[T_COUNT].base = 660; t[T_COUNT].rgb = t[T_LINE].rgb; t[T_COUNT].soft = true; t[T_COUNT].num = false; for (int i = 0; i < N_TEXTS; i++) t[i].stale = true; }
         const bool late = step >= TM_START_GAME && went > 60000 && !s.end;      /* it may never come */
-        const std::wstring want[N_TEXTS] = { slow || s.fail ? s.head : L"STARTING", s.fail ? L"" : std::to_wstring((int)(bar.at * 100)) + L"%", s.fail ? s.line.substr(0, nl) : late ? L"This takes longer than usual. If it does not go on, close the window and start again." : slow ? s.line : L"", nl != std::wstring::npos ? s.line.substr(nl + 1) : slow && s.all && !s.fail ? thousands(s.done) + L" of " + thousands(s.all) : L"", asked(s.ask, pad) };
+        const std::wstring want[N_TEXTS] = { slow || s.fail ? s.head : L"STARTING", s.fail ? L"" : std::to_wstring((int)(bar.at * 100)) + L"%", s.fail ? s.line.substr(0, nl) : late ? L"This takes longer than usual. If it does not go on, close the window and start again." : slow ? s.line : L"", nl != std::wstring::npos ? s.line.substr(nl + 1) : slow && s.all && !s.fail ? thousands(s.done) + L" of " + thousands(s.all) : L"", asked(s.ask, pad), mark };
         for (int i = 0; i < N_TEXTS; i++) { Text& x = t[i];
             if (x.is == want[i]) { x.a = x.soft && frames ? std::min(1.0f, x.a + (float)dt / 160) : 1; continue; }
             if (x.soft && frames && !x.is.empty() && x.a > 0) { x.a = std::max(0.0f, x.a - (float)dt / 120); continue; }
@@ -519,11 +528,12 @@ void tm_start_open(void)
     if (const char* c = getenv("TM_CHECK"); c && atoi(c)) { check_open(); return; }
     s_opened = true; g_rsx_start.paint = on_paint; const char* e = getenv("TM_START_SCREEN"); if (e && !atoi(e)) return;      /* the window is black */ s_plain = e && atoi(e) == 2;
     if (const auto f = (BOOL(WINAPI*)(HANDLE))(void*)GetProcAddress(GetModuleHandleA("user32.dll"), "SetProcessDpiAwarenessContext")) { const char* d = getenv("PS3_DPI_AWARE"); if (!d || atoi(d)) f((HANDLE)(INT_PTR)-4); }      /* before anything here asks for a size (rsx_null_backend.c) */
-    s_wnd_there = CreateEventW(nullptr, TRUE, FALSE, nullptr); s_still_there = CreateEventW(nullptr, TRUE, FALSE, nullptr); s_said.began = s_opened_at = now_ms(); s_on = true;
+    s_wnd_there = CreateEventW(nullptr, TRUE, FALSE, nullptr); s_still_there = CreateEventW(nullptr, TRUE, FALSE, nullptr); s_device_there = CreateEventW(nullptr, TRUE, FALSE, nullptr); s_said.began = s_opened_at = now_ms(); s_on = true;
     g_rsx_start.window = on_window; g_rsx_start.key = on_key; g_rsx_start.close = on_close; g_rsx_start.pipelines = on_pipelines; g_rsx_start.now = on_now; g_rsx_start.presented = on_presented;
     if (const HANDLE h = CreateThread(nullptr, 0, thread, nullptr, 0, nullptr)) CloseHandle(h); else { SetEvent(s_still_there); s_on = false; }
 }
 int tm_start_on(void) { return s_on; }
+void tm_start_device_wait(unsigned ms) { if (s_on && s_device_there) WaitForSingleObject(s_device_there, ms); }
 void tm_start_step(tm_start_step_id step)
 {
     if (!s_on) return; const double t = now_ms(); { std::lock_guard<std::mutex> l(s_mx); if ((int)step <= s_said.step || s_said.fail) return; s_said.step = step; s_said.began = t; s_said.share = -1; s_said.done = s_said.all = 0; s_said.head.clear(); s_said.line.clear(); }
@@ -550,6 +560,7 @@ void tm_start_fail(const char* head, const char* line, int code)
 #include "tm_start_screen.h"
 /* no picture yet */
 int  tm_start_on(void) { return 0; }
+void tm_start_device_wait(unsigned) {}
 void tm_start_share(double) {}
 void tm_start_end(void) {}
 void tm_start_fail(const char* head, const char* line, int) { fprintf(stderr, "[start] %s: %s\n", head, line); }

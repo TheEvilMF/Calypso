@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Windows: clang-cl /I include libs/system/tests/test_session_end.c libs/system/ps3_session_end.c libs/system/cellSysutil.c
  *
  * ps3_session_end.c: Windows ends the session while the game runs. The test starts itself once more as "the game" (a window,

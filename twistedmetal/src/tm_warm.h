@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* tm_warm.h: the whole program in memory before it is needed. Part of boot_main.cpp; a file of its own so that a test can have it too.
  *
  * Windows brings a program's pages from the disk when they are used for the first time, 32 KB at a time. This program has 120 MB, and a sound, a weapon or a

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // What the pages Looks, Twist it, Paint card and "Same paint on another car" share: their stylesheet, a quiet moment, small pictures one after another, taking a ready design.
 import { el, icon, put } from './ui.js'; import { made } from './roll.js';
 const wait = ms => new Promise(r => setTimeout(r, ms)); let css = null;

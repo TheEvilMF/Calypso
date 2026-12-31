@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The paint of Crazy 8, Yellow Jacket, Twister, the Dragula and Mr. Slam (cars 925, 926, 927, 916, 906). BCUS98106 1.06.
  *
@@ -14,7 +15,9 @@
  * A PC without a car's files shows the lender's body and with it the lender's own factory paint, never a paint made for another shape.
  * What the paint shop adds here: our notes.
  */
+#include "tm_test_env.h"
 #include "tm_newcars.h"
+#include "tm_newcars_show.h"
 #include "tm_designs.h"
 #include "tm_designs_on.h"
 #include <io.h>
@@ -251,7 +254,7 @@ void tm_newcars_paint(ppu_context* ctx)      /* 60278: its paint is ordered: r4 
 }
 
 /* ======== the menus ======== */
-void tm_newcars_menu_target(ppu_context* ctx) { for (uint32_t k = 0; k < tm_newcars_n; k++) if (tm_newcar_show(k) == (uint32_t)ctx->gpr[3] - 900u) { ctx->gpr[3] = tm_newcar_type(k); return; } }      /* 3D4FD4: the menu models have the number of their place there */
+void tm_newcars_menu_target(ppu_context* ctx) { if (const uint32_t t = tm_newcar_type(tm_show_car((uint32_t)ctx->gpr[3] - 900u))) ctx->gpr[3] = t; }      /* 3D4FD4: the menu models have the number of their place there */
 /* The mixer's list of orders for the menus has 25 places, then its own numbers begin (+0x500), and it is only emptied when the menus' world is made: 17 of the game's cars and ours, more when something is painted anew while it works.
  * What finds no room waits here until it is through, then the list begins anew. */
 void func_000CA320_lifted(ppu_context* ctx); void func_000CA320(ppu_context* ctx) { func_000CA320_lifted(ctx); for (uint32_t i = 0; i < TM_ROWS; i++) vm_write8(READY + i, 0); }      /* it begins anew, in the menus .. */
@@ -264,11 +267,28 @@ void tm_newcars_menu_paints(ppu_context* ctx)
     Frame f(ctx); for (uint32_t k = 0; k < tm_newcars_n && vm_read32(MIXER + 0x51C) < JOBS; k++) if (const uint8_t pad = s_later[k]) { s_later[k] = 0; f.call(0x003D354Cu, tm_newcar_type(k) - 900u, pad - 1u); }
     if (vm_read32(MIXER + 0x51C)) f.call(0x000CA8C8u, MIXER); else vm_write32(MIXER + 0x528, 1);
 }
+/* The mixer's list: 40 bytes an order, +4 the car; +0x51C how many, +0x520 the one it works on, +0x528 = 1 when it has gone home (what comes then is never looked at: s_later wakes it again). */
+void tm_newcars_menu_order(ppu_context* ctx, uint32_t k, uint32_t pad)
+{
+    const uint32_t row = tm_newcar_type(k) - 900u, before = vm_read32(MIXER + 0x51C); if (vm_read32(MIXER + 0x528) == 1u || before >= JOBS) { s_later[k] = (uint8_t)((pad & 3u) + 1u); vm_write8(READY + row, 0); return; }
+    { Frame f(ctx); f.call(0x003D354Cu, row, pad); }
+    const uint32_t first = vm_read32(MIXER + 0x520) + 1u; if (vm_read32(MIXER + 0x51C) != before + 1u) return;
+    for (uint32_t i = before; i > first; i--) for (uint32_t w = 0; w < 0x28u; w += 4) { const uint32_t a = MIXER + 0x128u + 0x28u * i + w, v = vm_read32(a); vm_write32(a, vm_read32(a - 0x28u)); vm_write32(a - 0x28u, v); }      /* somebody looks at him: not behind the seventeen of the game */
+}
+bool tm_newcars_menu_forget(uint32_t k)
+{
+    const uint32_t type = tm_newcar_type(k); if (vm_read32(MIXER + 0x528) != 1u) {
+        uint32_t n = vm_read32(MIXER + 0x51C); const uint32_t at = vm_read32(MIXER + 0x520);
+        for (uint32_t i = at + 1u; i < n; i++) if (vm_read32(MIXER + 0x12Cu + 0x28u * i) == type) { for (uint32_t w = 0x28u * i; w < 0x28u * (n - 1u); w += 4) vm_write32(MIXER + 0x128u + w, vm_read32(MIXER + 0x150u + w)); n--; i--; }
+        vm_write32(MIXER + 0x51C, n); if (at < n && vm_read32(MIXER + 0x12Cu + 0x28u * at) == type) return false; }
+    s_later[k] = 0; s_target[k] = 0; return true;
+}
 bool tm_newcars_menu_paint(ppu_context* ctx)      /* 3D354C (row, player): a menu car gets its paint. The function is in tm_designs_car.cpp */
 {
     const uint32_t row = (uint32_t)ctx->gpr[3], k = tm_newcar_k(900u + row); if (k >= TM_NEWCARS_MOST) return false;
     const uint32_t object = tm_newcar_show(k) != ~0u ? vm_read32(MENU_OBJECT + 4 * tm_newcar_show(k)) : 0, node = object && tm_newcar_there(900u + row) ? s_target[k].load() : 0;
-    if (!node || vm_read8(node) != 6 || vm_read16(node + 4) != 78) { vm_write8(READY + row, 1); return true; }      /* no model there (6, 78: what 3D4F70 takes for the paint; the memory of a node from before may be something else by now): nothing to wait for */
+    tm_show_pad(k, (uint32_t)ctx->gpr[4]);
+    if (!node || vm_read8(node) != 6 || vm_read16(node + 4) != 78) { vm_write8(READY + row, tm_show_waits(k) ? 0 : 1); return true; }      /* no model there (6, 78: what 3D4F70 takes for the paint; the memory of a node from before may be something else by now): nothing to wait for, or his model is still on its way and brings the order itself */
     if (vm_read32(MIXER + 0x51C) >= JOBS) { s_later[k] = (uint8_t)((ctx->gpr[4] & 3u) + 1u); vm_write8(READY + row, 0); return true; }
     const Look l = worn((uint32_t)ctx->gpr[4], k); const uint32_t skin = l.w[3] >> 24; const bool plain = skin >= 5 && skin < 13 && !vm_read8(0x00F3AB13u + skin);      /* packs whose picture takes no colour */
     vm_write8(READY + row, 0);
@@ -297,6 +317,6 @@ HOOK(00084E10) { if (tm_newcar((uint32_t)ctx->gpr[3])) ctx->gpr[3] = 900; GAME(0
 void tm_newcars_paint_start(void)
 {
     for (uint32_t k = 0; k < TM_NEWCARS_MOST; k++) if (const TmNewCar* c = tm_newcar(tm_newcar_type(k))) for (uint32_t i = 0; i < 2; i++) tm_text_add("notrans", SKIN_NAMES + 2 * (c->type - 900u) + i, c->entry->paints[i]);
-    s_swapped = getenv("TM_NEWCAR") || getenv("TM_NEWCAR_BOTS");
+    s_swapped = tm_test_env("TM_NEWCAR") || tm_test_env("TM_NEWCAR_BOTS");
     s_worn = getenv("TM_NEWCAR_PAINT"); look_for_test();
 }

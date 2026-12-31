@@ -1,3 +1,4 @@
+@rem Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 @echo off
 rem Profile-guided build of the Rust game code (tm_ppu).
 rem   tools\pgo_rust.bat gen    instrumented tm_ppu (tmrs\target-pgo); tools\pgo_c.bat gen links it into

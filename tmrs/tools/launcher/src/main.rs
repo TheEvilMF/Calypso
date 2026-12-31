@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The Twisted Metal (port) launcher. Lives in the project folder as TwistedMetal.exe.
 //
 //   TwistedMetal.exe                 the launcher window: the game's own artwork (read from the disc

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
@@ -15,6 +16,7 @@ namespace Calypso;
 ///                    {event:'bakeStarted', waiting}, {event:'bakeProgress', phase, done, total}, {event:'bakeFinished', code}
 ///                    (Evil HD making new textures after a game), {event:'closeAsked', reason:'game'|'bake'} (the window
 ///                    was asked to close, e.g. Alt+F4, while the game or the bake this launcher started runs),
+///                    {event:'files', files} (the game's files are changed: {program, linux}, or null: all is right; as in state: GameFiles.cs),
 ///                    {event:'settingsChanged', settings}, {event:'inputChanged', input}   (somebody else wrote the file: the game's
 ///                    own PC SETTINGS page), {event:'window', maximized}   (from the window itself: WinHost)
 /// Commands:
@@ -34,6 +36,7 @@ namespace Calypso;
 ///   play             {dryRun?:bool} -> {started, pid, error, folder, stopped, notice, env}; 'gameStarted' comes first on a real start
 ///   play.stop        ends the start while the mods are prepared: play then answers stopped
 ///   mods.list, mods.set {id, on}   -> {problems, mods} (ModsNode)
+///   shop.*           the page MODS: Services\ModsMessages.cs
 ///   music.folder -> {path, there}   music.pick -> {path} | null   (the songs of a folder: OwnMusic.Folder; the page keeps the choice as ownMusicFolder)
 ///   lists.list | lists.add {link} | lists.name {address, name} | lists.remove {address}   -> {lists:[{address, kind, name, picture}], added, named (false: Spotify did not say its name)}   (OwnMusic)
 ///   input.set        {key, value} or {values:{key: value, ...}} -> input (as in state): writes input.cfg
@@ -44,7 +47,7 @@ namespace Calypso;
 ///   evilhd.bake      -> null: makes the textures waiting in evilhd\new now (bakeStarted ... bakeFinished follow)
 ///   play             {dryRun?:bool, careful?:bool} -> {started, pid, error, folder, stopped, notice, env}; play.stop; play.end (a game that shows no window goes); play.report -> {text};
 ///                    play.anew (Linux: Wine's folder goes, the next start makes it)
-///   openFolder       {which:'saves'|'logs'|'playlogs'|'root'|'mods'|'evilhd'} -> {path}   (Explorer opens it)
+///   openFolder       {which:'saves'|'logs'|'playlogs'|'root'|'mods'|'evilhd'|'wrapper'} -> {path}   (Explorer opens it)
 ///   paint.*          the Paint Shop: Services\PaintMessages.cs
 ///   update.check     {wait: ms} -> update (as in state: Updater.Status()), asked again when the last answer is old; update.now, update.stop, update.seen -> update
 ///                    update.back (to the version before, while the new one's game was never at its title), update.stay -> update
@@ -87,6 +90,7 @@ public sealed partial class Bridge
         GameLauncher.Started += OnGameStarted;
         GameLauncher.Exited += OnGameExited;
         DiscordStatus.Start(() => settings.Discord);
+        StartTrouble.Name = () => settings.PlayerName;
         StartTrouble.Step += OnStep; StartTrouble.Waits += OnWaits;
         GameLauncher.BakeStarted += OnBakeStarted;
         GameLauncher.BakeProgress += OnBakeProgress;
@@ -98,7 +102,7 @@ public sealed partial class Bridge
         if (!Os.Linux) GameLauncher.ScreenBack();  // a rate a game left behind when even its guard was gone
         if (settings.FirstStart && !Os.Linux) Enqueue(AskPc);   // before the page's first question: it shows what suits this PC from the start
         else Task.Run(AskPc);
-        StartPaint();
+        StartPaint(); StartShop(); StartShow();
         EvilHdMaker.Changed += OnEvilMake;
         if (allowPlay) EvilHdMaker.Begin();
         Updater.Changed += OnUpdate; Updater.Go += OnUpdateGo;
@@ -110,12 +114,20 @@ public sealed partial class Bridge
     void OnUpdateGo() => host.Close();
     bool confirmed;
     /// <summary>The page asks for its state for the first time: this version works. From here on the server is asked, too.</summary>
-    void UpdateFirst() { if (confirmed || !Paths.Player) return; confirmed = true; if (allowPlay) Updater.Confirm(); _ = Task.Run(() => Updater.Check(TimeSpan.Zero)); }
+    void UpdateFirst() { if (confirmed || !Paths.Player) return; confirmed = true; if (allowPlay) Updater.Confirm(); _ = Task.Run(() => Updater.Check(TimeSpan.Zero)); LookAtFiles(); }
     void UpdateState(JsonObject o)
     {
         if (!Paths.Player) return;
         o["update"] = PageUpdate(); if (Updater.News() is { } news) o["news"] = news;
+        lock (gate) o["files"] = changed?.DeepClone();
     }
+    JsonObject? changed;                 // the game's files that are not Calypso's own any more (GameFiles.cs); null: all is right
+    /// <summary>Looks at the start and after each game; the page hears of it when it is known.</summary>
+    void LookAtFiles() => Task.Run(() =>
+    {
+        try { var now = GameFiles.Look(); lock (gate) changed = now; Event(new JsonObject { ["event"] = "files", ["files"] = now?.DeepClone() }); }
+        catch (Exception e) { Log.Write("files: " + e.Message); }
+    });
     JsonNode? Update(string cmd, JsonObject args)
     {
         switch (cmd)
@@ -165,7 +177,7 @@ public sealed partial class Bridge
         Updater.Changed -= OnUpdate; Updater.Go -= OnUpdateGo;
         host.CloseGuard = null;
         host.CloseAsked -= OnCloseAsked;
-        StopPaint();
+        StopPaint(); StopShop(); StopShow();
         files?.Dispose();
         filesTimer.Dispose();
     }
@@ -177,6 +189,7 @@ public sealed partial class Bridge
             var w = new FileSystemWatcher(Paths.Root) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
             w.Filters.Add(Path.GetFileName(Paths.SettingsFile));
             w.Filters.Add(Path.GetFileName(Paths.InputConfig));
+            w.Filters.Add(Path.GetFileName(Paths.InputLayout));
             void Soon() { try { filesTimer.Change(150, Timeout.Infinite); } catch (ObjectDisposedException) { } }
             w.Changed += (_, _) => Soon();
             w.Created += (_, _) => Soon();
@@ -190,6 +203,7 @@ public sealed partial class Bridge
     /// <summary>What somebody else wrote into Calypso.json or input.cfg goes to the page (our own writes change nothing here).</summary>
     void TakeFiles()
     {
+        if (GameLauncher.HasGuest) return;                  // (what a mod's program writes there does not count: ModSafe.cs puts it back)
         if (settings.Reload())
         {
             Log.Write("settings: changed in the game's PC SETTINGS");
@@ -245,8 +259,9 @@ public sealed partial class Bridge
 
         // a start (many pictures in the mods) and a look at the mods (a big .zip) can take minutes: they come after what was
         // asked before them, and nothing waits for them
-        if (name is "update.check" or "lists.add" or "play" or "mods.list" or "install.look" or "install.found") Enqueue(() => Task.Run(() => Answer(id, name, args)));
+        if (name is "update.check" or "lists.add" or "play" or "mods.list" or "install.look" or "install.found" || name.StartsWith("shop.", StringComparison.Ordinal)) Enqueue(() => Task.Run(() => Answer(id, name, args)));
         else if (name is "install.pick" or "music.pick" || IsPaintDialog(name)) OnOwnThread(() => Answer(id, name, args));
+        else if (IsShow(name)) OnShowThread(() => Answer(id, name, args));      // (the network: nothing waits for it)
         else Enqueue(() => Answer(id, name, args));
     }
 
@@ -318,6 +333,8 @@ public sealed partial class Bridge
             default:
                 if (cmd.StartsWith("paint.", StringComparison.Ordinal)) return Paint(cmd, args);
                 if (cmd.StartsWith("update.", StringComparison.Ordinal)) return Update(cmd, args);
+                if (cmd.StartsWith("shop.", StringComparison.Ordinal)) return Shop(cmd, args);
+                if (IsShow(cmd)) return Show(cmd, args);
                 throw new ArgumentException("unknown command '" + cmd + "'");
         }
     }
@@ -335,7 +352,7 @@ public sealed partial class Bridge
         // the player is expected to build
         var exe = Try(() => Paths.GameExeFor(build), "game exe");
         bool built = exe != null && File.Exists(exe) && (!Paths.Player || PlayerSetup.Done);
-        if (!built) exe = Try(() => build == "ref" ? Paths.RefExe : Paths.RustExe, "game exe");
+        if (!built) exe = Try(() => build == "ref" && !Paths.Player ? Paths.RefExe : Paths.RustExe, "game exe");
         var eboot = Try(() => Paths.EbootFor(build), "eboot");
         var expected = root != null ? Path.Combine(root, "game", "disc", "PS3_GAME") : null;
 
@@ -351,7 +368,7 @@ public sealed partial class Bridge
         }
         catch (Exception e) { Log.Write("evil hd status: " + e.Message); }
 
-        settings.Reload();
+        if (!GameLauncher.HasGuest) { settings.Reload(); settings.OwnGame(); }
         settings.EvilHdOnce();
         var settingsError = settings.TakeNotice() ?? (settings.SaveError != null ? "Your settings cannot be saved. Is the Calypso folder write-protected?" : null);
         var o = new JsonObject
@@ -370,12 +387,12 @@ public sealed partial class Bridge
             ["monitors"] = Monitors(),
             ["pc"] = PcNode(),
             ["songsOfAFolder"] = !Os.Linux,      // the game plays them with Windows' decoders
-            ["upscalers"] = Upscalers(),
+            ["upscalers"] = Upscalers(), ["dlss"] = Dlss(exe), ["dlss5"] = Wrapper.Node(settings.Dlss5),
             ["onlineServer"] = Paths.OnlineServer,
             ["input"] = Input(),
             ["setup"] = SetupNode(),
             ["ships"] = Ships(exe), ["licenses"] = File.Exists(Licenses),
-            ["lastMatch"] = LastMatch.Node(),
+            ["lastMatch"] = LastMatch.Node(), ["playNow"] = PlayNow, ["playMod"] = PlayMod, ["playWhat"] = Program.PlayWhat, ["modNews"] = ModProgram.Now != null || ModProgram.Words.Count > 0, ["links"] = ModLink.On,
         };
         foreach (var kv in Status()) o[kv.Key] = kv.Value?.DeepClone();
         UpdateState(o);
@@ -386,11 +403,18 @@ public sealed partial class Bridge
     static JsonArray Ships(string? exe)
     {
         var a = new JsonArray(); var at = exe != null ? Path.GetDirectoryName(exe) : null;
+        if (Wrapper.Here) a.Add("dlss5");
         if (at != null) foreach (var (name, file) in new[] { ("dlss", "nvngx_dlss.dll"), ("fsr", "amd_fidelityfx_upscaler_dx12.dll"), ("xess", "libxess.dll") }) if (File.Exists(Path.Combine(at, file))) a.Add(name);
         return a;
     }
+    /// <summary>Is there a switch DLSS on the page Evil HD? Where the package came with NVIDIA's file, also when it is gone by now (the page says so), and where the switch is on already. Never on Linux.</summary>
+    bool Dlss(string? exe)
+    {
+        if (Os.Linux) return false; if (settings.Dlss) return true; if (exe == null || Path.GetDirectoryName(exe) is not { } at) return false; if (File.Exists(Path.Combine(at, "nvngx_dlss.dll"))) return true;
+        try { return File.ReadAllText(Path.Combine(at, "release.json")).Contains("nvngx_dlss.dll", StringComparison.Ordinal); } catch (Exception) { return false; }      // (a developer's own build has no list)
+    }
 
-    /// <summary>What DLSS, FSR and XeSS answered on this PC when they were last chosen (the game writes it): {dlss:"yes"|"no Needs an NVIDIA RTX card.", ...}.</summary>
+    /// <summary>What DLSS, FSR and XeSS answered on this PC when they were last chosen (the game writes it): {dlss:"yes"|"no Needs an NVIDIA GeForce RTX card.", ...}.</summary>
     static JsonObject Upscalers()
     {
         var o = new JsonObject();
@@ -425,6 +449,11 @@ public sealed partial class Bridge
         foreach (var l in tail) lines.Add(l);
         return new JsonObject { ["running"] = running, ["done"] = done, ["failed"] = failed, ["lines"] = lines };
     }
+
+    /// <summary>--play-mod: the page presses PLAY on a mod that brings its own program as soon as it is there. Once; 0: none.</summary>
+    static int PlayMod { get { var n = Program.PlayMod; Program.PlayMod = 0; return n; } }
+    /// <summary>--play: the page presses PLAY as soon as it is there. Once.</summary>
+    static bool PlayNow { get { var p = Program.PlayAtOnce; Program.PlayAtOnce = false; return p; } }
 
     static bool endUnseen = true;        // a game may have ended without GameLauncher seeing it (a crash while Calypso was closed): KeyHelp
 
@@ -536,6 +565,7 @@ public sealed partial class Bridge
                 Log.Write("settings: " + settings.SaveError);
                 throw new BridgeException(NotSaved);
             }
+            if (key == "dlss5" && settings.Dlss5) Wrapper.Lay();
             if (key == "monitorName") Task.Run(AskPc);   // the best preset depends on the screen
             return SettingsNode();
         }
@@ -618,7 +648,9 @@ public sealed partial class Bridge
         settings.Reload();                              // the page asks for the state after gameExited
         Event(new JsonObject { ["event"] = "gameExited", ["code"] = code, ["pid"] = lastPid, ["trouble"] = StartTrouble.Last?.DeepClone() });
         Updater.GameEnded(code); _ = Updater.Check(TimeSpan.FromMinutes(1));      // the server may have refused him just now: too old
-        host.RestoreIfMinimized();
+        if (Paths.Player) LookAtFiles();               // (also before he is started once more: it looks in the background)
+        if (GameLauncher.Again) { Event(new JsonObject { ["event"] = "again" }); return; }      // (his mods are different: the page starts the game once more, as if PLAY was pressed)
+        host.RestoreIfMinimized(); if (GameLauncher.NextMod is { Mod: > 0 } n) Event(new JsonObject { ["event"] = "playMod", ["n"] = n.Mod, ["what"] = n.What });      // (he pressed PLAY on it in the game: the page presses it here)
     }
     void OnStep(string step) => Event(new JsonObject { ["event"] = "gameStep", ["step"] = step });
     void OnWaits(bool on) => Event(new JsonObject { ["event"] = "gameWaits", ["on"] = on });
@@ -652,6 +684,7 @@ public sealed partial class Bridge
             "mods" => Mods.Dir,
             "evilhd" => Path.GetDirectoryName(Paths.EvilHdPack) ?? Paths.Root,
             "licenses" => Path.Combine(Paths.Root, "licenses"),
+            "wrapper" => Wrapper.Dir,                         // the player's nvngx_dlssnr.dll goes there
             _ => throw new ArgumentException("unknown folder '" + which + "'"),
         };
 #if LINUX
@@ -659,7 +692,7 @@ public sealed partial class Bridge
         Desk.Open(dir); return new JsonObject { ["path"] = dir };
 #else
         if (which == "licenses" && File.Exists(Licenses)) { using (Process.Start(new ProcessStartInfo("notepad.exe") { UseShellExecute = false, ArgumentList = { Licenses } })) { } return new JsonObject { ["path"] = Licenses }; }      // the one file with all of them
-        Directory.CreateDirectory(dir);
+        Directory.CreateDirectory(dir); if (which == "wrapper") Wrapper.Lay();
         var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
         psi.ArgumentList.Add(dir);
         using (Process.Start(psi)) { }

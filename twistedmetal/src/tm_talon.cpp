@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The helicopter's turbo at the same speed at every frame rate.
  *
  * Its three ways of flying (0x0012FCF0, 0x00130588, 0x00130F78) push it by 2.5 (0x00F3EEE0) x mass x stick in every picture while the turbo is on. Each has the push twice: for the

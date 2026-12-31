@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """Packets of other players without the game: python -I tests/net_check/net_check_test.py [--recomp FOLDER] [--elf FILE]   (needs a lift, src/recomp, and the title's EBOOT.ELF)
 net_check_test.cpp says what is looked at. It runs twice: with the check, all has to be right; without it (TM_NET_CHECK=0) the same packets have to break the title's code."""
 import argparse
@@ -23,7 +24,7 @@ STUB = '0025BD24 0021C1B8 009953B8 002A4CEC 00734190 007236A0'.split()
 body, prelude = {}, None
 for name in sorted(glob.glob(f'{glob.escape(a.recomp)}/ppu_recomp_*.cpp')):
     with open(name, encoding='latin-1') as f:
-        s = f.read()
+        s = re.sub(r'\b(func_[0-9A-F]{8})_lifted\b', r'\1', f.read())      # one with a door of ours in front (18 places): the title's own is looked at here
     prelude = prelude or s[:s.index('\nvoid func_') + 1].replace('#include "ppu_recomp.h"', '')
     for x in REAL:
         i = s.find(f'\nvoid func_{x}(ppu_context* ctx) {{')

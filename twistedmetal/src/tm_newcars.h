@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 #pragma once
 /*
  * Cars that are added to the game. Which ones, and all that is said about them: tm_newcars_list.h, one row each. BCUS98106 1.06.
@@ -26,11 +27,11 @@
 constexpr uint32_t TM_ROWS = 128, TM_NEWCARS_MOST = 128, TM_NEWCAR_FAR = 0x1F880000u;      /* vehicle+0x6C = FAR + 8 k: with one step a car the short rows of one table met those of the next from the 26th car on; so none meet up to 128 */
 constexpr uint32_t tm_newcar_far(uint32_t k) { return TM_NEWCAR_FAR + 8u * k; }
 extern uint32_t tm_newcars_n;
+#include "tm_eighteen.h"               /* TM_DRIVERS, cars in one match: everything of ours that has one entry a car or a driver takes this number */
 uint32_t tm_newcar_type(uint32_t k);                   /* his number */
 uint32_t tm_newcar_k(uint32_t type);                   /* ~0: a car of the game. Below tm_newcars_n: one we know; above: a number we do not know */
 static inline bool tm_newcar_known(uint32_t type) { return tm_newcar_k(type) < tm_newcars_n; }
-uint32_t tm_newcar_show(uint32_t k);                   /* his own place in the 3D world of the menus, whose tables have 25 rows; ~0: none, his model is not there */
-uint32_t tm_newcar_menu_row(uint32_t k);               /* that, or else his lender's: whose model the menus show for him */
+uint32_t tm_newcar_show(uint32_t k);                   /* the row of the menus' 3D world where his model stands at this moment; ~0: it is not there (tm_newcars_show.cpp: a model is read when somebody looks at the car) */
 uint32_t tm_newcar_rows_end(void);                     /* the rows a page's list has: up to the last car we know, 28 at least */
 
 struct TmNewCar {
@@ -43,14 +44,16 @@ struct TmNewCar {
     const char16_t* name;
     bool files;                          /* all of the car's files are on this PC and right */
     uint32_t ui_main, ui_video;          /* bytes of his ui/<file>.psarc in main memory (.ngp) and in video memory (.vram); 0 = no such file */
-    uint32_t show;                       /* entry->show while his model is there, else ~0 */
     bool test;                           /* a stand-in of TM_CAR_STANDINS */
 };
 const TmNewCar* tm_newcar(uint32_t type);              /* by the number: one of ours or one we do not know (files = false), else 0 */
 const TmNewCar* tm_newcar_of(uint32_t vehicle);        /* by vehicle+0x6C, else 0: also on a PC without his files */
 static inline const TmNewCar* tm_newcar_body(uint32_t vehicle) { const TmNewCar* c = tm_newcar_of(vehicle); return c && c->files ? c : nullptr; }
 bool tm_newcar_there(uint32_t type);                   /* one of ours, with files */
-void tm_newcar_no_model(uint32_t k, const char* why);   /* for the rest of this run the menus show his lender's model: one line in the log */
+bool tm_newcar_may(uint32_t type);                     /* he can be chosen and computer drivers get him: with files; in a test also one that is still out (TM_NEWCARS_ALL), then in his lender's body */
+bool tm_newcar_ghost(uint32_t vehicle);                /* tm_newcars_special.cpp: he passes through everybody just now, and no hit counts (Spectre) */
+bool tm_look_behind(uint32_t view);                    /* tm_look.cpp: the player of this part of the screen looks back just now */
+bool tm_newcar_attacks(const TmNewCar* c);             /* tm_newcars_special.cpp: he has a special of his own, and it is built. false: his lender's */
 extern bool tm_newcars_not_here;                       /* while this is true ours count as locked: the game's own paint shop opens and must not offer the numbers 916 and 906, which have rows there (ours are painted in the launcher) */
 void tm_newcars_menu_paints(ppu_context* ctx);         /* tm_newcars_paint.cpp: orders that had no room in the mixer's list; each frame of the menus */
 bool tm_newcars_menu_paint(ppu_context* ctx);          /* tm_newcars_paint.cpp, the first part of 3D354C (row, player), whose function is the paint shop's (tm_designs_car.cpp): true = a row of ours, all is done */
@@ -82,8 +85,8 @@ bool tm_newcar_file(const std::string& key);             /* a file of our cars o
 void tm_newcar_special_start(void);
 void tm_newcar_special_frame(void);
 uint32_t tm_newcar_heard(uint32_t record, uint32_t bits);      /* tm_newcars_special.cpp: message 0x04 says a computer driver's car with five bits */
-bool tm_newcar_clip(ppu_context* ctx, uint32_t vehicle, int clip, float place);      /* tm_newcars_loader.cpp: clip 24, 227 or 228 stands at this place, 0..1, this frame */
-void tm_newcar_middle(ppu_context* ctx, uint32_t vehicle);      /* the same: springs of a pair of wheels between the first and the last axle, clips 41 and 42; each frame */
+bool tm_newcar_clip(ppu_context* ctx, uint32_t vehicle, int clip, float place);      /* tm_newcars_loader.cpp: clip 24, 74, 227 or 228 stands at this place, 0..1, this frame */
+void tm_newcar_middle(ppu_context* ctx, uint32_t vehicle, float rear = .5f);      /* the same: springs of a pair of wheels between the first and the last axle, clips 41 and 42; each frame. rear: so much of the way to the last axle */
 void tm_newcar_loader(ppu_context* ctx, uint32_t vehicle, float seconds, int clip, float phase);      /* tm_newcars_loader.cpp: Mr. Slam's boom and bucket, each frame; clip 0 = the driving pose */
 /* The game's texts (35AE68, tm_newcars_menu.cpp): a text of our own for (set, number), "notrans" or "trans". Other groups add theirs with the same call. The text stays ours: it is copied into the game's memory once. */
 void tm_text_add(const char* set, uint32_t id, const char16_t* text);
@@ -93,7 +96,8 @@ static inline uint32_t tm_text(Frame& f, const char* set, uint32_t id)
 
 /* ---- memory of the program that nobody uses (REGISTER.md 4): only these places are ours ---- */
 constexpr uint32_t TM_NC_SPECIAL = 0x00EE9800u;        /* ..EEAFFF tm_newcars_special.cpp */
-constexpr uint32_t TM_NC_UISTACK = 0x00EEBF00u;        /* ..EEBF1F the menu models' MemoryStack */
+/* 00EEBF00..EEBF1F is free again */
+constexpr uint32_t TM_NEWCAR_UI_MAIN = 2000000u, TM_NEWCAR_UI_VIDEO = 8400000u;      /* the most a car's model for the menus may have, .ngp and the rest | .vram: six places for models still fit into the picture memory (tm_newcars_show.cpp). Up to 7300000 there are seven */
 constexpr uint32_t TM_NC_FRAME = 0x00EEBF20u;          /* ..EEBFFF tm_newcars.cpp */
 /* ---- the program's tables by row that were too short, moved (our notes; the addresses stand in the program's code: tools/post_lift.py). 128 rows each, a byte a row where nothing else is said ---- */
 /* the same numbers: tools/post_lift.py, CARS */
@@ -114,6 +118,7 @@ constexpr uint32_t TM_NC_PAINT = 0x7F210000u;          /* ..7F2177FF 128 cars x 
 constexpr uint32_t TM_NC_FILES = 0x7F217800u;          /* ..7F217FFF 128 x 0x10: file names */
 constexpr uint32_t TM_NC_NAMES = 0x7F218000u;          /* ..7F218FFF 128 x 0x20: the names in 8-bit letters */
 constexpr uint32_t TM_NC_RIMS = 0x7F219000u;           /* ..7F2191FF one colour a car: rims of a player whose body we do not have */
+constexpr uint32_t TM_NC_FIVE = 0x7F219200u;           /* ..7F2197FF tm_newcars_special.cpp: names of hits and points of 929 to 933 */
 constexpr uint32_t TM_NC_SOUND = 0x7F219800u;          /* ..7F219FFF 128 x 0x10 tm_newcars_sound.cpp */
 constexpr uint32_t TM_NC_XFX = 0x7F21A000u;            /* ..7F21FFFF the same: crossfader files made shorter, 0x800 each */
 constexpr uint32_t TM_NC_TEXTS = 0x7F220000u, TM_NC_TEXTS_END = 0x7F240000u;      /* the texts of tm_text_add */

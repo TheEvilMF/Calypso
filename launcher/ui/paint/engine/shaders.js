@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // All GLSL of the paint engine. Everything that paints the sheet is a draw of the car's own triangles laid out in the sheet ("sheet mesh"):
 // the pixel shader gets the exact place and normal ON THE CAR of the texel it fills, so seams of the UV layout do not exist for a layer.
 

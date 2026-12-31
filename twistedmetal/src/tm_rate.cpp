@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The frame rate (tm_rate.h): how much of 1/30 s each picture is, and the rules that remember something.
  *
  * TM_RATE  1 or not set: on. 0: off, the game counts its pictures as it does on the console. key: on, and F9 switches while
@@ -7,7 +8,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include "ppu_recomp.h"
+#include "tm_eighteen.h"
 #include "tm_guest.h"
+#include "tm_moves.h"
 #include "tm_rate.h"
 
 extern "C" {
@@ -197,11 +200,11 @@ static void near_store(void)
  * picture by picture. */
 static void springs(double k)
 {
-    struct Spring { uint32_t at; float base[3], put[3], u[3]; }; static Spring all[32];
+    struct Spring { uint32_t at; float base[3], put[3], u[3]; }; static Spring all[2 * TM_DRIVERS];
     static const int mode = []{ const char* e = getenv("TM_SPRINGS"); return e ? atoi(e) : 1; }(); static const bool say = getenv("TM_SPRING_LOG") != nullptr;
     const bool fix = mode == 2 ? fmod(passed, 240) >= 120 : mode != 0; const double picture = k; if (!fix) k = 1;
     const auto write = [](uint32_t to, float f) { uint32_t w; memcpy(&w, &f, 4); vm_write32(to, w); };
-    for (uint32_t i = 0; i < 32; i++) {
+    for (uint32_t i = 0; i < 2 * TM_DRIVERS; i++) {
         const uint32_t car = vm_read32(0x012BB0F0u + 4 * (i / 2)), at = car + 0x8550u + 0x140u * (i % 2); Spring& s = all[i];
         if (car < 0x10000u || vm_read32(at) != car + 0x59F0u) { s.at = 0; continue; }           /* no car, or it was not made yet */
         float x[3], u[3]; for (uint32_t j = 0; j < 3; j++) x[j] = as_float(vm_read32(at + 0x50 + 4 * j)), u[j] = as_float(vm_read32(at + 0x60 + 4 * j));
@@ -410,7 +413,7 @@ void func_005C09C0(ppu_context* ctx)            /* one look at a pad (r3) */
 {
     const uint32_t pad = (uint32_t)ctx->gpr[3]; func_005C09C0_lifted(ctx); drain(ctx);
     Button* b = pad_buttons(pad); if (!b) return;
-    const uint32_t look = pad + 0x24 * vm_read32(pad + 0x5A4) + 1;
+    const uint32_t look = pad + 0x24 * vm_read32(pad + 0x5A4) + 1; tm_moves_look((pad - 0x01913578u) / 0x5C4, look - 1);
     for (uint32_t i = 0; i < 25; i++, b++) {
         const bool on = vm_read8(look + i) != 0; b->now = on && !b->on;
         if (b->now) { b->gone = passed - b->up; b->down = passed; } else if (b->on && !on) { b->held = passed - b->down; b->up = passed; }
@@ -420,6 +423,7 @@ void func_005C09C0(ppu_context* ctx)            /* one look at a pad (r3) */
 void func_005C0BF0(ppu_context* ctx)            /* pad r3, button r4: tapped twice, with at most r5 + 1 and r6 + 1 looks? */
 {
     const Button* b = pad_buttons((uint32_t)ctx->gpr[3]); const uint32_t i = (uint32_t)ctx->gpr[4];
+    if (b && tm_moves_twice(((uint32_t)ctx->gpr[3] - 0x01913578u) / 0x5C4, i)) { ctx->gpr[3] = 1; return; }      /* the button for turbo is held */
     if (!rules() || !b || i > 24 || (uint32_t)ctx->gpr[7] || ctx->fpr[1] != 0 || ctx->fpr[2] != 0) { func_005C0BF0_lifted(ctx); drain(ctx); return; }
     ctx->gpr[3] = b[i].now && b[i].gone < (int32_t)ctx->gpr[6] + 1.5 && b[i].held < (int32_t)ctx->gpr[5] + 1.5;
 }

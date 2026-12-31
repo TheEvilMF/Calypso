@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -29,12 +30,17 @@ public static class GameLauncher
         "LD_SCALE", "LD_EVIL_HD", "LD_TEX_DUMP", "LD_HDR", "LD_FXAA",
         // Calypso's own choices: play.bat passes these on from the console it runs in, but Calypso decides them (its
         // "Off" / default must mean off and default even when one is set in the player's environment)
-        "LD_SHARPEN", "LD_SHADOW_SCALE", "LD_FSR", "LD_UPSCALER", "LD_UPSCALE_QUALITY", "LD_REFLEX", "TM_WIDE", "TM_FOV", "TM_DETAIL", "LD_FPS_LIMIT", "PS3_MONITOR", "LD_HDR_PAPER", "LD_HDR_PEAK", "TM_BORDERS", "TM_BALANCE", "TM_BALANCE_FILE", "TM_MODS", "TM_MODS_DIR",
+        "LD_SHARPEN", "LD_SHADOW_SCALE", "LD_FSR", "LD_DLSS", "TM_DLSS5", "LD_UPSCALER", "LD_UPSCALE_QUALITY", "LD_REFLEX", "TM_WIDE", "TM_FOV", "TM_DETAIL", "LD_FPS_LIMIT", "PS3_MONITOR", "LD_HDR_PAPER", "LD_HDR_PEAK", "TM_BORDERS", "TM_BALANCE", "TM_BALANCE_FILE", "TM_MODS", "TM_MODS_DIR", "TM_LAUNCHER",
         "LD_ANISO", "LD_TM_AO", "LD_TM_MBLUR", "LD_TM_SOFT", "LD_TM_GLOW", "LD_HDR_DARK", "LD_HDR_MIDDLE", "LD_HDR_HIGHLIGHTS", "LD_HDR_COLOR",
         "PS3_REFRESH", "PS3_REFRESH_KEPT", "PS3_WINDOW", "TM_PC_TOOL", "TM_UPDATES",
         "TM_HUD", "TM_PERF", "TM_PERF_CORNER", "TM_PERF_KEY",
         "PS3_NET_ONLINE", "PS3_NET_LAN", "PS3_NP_ONLINE_ID", "TM_NET_BOTS", "TM_DESIGNS_OF_OTHERS",
+        // test switches the online server does not let in (twistedmetal/src/tm_files.cpp has the same list): one that is left over in his own environment is gone before it counts
+        "TM_GAME_FILE", "TM_POKE32", "TM_NEWCARS_DIR", "TM_OTHERCARS_DIR", "TM_NEWCAR", "TM_NEWCAR_BOTS", "TM_SLAM_TEST", "TM_MINION_TEST", "TM_PHYS_DT", "TM_VBLANK_HZ", "TM_FLIP_HZ", "TM_THROTTLE", "TM_RATE",
+        "TM_CRANE", "TM_TALON", "TM_MASH", "TM_AIM_ARC", "TM_NET_CHECK", "TM_FULL_CARS", "TM_HANG_CMD", "TM_TOOLS", "TM_TEST_ROOM", "TM_TEST_WATCH", "TM_FILES_TEST", "TM_CHEAT_TEST", "TM_WATCH", "TM_NAME_LIE", "TM_SKY", "TM_SKY_SOUND_LOG", "TM_SKY_SOUND_OUT", "TM_SKY_LIVE", "LD_EVIL_SHADERS", "PS3_NET_PC",
     };
+    /// <summary>The same for every variable that begins like this.</summary>
+    static readonly string[] clearedKinds = { "TM_JOIN_", "TM_DOOR", "TM_WATCH_", "TM_E18_", "TM_REPORT", "TM_CAGE", "TM_LOCK", "LD_WX_" };
 
     static readonly object gate = new();
     static bool starting, running, baking;
@@ -80,11 +86,21 @@ public static class GameLauncher
     /// <summary>The Evil HD bake after the last game is still running (Play waits for it, as play.bat did).</summary>
     public static bool IsBaking { get { lock (gate) return baking; } }
 
+    static string? guest;
+    /// <summary>A mod with a program of its own plays (ModProgram.cs): until it has ended nothing of ours starts. Its name, or null: it has ended. The answer: why it cannot start now.</summary>
+    public static string? Guest(string? name)
+    {
+        if (name != null && (PlayerSetup.Running ? "The setup is running. Stop it first." : Busy()) is { } busy) return busy;
+        lock (gate) { if (name != null && (closed ? Updating : starting || running ? AlreadyRuns : baking ? StillMaking : guest != null ? guest + Runs_ : null) is { } why) return why; guest = name; return null; }
+    }
+    public static bool HasGuest { get { lock (gate) return guest != null; } }
+    const string Runs_ = " runs. Close it first.";
+
     static volatile bool closed;
     /// <summary>For an update (Updater.cs): true = no game, no bake and no setup runs or is about to, and from now on none starts.</summary>
     public static bool Close()
     {
-        lock (gate) { if (starting || running || baking) return false; closed = true; }
+        lock (gate) { if (starting || running || baking || guest != null) return false; closed = true; }
         if (!PlayerSetup.Running && FindRunning() is (0, 0)) return true;
         Open(); return false;
     }
@@ -121,6 +137,8 @@ public static class GameLauncher
         if (s.Hdr != "off") env["LD_HDR"] = s.Hdr;                            // "hdr" = hdr10
         if (s.EvilHd) env["LD_TEX_DUMP"] = Paths.EvilHdNew;
         if (s.Aa == "fxaa") env["LD_FXAA"] = "1"; else if (s.Aa == "auto") env["LD_FXAA"] = "2";      // 2: the game decides by the picture's and the window's size
+        if (s.Dlss && !Os.Linux) env["LD_DLSS"] = "1";                        // where it cannot run, the lines below count as if it were off
+        if (s.Dlss5 && s.Dlss && !Os.Linux && Wrapper.Gone() is not [Wrapper.AddOn]) env["TM_DLSS5"] = "1";             // DLSS 5: the game loads wrapper\ReShade64.dll (Wrapper.cs)
         if (s.Upscaler == "fsr1") env["LD_FSR"] = "1";
         else if (s.Upscaler != "off") { env["LD_UPSCALER"] = s.Upscaler; env["LD_UPSCALE_QUALITY"] = s.UpscaleQuality; }
         if (s.Wide != "off") env["TM_WIDE"] = s.Wide;
@@ -173,6 +191,7 @@ public static class GameLauncher
         // which of the title's tuning numbers are played (docs/tus/TUS_PLAN.md; twistedmetal/src/tm_balance.cpp); not set: as on the console
         if (s.Balance != "console") env["TM_BALANCE"] = s.Balance;
         Mods.AddTo(env);                                                      // TM_MODS, TM_MODS_DIR: the mods that are on
+        if (!Os.Linux && Environment.ProcessPath is { } me) env["TM_LAUNCHER"] = me;      // the game's page MODS starts it as its hand when no launcher is open (ModsHand.cs; on Linux one always is)
         // online play: the title's LAN mode over the players' network (server\, ps3recomp\libs\network\np_vlan.h)
         if (s.PlayerName.Length > 0) env["PS3_NP_ONLINE_ID"] = s.PlayerName;
         var server = s.OnlineServer.Length > 0 ? s.OnlineServer : Paths.OnlineServer;
@@ -220,6 +239,7 @@ public static class GameLauncher
             WindowsPart(stop);
 #endif
             EvilHdMaker.Hold();
+            if (env.ContainsKey("TM_DLSS5")) { Wrapper.Lay(); if (Wrapper.Idle) { env.Remove("TM_DLSS5"); Log.Write("wrapper: " + Wrapper.AddOn + " is gone, the game starts without DLSS 5"); } }      // (what else does not go: the game says so and starts without it)
             var exe = env["EXE"];
             lock (gate)
             {
@@ -259,6 +279,11 @@ public static class GameLauncher
     }
 #endif
 
+    /// <summary>The game that has just ended asked for a new start: its mods are different (ModsHand.cs). Evil HD's new textures wait for the next time.</summary>
+    public static bool Again { get; private set; }
+    /// <summary>Or it made room for a mod that brings its own program: its number, else 0.</summary>
+    public static (int Mod, string What) NextMod { get; private set; }
+
     static volatile bool endedByHim; static Dictionary<string, string>? lastEnv;
     /// <summary>His name in the game at the last start.</summary>
     public static string? PlayedAs => lastEnv is { } e && e.TryGetValue("PS3_NP_ONLINE_ID", out var v) ? v : null;
@@ -275,14 +300,14 @@ public static class GameLauncher
     public static string Choices()
     {
         if (lastEnv is not { } env) return "no start yet"; var o = new List<string>();
-        foreach (var k in new[] { "PS3_FULLSCREEN", "PS3_WINDOW", "PS3_REFRESH", "LD_SCALE", "LD_ALLOW_TEARING", "LD_PRESENT_INTERVAL", "LD_FPS_LIMIT", "LD_HDR", "LD_UPSCALER", "LD_FSR", "LD_SHADOW_SCALE", "LD_REFLEX", "TM_WIDE", "LD_CAREFUL", "TM_START_SCREEN" }) if (env.TryGetValue(k, out var v)) o.Add(k + "=" + v);
+        foreach (var k in new[] { "PS3_FULLSCREEN", "PS3_WINDOW", "PS3_REFRESH", "LD_SCALE", "LD_ALLOW_TEARING", "LD_PRESENT_INTERVAL", "LD_FPS_LIMIT", "LD_HDR", "LD_DLSS", "TM_DLSS5", "LD_UPSCALER", "LD_FSR", "LD_SHADOW_SCALE", "LD_REFLEX", "TM_WIDE", "LD_CAREFUL", "TM_START_SCREEN" }) if (env.TryGetValue(k, out var v)) o.Add(k + "=" + v);
         if (env.ContainsKey("LD_EVIL_HD")) o.Add("Evil HD"); if (env.ContainsKey("TM_MODS")) o.Add("mods"); return string.Join(", ", o);
     }
 
     const string Updating = "One moment: Calypso is being updated.", AlreadyRuns = "Twisted Metal is already running. Close it first.", StillMaking = "Evil HD is still making new textures. Play when it is done.";
 
     /// <summary>Why the game cannot start now (null: it can). Under the lock.</summary>
-    static string? WhyNot(string exe, string? build) => closed ? Updating : running ? AlreadyRuns : baking ? StillMaking : Problem(exe, build) ?? Busy();
+    static string? WhyNot(string exe, string? build) => closed ? Updating : running ? AlreadyRuns : guest != null ? guest + Runs_ : baking ? StillMaking : Problem(exe, build) ?? Busy();
 
     static string? Problem(string exe, string? build)
     {
@@ -448,7 +473,7 @@ public static class GameLauncher
         {
             var (game, bake) = FindRunning();
             if (running || game != 0) return "Close the game first. The new textures are made then.";
-            if (closed) return Updating;
+            if (closed) return Updating; if (guest != null) return guest + Runs_;
             if (baking || bake != 0 || EvilHdMaker.Running) return "Evil HD is already making them.";
             childEnv = ChildEnvironment(BuildEnv(s));
             baking = true;
@@ -489,12 +514,13 @@ public static class GameLauncher
     }
 
     /// <summary>The launcher's own environment, minus what play.bat clears, plus <paramref name="env"/>.</summary>
-    static Dictionary<string, string> ChildEnvironment(Dictionary<string, string> env)
+    internal static Dictionary<string, string> ChildEnvironment(Dictionary<string, string> env)
     {
         var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
             if (e.Key is string k && k.Length > 0 && e.Value is string v) all[k] = v;
         foreach (var k in ClearedVars) all.Remove(k);
+        foreach (var k in all.Keys.Where(k => clearedKinds.Any(c => k.StartsWith(c, StringComparison.OrdinalIgnoreCase))).ToList()) all.Remove(k);
         foreach (var kv in env) all[kv.Key] = kv.Value;
         return all;
     }
@@ -526,7 +552,7 @@ public static class GameLauncher
                 ScreenBack();
                 KeyHelp.Restore();
                 AddLine(Paths.ErrLog, EndLine(code, since.Elapsed));
-                var trouble = StartTrouble.Why(code, since.Elapsed, careful, endedByHim);
+                var trouble = StartTrouble.Why(code, since.Elapsed, careful, endedByHim, childEnv.ContainsKey("TM_MODS"));
                 if (Crashed(code) || trouble != null || code == 1 && Stopped())
                 {
                     KeepCrashLogs();
@@ -536,6 +562,7 @@ public static class GameLauncher
                 // (not while another evilhd.exe works on the same folders, e.g. one a closed Calypso left running: the
                 // new textures then wait for the next bake)
                 bool bake = evilHd && CountFiles(Paths.EvilHdNew, "*.dds") > 0 && !EvilHdMaker.TakesNew;
+                Again = code == 0 && ModsHand.Again(); NextMod = code == 0 ? ModsHand.Next() : default; if (Again || NextMod.Mod != 0) bake = false;
                 if (bake && FindRunning().BakePid != 0)
                 {
                     Note("Evil HD: another evilhd.exe is running; the new textures wait in " + Paths.EvilHdNew);
@@ -708,11 +735,11 @@ public static class GameLauncher
     };
 
 #if LINUX
-    static bool Runs(IntPtr process, int ms) => Wine.Runs(process, ms);
-    static int WaitExit(IntPtr process) => Wine.WaitExit(process);
+    internal static bool Runs(IntPtr process, int ms) => Wine.Runs(process, ms);
+    internal static int WaitExit(IntPtr process) => Wine.WaitExit(process);
 #else
-    static bool Runs(IntPtr process, int ms) => Win32.WaitForSingleObject(process, (uint)ms) == Win32.WAIT_TIMEOUT;
-    static int WaitExit(IntPtr process)
+    internal static bool Runs(IntPtr process, int ms) => Win32.WaitForSingleObject(process, (uint)ms) == Win32.WAIT_TIMEOUT;
+    internal static int WaitExit(IntPtr process)
     {
         try
         {
@@ -836,7 +863,7 @@ public static class GameLauncher
     // -------------------------------------------------------------------------------------------------------------
     // starting a program with its output in files and no console window (CreateProcess, as cmd's "> file" does)
 
-    static int Spawn(string exe, IReadOnlyList<string> argv, string workDir, Dictionary<string, string> env,
+    internal static int Spawn(string exe, IReadOnlyList<string> argv, string workDir, Dictionary<string, string> env,
                      string stdoutPath, string stderrPath, out IntPtr process)
     {
 #if LINUX
@@ -930,7 +957,7 @@ public static class GameLauncher
     }
 
     /// <summary>KEY=VALUE\0...\0\0, sorted by name as CreateProcess wants it.</summary>
-    static string EnvironmentBlock(Dictionary<string, string> env)
+    internal static string EnvironmentBlock(Dictionary<string, string> env)
     {
         var sb = new StringBuilder();
         foreach (var kv in env.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase))

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * For a program that shows a picture of its own from the window's first moment until the title draws. All NULL: the window is black until the
  * first picture (live draw), or shows the null backend's own page.

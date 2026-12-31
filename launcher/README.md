@@ -190,11 +190,14 @@ The `play.bat` column is the word that has the same effect (`play.bat hd sharp 3
 | `evilHd` | true/false (false) | `hd` | `LD_EVIL_HD=<root>\evilhd\pack`, `LD_TEX_DUMP=<root>\evilhd\new` (made if missing). After the game: the bake (below). |
 | `shadows` | 1..4 (1) | - | above 1: `LD_SHADOW_SCALE=<n>`: the shadow map at n times the size. |
 | `wide` | `auto` / `off` / `4:3` / `16:10` / `21:9` / `32:9` / a number 1.25..3.6 as text (auto) | - | `TM_WIDE=<value>`: auto: the view takes the window's own shape (21:9, 16:10). A shape or a number (width to height): that one, with bars where the window is another. Menus and loading screens stay 16:9 in the middle. off: 16:9 always. Split screen is always 16:9. |
-| `upscaler` | `off` / `dlss` / `fsr` / `xess` / `fsr1` (off) | (none) | fsr1: `LD_FSR=1`. The others: `LD_UPSCALER=<value>` and `LD_UPSCALE_QUALITY`. An older file with `fsr: true` counts as `fsr1`. |
+| `dlss` | true/false (false) | - | `LD_DLSS=1`: NVIDIA DLSS makes the picture (page Evil HD; only on Windows and with a GeForce RTX card). While it runs, `upscaler`, `upscaleQuality` and `aa` rest; where it cannot, they count. An older file with `upscaler: dlss` counts as true. |
+| `dlss5` | true/false (false) | - | `TM_DLSS5=1`, only with `dlss` and on Windows: the game loads `wrapper\ReShade64.dll` at its start (`Services\Wrapper.cs`, `twistedmetal\src\tm_wrapper.h`). Needs `nvngx_dlssnr.dll` in the folder `wrapper`, which the player brings. On switches `dlss` on too; `dlss` off switches it off. |
+| `upscaler` | `off` / `fsr` / `xess` / `fsr1` (off) | (none) | fsr1: `LD_FSR=1`. The others: `LD_UPSCALER=<value>` and `LD_UPSCALE_QUALITY`. An older file with `fsr: true` counts as `fsr1`. |
 | `upscaleQuality` | `native` / `quality` / `balanced` / `performance` (native) | - | `LD_UPSCALE_QUALITY=<value>`, only with an upscaler. |
 | `aa` | `auto` / `off` / `fxaa` (auto) | - | `LD_FXAA=1` with fxaa; `LD_FXAA=2` with auto: the game smooths the edges when its picture is not much finer than the window. |
 | `online` | true / false (true) | - | `PS3_NET_ONLINE=1`, `PS3_NET_LAN=<server>` (`none` while there is no server: the game's online pages say so): the title's LAN mode over the players' network (server\). |
 | `playerName` | 3-15 of A-Z a-z 0-9 - _ (made up on the first start) | - | `PS3_NP_ONLINE_ID`: the name other players see. A reset keeps it. |
+| `nameForever` | true/false (false) | - | the game writes it, with `playerName`, once the server has given him his name for good (twistedmetal/src/tm_name.cpp). From then on the page shows the name without a way to change it, and `settings.set` and a reset leave both alone. |
 | `onlineServer` | host[:port] or empty (empty) | - | The server; empty = `Paths.OnlineServer`. |
 | `designsOfOthers` | `all` / `none` (all) | - | none: `TM_DESIGNS_OF_OTHERS=none`: the other players in a match drive in factory paint. The player's own paint jobs lie in `designs\` (Services\PaintStore.cs says what is what there). |
 | `reflex` | `off` / `on` / `boost` (off) | - | `LD_REFLEX=1` or `2`: NVIDIA Reflex; on other cards the frame cap waits at the start of a frame. |
@@ -293,7 +296,8 @@ Removed from what the launcher passes on unless a choice sets them: the variable
 (`LD_ALLOW_TEARING LD_PRESENT_INTERVAL PS3_FULLSCREEN LD_SCALE LD_EVIL_HD LD_TEX_DUMP LD_HDR LD_FXAA`)
 and the ones Calypso's own settings decide (`LD_SHARPEN LD_FPS_LIMIT PS3_MONITOR LD_HDR_PAPER LD_HDR_PEAK LD_HDR_DARK LD_HDR_MIDDLE LD_HDR_HIGHLIGHTS LD_HDR_COLOR LD_ANISO LD_TM_AO LD_TM_MBLUR LD_TM_SOFT LD_TM_GLOW TM_BORDERS
 PS3_REFRESH PS3_REFRESH_KEPT PS3_WINDOW TM_PC_TOOL TM_DETAIL TM_HUD TM_PERF TM_PERF_CORNER TM_PERF_KEY`;
-play.bat passes these on from its console, Calypso does not). Everything else in the launcher's own environment
+play.bat passes these on from its console, Calypso does not), and the test switches the online server does not let in
+(`GameLauncher.ClearedVars`, the same list as in twistedmetal/src/tm_files.cpp). Everything else in the launcher's own environment
 passes on to the game, as with play.bat, so for example `set TM_HAVOK_PPU=0` (no Calypso
 setting) before starting `Calypso.exe` works as it did before `play.bat`.
 
@@ -396,6 +400,33 @@ A mod is a folder in `mods\` (`mods\README.txt` says what goes into one); a `.zi
 `Mods.List()` gives them by name, so that a click does not move them, and `Mods.Problems` has one line for each file that is
 no use as it is: a zip that cannot be read, one without a mod in it, a `.rar` or `.7z`. `Look again` always answers.
 
+### Mods that bring their own program
+
+A whole changed game (`Play <something>.cmd` or `.exe`), or a DLL for `engine\`. Nothing of one is ever changed, repaired or built by us:
+it is laid down as its maker packed it and started the way he meant. Installed Calypso only (`engine\release.json`, no `play.bat`), Windows only.
+
+* `Services\ModPack.cs` knows them by their layout; `ModRecipes.cs` is the short table of what the layout does not say (by the mod's number).
+* INSTALL asks one question first (BACK is chosen): own program, who made it, GameBanana's scan, not checked by us. A scan that is not
+  finished or not clean, or another checksum: no. Then `ModHouse.cs` builds `mods\_play\<number>\`: a small whole Calypso of the version the mod
+  is made for (hard links, junctions; needs NTFS) with the package in it. Nothing of the mod is started for that.
+* The big files of a house (cars, game code) are never the same file as ours: `mods\_play\_big\<checksum>` is the mods' own copy, shared by the houses.
+  What a mod writes into its own ones stays its own; what another has changed is taken anew before PLAY.
+* After an update the new launcher keeps what they need of 1.1.7 while the old files still lie there (`ModHouse.Keep`, `mods\_play\_1.1.7`, with checksums in
+  `sums.json`): its cars and its game code (126 MB) for everybody, all of it for who has such a mod. The rest is loaded from its release (`OldRelease.cs`:
+  signed list, checksums). Who never had 1.1.7: its own setup makes its game code from the player's disc copy, once (`mods\_play\_make`, step "code", 10 to 30
+  minutes). Neither: "Too old", in the list, before the question. **So the release v1.1.7 has to stay on GitHub, and this launcher has to be in the first
+  version whose game code has another number than 70cea7f18fc13057.**
+* YES counts for the one file he was asked about: another is the newest by then, he is asked anew. A copy put in by hand (`engine\winmm.dll`): he is asked, and
+  it goes to `mods\_by_hand`, never away. `How` and `First` in `ModRecipes.cs`: where it is in the game, and the button to press first.
+* PLAY (`ModProgram.cs`): one at a time. First `ModSafe.cs` copies our program, settings, key file, paint jobs and saves to
+  `%LOCALAPPDATA%\Calypso\before_mod`. When none of its programs is left our files are compared and put back; the save is asked about.
+  Files of the disc copy: the changed ones are struck from the setup's list, and the setup copies just these from the player's own disc ("Show your disc once more"). Evil HD and
+  the other mods have no copy: it is said which are different. The copy of the key file goes at once. The launcher
+  was closed meanwhile: at its next start, before it looks for missing parts. The house has no key file, online play is off in its settings
+  and no server is in its surroundings. It is no cage: a program can do what the player can.
+* `Calypso.exe --play-mod <number>`: what PLAY in the game's own page MODS leads to (`ModsHand.cs`).
+* Tests, all with packages and a harmless program of our own (`tests\probe.c`): `tests\test_programs.py`, `tests\programs_pages.py` (pictures).
+
 ## Updates (a player's Calypso only)
 
 `Paths.UpdateServer` is empty: nothing is asked, nothing is shown (`state.update` is null). With an address and `Paths.UpdateKey`:
@@ -430,6 +461,7 @@ tries it. Who gives a player's Calypso a new file or folder of the player's own 
   `FindRunning()`, `RunningGamePid()`, `BakeNow(settings)`, `BakeProgressNow()`, `EvilHdStatus()`, `Displays()`,
   events `Preparing`, `Started`, `Exited`, `BakeStarted`, `BakeProgress`, `BakeFinished`, `LogLine`. Every event except
   `Started` is raised on a background thread: marshal to the UI thread before touching the web view.
+* `GameFiles` - `Look()`: are the game's files in a player's Calypso still its own (`engine\release.json`, and `changed.txt` from the game)? It only looks.
 * `InputConfig` - `Read()`, `Set(changes)`, `SetKeys(map)`, `ResetController()` (input.cfg, above).
 * `Mods` - `List()`, `Set(id, on)`, `Problems`, `Prepare(step, stop)`, `AddTo(env)`.
 * `EvilHdPreview` - `TryServe(path, out png)` (the Evil HD page's before/after).

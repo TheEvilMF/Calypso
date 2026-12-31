@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The 17 cars of the disc and their five factory paint jobs: [letter of the skin file <prefix>_<letter>_sk.rtt, car colour, skin colour, wheel colour]; the numbers are places in the lists below, 8 = the player's own colour.
 export const CAR_COLORS = ['000000', '67676B', 'B8AEAE', '7A0202', 'A96403', 'CCAA00', '0E3321', '2B3461'];
 export const SKIN_COLORS = ['FFFFFF', '000000', '910000', 'C27B12', 'DCDB1B', '105F1F', '104BA3', '0C3674'];

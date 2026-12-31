@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """hlsl_text.py <file.hlsl> <file.h> <name>: the text of a shader file as one string constant of C. Comments and empty lines are left out."""
 import re, sys
 src, out, name = sys.argv[1:4]

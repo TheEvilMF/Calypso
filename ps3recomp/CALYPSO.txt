@@ -1,0 +1,8 @@
+This folder started as ps3recomp by Ned Heller (sp00nznet) and contributors, all named in
+CONTRIBUTORS.md: https://github.com/sp00nznet/ps3recomp, commit fcb698401d of 2026-11-26.
+
+What they wrote stays under the MIT License, the file LICENSE in this folder, also where it
+stands in one file with lines of ours. What the Calypso team added or changed here since then
+is under Calypso's own license, the file LICENSE one folder up. Compare with the commit above
+to see which is which. The parts in third_party, and the files that name a license of their own,
+keep that one.

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* made by tools/evil_bench/hlsl2h.py; do not edit */
 static const char g_rl_lib[] =
 "static float2 rl_sg = 0; static float4 rl_dbg = 0; static float rl_am = 0, rl_hd = 0; static float rl_sh = 1, rl_cv = 0, rl_nk = 1, rl_d = 0, rl_t = 0;\n"

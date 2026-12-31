@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The special attacks of Crazy 8, Yellow Jacket, Twister, Dragula and Mr. Slam (cars 925, 926, 927, 916 and 906: tm_newcars.h). BCUS98106 1.06.
  *
@@ -28,8 +29,12 @@
 #include <initializer_list>
 #include <utility>
 #include <vector>
+#include "tm_eighteen.h"
 #include "tm_newcars.h"
+#include "tm_newcars_fans.h"
+#include "tm_newcars_hatch.h"
 #include "rsx_live_draw.h"
+#include "tm_test_env.h"
 extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 void func_001BF3E8_lifted(ppu_context*); void func_001C6C40_lifted(ppu_context*); void func_0026D2D4_lifted(ppu_context*);
 
@@ -54,7 +59,8 @@ constexpr float SKULL_AHEAD = 80, SKULL_LEAST = 60, SKULL_MOST = 100, SKULL_SHOR
 /* Dragula, the turbine. */
 constexpr float HOWL = .35f, PUSH_TIME = 3, PUSH_HARD = 110, PUSH_KICK = 12, PUSH_TOP = 285 /* his own turbo makes 267 */, PUSH_DMG = 30 /* on top of the program's ram, and he burns */, JET_LONG = 32, JET_DMG = 2 /* every fifth of a second */, JET_MOST = 20;
 
-enum { CRAZY8, YELLOW, TWISTER, DRAGULA, SLAM, MINION };      /* = TmNewCarSpecial: the kind, not the car */
+enum { CRAZY8, YELLOW, TWISTER, DRAGULA, SLAM, MINION, DARKTOOTH, PIZZA, SPECTRE, THUMPER, WIDOW, KINDS_ };      /* = TmNewCarSpecial: the kind, not the car */
+static_assert((int)CRAZY8 == TM_SPECIAL_CRAZY8 && (int)MINION == TM_SPECIAL_MINION && (int)DARKTOOTH == TM_SPECIAL_DARKTOOTH && (int)WIDOW == TM_SPECIAL_WIDOW && (int)KINDS_ == TM_SPECIALS);
 enum { IDLE = 0, ARMED = 1 /* in the hand and ready: the others see it */, SAYS_CAR = 2 /* no state: which car a computer driver has, say_cars() */, PAUSE = 3,
        LINK_A = 0x14, LINK_B = 0x15, CHARGE = 0x16, BURST = 0x17, BURST_MAX = 0x18, BURST_WEAK = 0x19,      /* Crazy 8; A <-> B = one surge */
        READY = 0x14, FIRED = 0x15, HOLD = 0x16, RAMMED = 0x17,                                               /* Yellow Jacket */
@@ -64,7 +70,7 @@ enum { IDLE = 0, ARMED = 1 /* in the hand and ready: the others see it */, SAYS_
        M_RIDE = 0x17, M_MARK = 0x18, M_STAR = 0x19 };                                                        /* Minion: the horsemen at this enemy; the shell of the mark goes up; the mark is here: its word is the way one point of the star shows, 4096 to the full turn */
 
 /* ---- the program ---- */
-constexpr uint32_t NET = 0x156F380u, CLIENT = 0x156CF24u, ROOM = 0x1608280u, WEAPONS = 0x12C4250u, SHOTS = 0x12CB590u, SHOT = 0xCF0u, RECORDS = 0x14D0D90u, RECORD = 0x210u, CARS = 0x12BB130u, NCARS = 0x12BB17Cu,
+constexpr uint32_t NET = 0x156F380u, CLIENT = 0x156CF24u, ROOM = 0x1608280u, WEAPONS = 0x12C4250u, SHOTS = 0x12CB590u, SHOT = 0xCF0u, RECORDS = 0x14D0D90u, RECORD = 0x210u, CARS = TM_AT_ACTIVE, NCARS = 0x12BB17Cu,
     PLAYERS = 0x1695380u, PLAYER = 0x200u, BY_PLAYER = 0x12BB0F0u, MODE = 0x16519D5u, NOW = 0x17DFD70u, DT = 0x17DFD88u, SLOWED = 0x17DFD94u /* 1, less in slow motion */, PLAIN = 0xCFDC40u, TOC = 0xF31AC0u, HUD = 0xF3F0A8u,
     CAMERAS = 0xFBCE40u /* one for each player here */, FRAME = 0x194B524u /* the number of the frame that is being worked out */, SUN_WAY = 0x196BF80u /* the way the sunlight goes */, SOUNDS = 0x19489CCu /* 26 places for the shots' explosions: nothing of the program's own follows a car there */;
 constexpr int N_SHOTS = 640;
@@ -81,8 +87,8 @@ constexpr uint32_t LOOP_BUZZ = 0x192810Cu /* shockwave_charge_lp: 164 Hz, 25 pul
 
 /* ---- our own memory: TM_NC_SPECIAL ---- */
 constexpr uint32_t VT = TM_NC_SPECIAL, OPD = VT + 0x100, BOLT = VT + 0x180, BOLT_THICK = VT + 0x200, BOLT_RED = VT + 0x268, BOLT_WHIP = VT + 0x2D0, TEXT = VT + 0x340 /* room for 15 */,
-    HAND = VT + 0x700 /* four lasting particles for each car */, PLACE = VT + 0x800 /* a matrix for each car: the foot of Twister's storm, Dragula's skull */, NOISES = VT + 0xC00 /* up to VT + 0x1200: the storm's sounds */,
-    POINT = VT + 0x1200 /* a block of damage: one point */, OWN = VT + 0x1280 /* up to VT + 0x16A0: the whole records of stake and bottle, with our points */, DRAGGED = VT + 0x16A0 /* a point for each car, up to VT + 0x17A0: whom its skull drags (his noise follows it) */;
+    HAND = 0x7F24D000u /* four lasting particles for each car; since there are 18 cars this, PLACE and DRAGGED lie behind the blocks of the five (tm_newcars_widow_fold.inc ends at 7F24C51F) */, PLACE = HAND + 0x200u /* a matrix for each car: the foot of Twister's storm, Dragula's skull */, NOISES = VT + 0xC00 /* up to VT + 0x1200: the storm's sounds */,
+    POINT = VT + 0x1200 /* a block of damage: one point */, OWN = VT + 0x1280 /* up to VT + 0x16A0: the whole records of stake and bottle, with our points */, DRAGGED = PLACE + 0x800u /* a point for each car, ..7F24DBFF: whom its skull drags (his noise follows it) */;
 constexpr uint32_t own_record(uint32_t type) { return OWN + (type == T_BOTTLE) * RECORD; }
 constexpr uint32_t FN = 0xF100u;      /* our slots as functions of the program: addresses that nobody has */
 /* What a storm sounds like: sounds of the program's weapons and cars by their names (audio.md 13; how loud they are: our notes). First six that go on until they are ended,
@@ -119,7 +125,7 @@ V3 operator-(V3 a, V3 b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
 V3 operator*(V3 a, float k) { return { a.x * k, a.y * k, a.z * k }; }
 float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 float len(V3 a) { return std::sqrt(dot(a, a)); }
-V3 unit(V3 a) { return a * (1 / (len(a) + .001f)); }
+V3 unit(V3 a) { return a * (1 / (len(a) + .001f)); } V3 flat(V3 v) { v.z = 0; return v; }
 float lim(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 uint32_t rd(uint32_t a) { return vm_read32(a); }
 void wr(uint32_t a, uint32_t v) { vm_write32(a, v); }
@@ -153,7 +159,7 @@ struct Game : Frame {
 struct Catch { uint32_t veh; float t, rest; bool done; };      /* somebody in the storm: how long already; after the throw he is left alone for `rest` */
 constexpr int BANDS = 6 /* of an emitter */, BAND = 16 /* its points */;
 struct Storm { float on, age, high[2][BANDS], round[2][BANDS], floor, look, side[4], lit[2]; int next; V3 lean, was, hill; };      /* Twister: how much of it stands, how old; where its bands are; the ground under it and when to look for it again, the ground beside it, the sunlight that reaches it (look_about) */
-constexpr int SLOTS_ = 16;
+constexpr int SLOTS_ = (int)TM_DRIVERS; static_assert(HAND + 0x10u * TM_DRIVERS <= PLACE && PLACE + 0x40u * TM_DRIVERS <= DRAGGED && DRAGGED + 0x10u * TM_DRIVERS <= HAND + 0xC00u, "the guest's memory for each car is too small");
 struct Special {
     uint32_t veh, l; int car, st; uint32_t target; bool over;      /* the car, its launcher; the state and its victim (handle); a copy whose time is up */
     float t, tick, wait, blind, look, again; int taps;             /* seconds in the state, of the next damage, until the next use, without a free line, until the next ray, until the state is sent again */
@@ -164,6 +170,50 @@ struct Special {
     Catch got[8]; int ngot; bool paid; V3 devil; float angle, tilt; Storm wind; struct Tornado* storm; struct Skull* skull; uint32_t place[3] /* of the skull, as it goes over the net */, burnt /* rammed in this use, by player */; float jet[SLOTS_] /* points of the jet for each player */, wait_ /* until the next push of the vibration */; uint32_t roar[LOOPS + 2]; bool turned; uint32_t straight[16]; uint32_t round, thrown; float away, off[4];     /* round: the last picture in which the program worked on the car (gone); away: how far the view has gone back, 0..1, off: how far it goes (look_back) */
 };
 constexpr int SLOTS = SLOTS_; Special s_all[SLOTS];
+/* ---- what one kind of special does in its own way ----
+ * One row a kind, and never a chain of "is he A, is he B, else he is C": a new kind fell into the last one's arms there. The rows of the six older kinds stand in tm_newcars_kinds.inc, those of cars 929 to 933 each in its own file
+ * (tm_newcars_dtooth.inc ..), which is the only one that has to be touched to build it. What may be nullptr says so; all others must be there. */
+struct Man; struct Sight;      /* tm_newcars_driver.inc */
+struct Kind {
+    const char* says;                                                            /* his name in the log */
+    bool ready = true;                                                           /* false: not built yet, he fires his lender's special and none of this runs */
+    float reach = 45;                                                            /* how far the program takes this weapon to shoot, feet */
+    bool (*has)(int st);                                                         /* a state of his, besides IDLE, ARMED and PAUSE: others come from damaged packets */
+    void (*enter)(Game&, Special&, int was);                                     /* a state begins, on every PC */
+    void (*tick)(Game&, Special&, float d);                                      /* every frame while he is alive, before the physics, on every PC. All that lasts has to end here: done() */
+    void (*input)(Game&, Special&, bool down, bool edge, bool alt, bool rear);   /* where he is driven, the special in his hand: edge = pressed in this frame; alt, rear: the alternate one, to the rear */
+    uint32_t (*aim)(Game&, const Special&, bool alt, bool rear);                 /* whom it would take now, 0 = nobody: the ring on the target shows him */
+    uint32_t (*word)(const Special&, uint32_t type);                             /* the text (address) for a hit of T_ARC or T_WIND, 0 = the one that is there stays */
+    bool (*may)(Game&, Special&, int st, uint32_t target) = nullptr;             /* a message says so: is it possible? nullptr: always */
+    bool (*placed)(int st) = nullptr;                                            /* the place (skull_place) goes over the net before this state */
+    bool (*runs_on)(int was, int st) = nullptr;                                  /* looks and noises of the state before go on; else off() ends them */
+    void (*again)(Game&, Special&) = nullptr;                                    /* LINK_A <-> LINK_B: no new state, a surge or a tap */
+    bool (*held)(int st) = nullptr;                                              /* this state ends when he takes another weapon */
+    void (*off)(Game&, Special&) = nullptr;                                      /* with the looks and noises of a state */
+    uint8_t follows = 1;                                                         /* what follows noises of his, ended by quiet() while s.humming: 1 the point of his PLACE matrix, 2 the one of DRAGGED */
+    void (*look)(Special&, float d) = nullptr;                                   /* the view of who drives him (look_so) */
+    void (*late)(ppu_context*, Game&, Special&, float d) = nullptr;              /* every frame, a wreck too, behind tick and look: turret, joints */
+    bool (*shows)(const Special&) = nullptr;                                     /* is the part of his model there that comes and goes? nullptr: while the special is ready or runs */
+    float (*gauge)(const Special&) = nullptr;                                    /* 0..1, the bar beside the weapon */
+    float (*locked)(const Special&) = nullptr;                                   /* the ring stays on s.target and is so full, 0..1; below 0: it looks for the next one as always */
+    uint8_t free_shot = 0;                                                       /* fires with nobody there: 1 the main one, 2 the alternate one */
+    bool (*passes)(const Special&) = nullptr;                                    /* nothing hits, rams or touches him now, and he nobody (walls and the ground hold him) */
+    void (*drawn)(Game&, Special&) = nullptr;                                    /* he has been drawn: behind the physics of this frame, only for the eye */
+    /* all of a kind together, also when nobody drives one any more */
+    void (*on)(Game&, float d) = nullptr;                                        /* once a frame, not while the game is paused: what lives longer than the use */
+    void (*frame)() = nullptr;                                                   /* the start of every frame, also while it is paused */
+    void (*draw)(rsx_five&) = nullptr;                                           /* put your rings, cuts, strands, ghosts, swarms in (more()): several times in a frame, so nothing may be counted on here. s_five_seen: the renderer draws them; else show it with the program's particles */
+    void (*gone)(Game&, uint32_t v) = nullptr;                                   /* this car goes away or gets new weapons: forget it, as owner and as victim */
+    void (*prepare)() = nullptr;                                                 /* one of them is in the match: the renderer makes its patterns */
+    /* computer drivers (tm_newcars_driver.inc) */
+    bool (*worth)(Game&, const Special&, const Man&, const Sight&, int next, float& hold);      /* is there use in it now? next: 0 the main one, 1 the alternate one, 2 to the rear */
+    bool rear = true;                                                            /* ask for 2 first: somebody behind him is there and gone */
+    bool (*busy)(int st) = nullptr;                                              /* a use that is won by driving on: he keeps the wheel */
+    float rest = 1.6f, alone = 1, from = 260, longer = 1;                        /* x the time between two uses, x the time he leaves the wheel alone; he takes it from so far, and for so much longer */
+    float ease[3] = { 1, 1, 1 }, much[3] = { 50, 50, 50 };                       /* NORMAL, HARD, TWISTED: see tm_newcars_driver.inc */
+};
+const Kind& kind_of(const Special& s);
+
 struct Pool { V3 at; float left; uint32_t shot, from; } s_pools[24];      /* shot: the bottle while it flies, 1: it burns */
 struct Model { uint32_t veh, shot[2]; } s_models[SLOTS];                  /* the car's own stake and bottle */
 tm_ppu_fn s_update, s_draw, s_hit, s_told, s_message, s_object, s_touch;
@@ -195,7 +245,7 @@ bool person(uint32_t v) { return (flags(v) & 0x13u) == 0x11u; }      /* a player
 /* What it is, written once when the vehicle is made: 1 a car, 2 Talon. Not where it is driven (as was believed here): the copy of another PC's car has a 1, too. */
 bool on_wheels(uint32_t v) { return vm_read8(v + V_KIND) == 1; }
 uint32_t player(uint32_t v) { return rd(rd(v + V_CAR) + 0x951Cu); }
-uint32_t car_of(uint32_t player) { const uint32_t i = vm_read8(PLAYERS + PLAYER * player + 0x168u); return i < 16u ? rd(BY_PLAYER + 4 * i) : 0; }
+uint32_t car_of(uint32_t player) { const uint32_t i = vm_read8(PLAYERS + PLAYER * player + 0x168u); return i < TM_DRIVERS ? rd(BY_PLAYER + 4 * i) : 0; }
 bool net() { return (int32_t)rd(CLIENT) > 0; }
 uint32_t body(uint32_t v) { return rd(v + 8); }                      /* the drawn object: matrix +0x10 (side, front, up), place +0x40 */
 V3 side(uint32_t v) { return rv(body(v) + 0x10); }
@@ -209,9 +259,10 @@ V3 turning(uint32_t v) { const uint32_t b = rigid(v); return b ? rv(b + 0x1C0u) 
 bool alive(uint32_t v) { return v && body(v) && vm_read8(body(v) + 0xFu) & 0x80u && rd(v + V_LIFE) >> 30 == 1u && rd(v + 0x8Cu) == 4u; }
 bool shocked(uint32_t v) { return rd(v + V_LIFE) >> 28 & 1u; }
 uint32_t team(uint32_t v) { return rd(PLAYERS + 0x50u + PLAYER * (player(v) & 0xFFu)); }
+bool ghost(uint32_t v); extern int s_ghosts;      /* tm_newcars_kinds.inc: nothing takes hold of who passes through everybody */
 bool enemy(uint32_t me, uint32_t v)      /* the program's own test, 0x32CF68 */
 {
-    if (v == me || !alive(v)) return false;
+    if (v == me || !alive(v) || (s_ghosts && ghost(v))) return false;
     const uint32_t t = rd(v + V_TYPE); if (t == 907 || t == 911 || (!net() && rd(v + V_LIFE) >> 29 & 1u)) return false;
     if (bot(me) && bot(v) && rd(0x12209E4u) != 8) return false;      /* computer drivers spare each other, but not in every kind of match */
     const uint8_t m = vm_read8(MODE); return !(m >= 3 && m <= 8 && team(v) == team(me));
@@ -234,13 +285,7 @@ uint32_t nearest(Game& f, uint32_t me, float reach, float cone = -2, float dir =
 
 /* ---- damage and pushes ---- */
 /* The program takes the name in its hit and kill messages from the weapon's record: what the car does at the moment. */
-uint32_t mn_word(const Special& s);
-void name(uint32_t from, uint32_t type)
-{
-    if (const Special* m = find(from); m && m->car == MINION) { if (type == T_WIND) wr(RECORDS + type * RECORD + 0x1D8, mn_word(*m)); return; }      /* his riders and his mark hit long after the use is over */
-    const Special* s = find(from); if (!s || s->st < LINK_A || (type != T_ARC && type != T_WIND)) return;
-    wr(RECORDS + type * RECORD + 0x1D8, word(s->car == SLAM ? (s->st == S_FIST || s->st == S_ROAD ? ROAD_BREAKER : GRAND_SLAM) : s->car == DRAGULA ? (s->st == TURBINE ? HELL_TURBINE : SOUL_DRAGGER) : type == T_ARC ? (s->st >= CHARGE ? SURGE : STATIC_FIELD) : s->st == DEVIL ? DUST_DEVIL : s->st >= CYCLONE ? TWISTING : TORNADO));
-}
+void name(uint32_t from, uint32_t type) { const Special* s = find(from); if (!s) return; if (const uint32_t w = kind_of(*s).word(*s, type)) wr(RECORDS + type * RECORD + 0x1D8, w); }
 /* The way of 0x2DC8FC (Warthog's bite): the program's rules (shield, a car that cannot be hurt; 0xE2E98) for one point, from a block of our own, times our number, then the victim's own routine. On every PC. */
 void hurt(Game& f, uint32_t from, uint32_t v, uint32_t type, float points, V3 source)
 {
@@ -282,7 +327,7 @@ void burn(Game& f, uint32_t v, uint32_t from, uint32_t kind = 0)      /* as a hi
 /* ---- the state on its way to the others ---- */
 void send(Game& f, Special& s)
 {
-    const bool placed = (s.car == DRAGULA && s.st >= SKULL && s.st <= BURSTS) || (s.car == SLAM && s.st == S_ROAD) || (s.car == MINION && s.st == M_STAR);      /* the place comes before the state, and again with every one of them: who has lost the shot still knows where it hangs */
+    const Kind& k = kind_of(s); const bool placed = k.placed && k.placed(s.st);      /* the place comes before the state, and again with every one of them: who has lost the shot still knows where it hangs */
     s.again = placed && s.t < .25f ? .1f : .5f; if (!own(s.veh) || !net() || f.go(0x2A4CECu, { ROOM }) != 9u) return;
     for (int i = placed ? 0 : 3; i < 4; i++) {
         if (!f.go(0x25D2CCu, { NET, 4, 0x5B })) { s.again = .1f; return; }      /* this packet is full */
@@ -297,7 +342,7 @@ bool twin(uint32_t rec)      /* "name", and behind it "name_r" */
 }
 uint32_t noise(Game& f, uint32_t who, uint32_t rec, uint32_t at, bool stays) { return f.go(0x6298ECu, { SOUNDS, person(who) || !twin(rec) ? rec : rec + 0x14, at, 1, stays, 0 }); }      /* at: address of a point; the sound stays there or goes with it */
 void sound(Game& f, const Special& s, uint32_t rec, bool stays = false) { noise(f, s.veh, rec, body(s.veh) + 0x40, stays); }
-void quiet(Game& f, Special& s) { if (s.humming && body(s.veh)) f.go(0x629DFCu, { SOUNDS, body(s.veh) + 0x40, 0 }); if (s.humming && (s.car == TWISTER || s.car == DRAGULA || s.car == SLAM)) f.go(0x629DFCu, { SOUNDS, PLACE + 0x40u * slot_of(s) + 0x30, 0 }); if (s.humming && s.car == DRAGULA) f.go(0x629DFCu, { SOUNDS, DRAGGED + 16 * slot_of(s), 0 }); s.humming = false; s.loop = 0; for (auto& r : s.roar) r = 0; }
+void quiet(Game& f, Special& s) { if (s.humming && body(s.veh)) f.go(0x629DFCu, { SOUNDS, body(s.veh) + 0x40, 0 }); if (s.humming && kind_of(s).follows & 1) f.go(0x629DFCu, { SOUNDS, PLACE + 0x40u * slot_of(s) + 0x30, 0 }); if (s.humming && kind_of(s).follows & 2) f.go(0x629DFCu, { SOUNDS, DRAGGED + 16 * slot_of(s), 0 }); s.humming = false; s.loop = 0; for (auto& r : s.roar) r = 0; }
 void hum(Game& f, Special& s, uint32_t rec, uint32_t more = 0) { quiet(f, s); s.loop = noise(f, s.veh, rec, body(s.veh) + 0x40, false); if (more) sound(f, s, more); s.humming = true; }      /* loops, until quiet() */
 
 void louder(Game& f, uint32_t fx, float loud, float bend) { f.go(0x628B7Cu, { fx }, { loud }); f.go(0x628AE0u, { fx }, { bend }); }      /* 0..1; -1..1 of what the sound allows (1 to 4 semitones) */
@@ -333,11 +378,10 @@ void lamp(Game& f, Special& s, V3 at, V3 rgb, float reach, int which = 0)
 void dark(Game& f, Special& s, int which) { if (uint32_t& l = s.light[which]; l) { f.go(0x68A1B8u, { l }); l = 0; } }
 bool burns(Game& f, uint32_t bolt) { return bolt && f.go(0x589F4Cu, { bolt }); }
 void cut(Game& f, uint32_t& bolt) { if (burns(f, bolt)) { const uint32_t h = f.local(0x100); wr(h, bolt); f.go(0x58A12Cu, { h }); } bolt = 0; }
-void blow_out(Game& f, Special& s);
 void off(Game& f, Special& s)      /* all looks and noises of the running state */
 {
     for (auto& b : s.bolt) cut(f, b);
-    if (s.car == TWISTER) blow_out(f, s);
+    if (const auto end = kind_of(s).off) end(f, s);
     for (uint32_t i = 0; i < 4; i++) ended(f, s, i);
     dark(f, s, 0); dark(f, s, 1);
     quiet(f, s);
@@ -349,8 +393,8 @@ void say(Game& f, uint32_t v, int text, bool big = false)
     f.go(0x13D6ACu, { rd(HUD), word(text), 0xCFB000u, 0, vm_read8(p), big ? 10ull : 0ull, ~0ull, ~0ull }, { a, b, -1 }, { 0, 0, 0, 0 });
 }
 void rumble(Game& f, uint32_t v) { if (!copter(v)) f.go(0x84390u, { v + 0xA9D8u, 0xB0 }); }      /* the big motor of the player at this car, a hard short push */
-void shake(Game& f, uint32_t v, float how)      /* the view of the player at this car, as the program's own great hits do it: dies down in 2 s; 1 is a lot */
-{ if (!person(v)) return; const uint32_t p = f.local(0x100); f.go(0xD28C0u, { p, rd(v + V_CAR) }); const uint32_t i = vm_read8(p); if (i < 4) f.go(0x7F13Cu, { CAMERAS + 0x24A0u * i }, { how }); }
+void shake(Game& f, uint32_t v, float how)      /* the view of the player at this car, as the program's own great hits do it: dies down in 2 s; 1 is a lot, and the most there is: from about 1.1 on the title's shake grows by itself (tm_look.cpp, calm) */
+{ if (!person(v)) return; how = std::fmin(how, 1.f); const uint32_t p = f.local(0x100); f.go(0xD28C0u, { p, rd(v + V_CAR) }); const uint32_t i = vm_read8(p); if (i < 4) f.go(0x7F13Cu, { CAMERAS + 0x24A0u * i }, { how }); }
 
 /* ---- one line for many small hits ---- */
 /* The program writes "name N" on the shooter's screen for every single hit: a Static Field would write thirty. Ours are added up in one line for as long as that line is shown. */
@@ -371,23 +415,23 @@ void add_up(Game& f, const Lines& before, uint32_t type, float points)
 
 /* ---- states ---- */
 bool link(int st) { return st == LINK_A || st == LINK_B; }      /* the same numbers: SPIN_A, SPIN_B */
-bool in_hand(const Special& s) { return s.st == ARMED || (s.car == CRAZY8 && s.st == CHARGE) || (s.car == YELLOW && (s.st == READY || s.st == HOLD)); }      /* ends when another weapon is taken; all other states run on */
+bool in_hand(const Special& s) { const Kind& k = kind_of(s); return s.st == ARMED || (k.held && k.held(s.st)); }      /* ends when another weapon is taken; all other states run on */
 void take_round(Game& f, Special& s) { s.spent = true; f.go(0x32ACE8u, { s.l, 1 }); }
 int rounds(Game& f, const Special& s) { return (int)f.go(0x329F34u, { s.l }); }
 
-void c8_enter(Game& f, Special& s); void yj_enter(Game& f, Special& s, int was); void tw_enter(Game& f, Special& s); void dg_enter(Game& f, Special& s, int was); void sl_enter(Game& f, Special& s, int was); void mn_enter(Game& f, Special& s, int was); void surge(Game& f, Special& s); void tap(Game& f, Special& s); void let_go(Game& f, Special& s, int how);
+void let_go(Game& f, Special& s, int how);
 /* What is seen and heard of a new state, on every PC. told: it came with a message. */
 void enter(Game& f, Special& s, int st, uint32_t target = 0, bool told = false)
 {
-    const int was = s.st; const bool again = (s.car == CRAZY8 || s.car == TWISTER) && link(was) && link(st);      /* a surge, a tap */
+    const Kind& k = kind_of(s); const int was = s.st; const bool again = k.again && link(was) && link(st);      /* a surge, a tap */
     if (s.car == TWISTER && was == CYCLONE && !s.over) let_go(f, s, st);
     s.st = st; wr(s.l + 0x140, (uint32_t)st); if (!again) s.target = target;
     if (!told) send(f, s);
-    if (!again) tell("player %u, %s: state %02X -> %02X, target %u%s", player(s.veh), s.car == CRAZY8 ? "Crazy 8" : s.car == YELLOW ? "Yellow Jacket" : s.car == TWISTER ? "Twister" : s.car == DRAGULA ? "Dragula" : s.car == SLAM ? "Mr. Slam" : "Minion", was, st, target, told ? " (message)" : "");
-    if (again) { if (!s.over) (s.car == CRAZY8 ? surge : tap)(f, s); return; }
-    if (!(s.car == DRAGULA && was == SKULL && st == DRAG) && !(s.car == SLAM && was >= LINK_A && st >= LINK_A)) off(f, s);      /* (the same skull goes on; so does the bucket) */
+    if (!again) tell("player %u, %s: state %02X -> %02X, target %u%s", player(s.veh), k.says, was, st, target, told ? " (message)" : "");
+    if (again) { if (!s.over) k.again(f, s); return; }
+    if (!k.runs_on || !k.runs_on(was, st)) off(f, s);      /* (the same skull goes on; so does the bucket) */
     s.t = s.tick = s.blind = s.look = s.spark = 0; s.zap = -1; s.taps = 0; s.over = false;
-    if (s.car == CRAZY8) c8_enter(f, s); else if (s.car == YELLOW) yj_enter(f, s, was); else if (s.car == TWISTER) tw_enter(f, s); else if (s.car == DRAGULA) dg_enter(f, s, was); else if (s.car == SLAM) sl_enter(f, s, was); else if (s.car == MINION) mn_enter(f, s, was);
+    k.enter(f, s, was);
 }
 /* The end of a use. A copy only goes quiet: what comes next is its owner's word. The program changes to another weapon when the last charge is gone. */
 void done(Game& f, Special& s, int next = PAUSE)
@@ -404,6 +448,7 @@ constexpr V3 BULB[4] = { { -5.16f, 8.06f, .32f }, { 5.16f, 8.06f, .32f }, { 4.42
 const V3* poles(uint32_t v) { const uint32_t n = rd(v + 0xAE10u); return n && vm_read8(n + 1) > 1 ? BULB : CORNER; }
 V3 knot(bool back) { return { 0, back ? -10.f : 9.5f, .8f }; }                               /* where a Surge gathers: before the front bumper or behind the rear one */
 V3 out_there(uint32_t v, V3 p) { return place(v) + side(v) * p.x + front(v) * p.y + up(v) * p.z; }
+float longer(uint32_t v, V3 way);      /* so much further than any car of the title a very long one stands out in that direction: tm_newcars_slam.inc */
 V3 about(V3 p, float r) { return p + V3{ chance() - .5f, chance() - .5f, chance() - .5f } * (2 * r); }
 V3 somewhere() { return { 2.5f - 5 * chance(), 5 - 10 * chance(), 1 + chance() }; }          /* on the victim */
 void two_nearest(uint32_t me, uint32_t v, V3 (&q)[2])      /* the two bulbs on the victim's side */
@@ -542,7 +587,7 @@ void pools(Game& f, uint32_t yj, float d)      /* where a bottle was last seen, 
         if (!q.shot || q.from != yj) continue;
         if (q.shot != 1) { if (vm_read8(q.shot + 0xCB2) == T_BOTTLE && our_shot(q.shot, yj)) continue; q.shot = 1; q.left = POOL_TIME; }
         if ((q.left -= d) <= 0) { q.shot = 0; continue; }
-        each_car([&](uint32_t v) { if (enemy(yj, v) && on_wheels(v) && len(place(v) - q.at) < POOL_SIZE) burn(f, v, yj); }); }
+        each_car([&](uint32_t v) { if (enemy(yj, v) && on_wheels(v) && len(place(v) - q.at) < POOL_SIZE + longer(v, unit(flat(place(v) - q.at)))) burn(f, v, yj); }); }
 }
 /* What a ram with the stakes out adds. The program keeps a ram that came by message until the end of the frame (0x27B584 -> 0x2682E0), so the message "used by a ram" may be worked
  * off first: then the ram that belongs to it still counts, once. */
@@ -721,7 +766,7 @@ void whirl(Game& f, Special& s, V3 c, const Wind& w, float d)
         if (!enemy(s.veh, v)) return; Catch* k = nullptr; int held = 0; for (int i = 0; i < s.ngot; i++) { if (s.got[i].veh == v) k = &s.got[i]; held += !s.got[i].done; }
         const V3 r = place(v) - c; const float h = std::sqrt(r.x * r.x + r.y * r.y) + .01f;
         if (!k) {
-            if (held >= w.most || s.ngot >= 8 || h > w.reach || std::fabs(r.z) > 16 || in_her_eye(v) || hangs(v) || (!sees(f, s.veh, v) && !free_line(f, place(s.veh) + V3{ 0, 0, 10 }, place(v) + V3{ 0, 0, 5.5f }) /* over a parked car or a low wall */)) return;
+            if (held >= w.most || s.ngot >= 8 || h > w.reach + longer(v, { r.x / h, r.y / h, 0 }) || std::fabs(r.z) > 16 || in_her_eye(v) || hangs(v) || (!sees(f, s.veh, v) && !free_line(f, place(s.veh) + V3{ 0, 0, 10 }, place(v) + V3{ 0, 0, 5.5f }) /* over a parked car or a low wall */)) return;
             k = &s.got[s.ngot++]; *k = { v, 0, 0, false }; if (w.round <= 0) hurt(f, s.veh, v, T_WIND, w.points, c);
             if (s.storm) s.storm->jolt = 1; puff(f, 0x51, place(v), .7f); noise(f, s.veh, CRUNCH, body(v) + 0x40, true); shake(f, v, .8f); rumble(f, v); rumble(f, s.veh); }      /* a jolt: metal, dust, both drivers feel it */
         if (k->done) return; k->t += d; const V3 out{ r.x / h, r.y / h, 0 }, on{ -out.y, out.x, 0 };      /* counter-clockwise from above */
@@ -772,7 +817,7 @@ void tw_tick(Game& f, Special& s, float d)
     if ((spin || s.st == CYCLONE) && own(s.veh) && shocked(s.veh)) { done(f, s, DOWN); return; }
     if ((spin && s.t >= SPIN_TIME) || (s.st == CYCLONE && s.t >= CYC_TIME)) let_go(f, s, PAUSE);
     if (s.st == DEVIL) each_car([&](uint32_t v) {
-        if (!enemy(s.veh, v) || len(place(v) - s.devil) > DEVIL_REACH || s.ngot >= 8 || hangs(v)) return; for (int i = 0; i < s.ngot; i++) if (s.got[i].veh == v) return;
+        if (!enemy(s.veh, v) || len(place(v) - s.devil) > DEVIL_REACH + longer(v, unit(flat(place(v) - s.devil))) || s.ngot >= 8 || hangs(v)) return; for (int i = 0; i < s.ngot; i++) if (s.got[i].veh == v) return;
         s.got[s.ngot] = { v, 0, 0, true }; V3 way = speed(v) * .4f; way.z = 36; toss(f, s, s.got[s.ngot++], way, DEVIL_DMG, s.devil); });
     if (s.t >= (spin ? SPIN_TIME + SETTLE : s.st == CYCLONE ? CYC_TIME : s.st == DEVIL ? DEVIL_TIME : SETTLE)) done(f, s);
 }
@@ -793,44 +838,42 @@ void turn(Special& s)
 }
 /* Her storm is 64 ft high and 60 wide: from the usual place behind the car the driver looks at a wall of dust. So the view goes back and up while it stands, in every view behind the car, and home again when it is over.
  * The numbers stand in the camera of the player's view (+0x120 the point it looks at, +0x130 its place, both from the car); it goes there by itself, and what the player chose (state +0x174) stays. */
-constexpr struct { float back, up, look, ahead; } VIEW_LIFT = { 19, 17, 6, 8 } /* Mr. Slam: the car in the raised bucket stands over his cab, and where it hits the road must be seen over the cab, too */, VIEW_ROAD = { 15, 25, 0, 34 } /* the crack runs ahead of him: from the usual height his own cab hides all of it (seen 2026-12-25) */, VIEW_SPIN = { 38, 11, 6 }, VIEW_AHEAD = { 24, 8, 5 }, VIEW_DEVIL = { 28, 9, 2 }, VIEW_PUSH = { 9, 1.5f, 0 } /* the turbine: the car runs away from its driver's eyes, and its jet is in the picture */;
+struct View { float back, up, look, ahead; }; constexpr View VIEW_LIFT = { 19, 17, 6, 8 } /* Mr. Slam: the car in the raised bucket stands over his cab, and where it hits the road must be seen over the cab, too */, VIEW_ROAD = { 15, 25, 0, 34 } /* the crack runs ahead of him: from the usual height his own cab hides all of it (seen 2026-12-25) */, VIEW_SPIN = { 38, 11, 6 }, VIEW_AHEAD = { 24, 8, 5 }, VIEW_DEVIL = { 28, 9, 2 }, VIEW_PUSH = { 9, 1.5f, 0 } /* the turbine: the car runs away from its driver's eyes, and its jet is in the picture */;
 bool crack_to_see(const Special& s); void mn_look(Special& s, float d);
-void look_back(Special& s, float d)
+/* While it is `on` the view goes as far back, up .. as k says, in `secs` seconds, and home again in one. */
+void look_so(Special& s, float d, bool on, const View& k, float secs = .6f)
 {
-    if (s.car == MINION) { mn_look(s, d); return; }
-    const bool slam = s.car == SLAM, push = s.car == DRAGULA, spin = link(s.st) && s.t < SPIN_TIME, on = (!s.over && (slam ? s.st == S_HOLD || s.st == S_FIST || s.st == S_ROAD : push ? s.st == TURBINE && s.t < HOWL + PUSH_TIME : spin || s.st == CYCLONE || s.st == DEVIL)) || (slam && crack_to_see(s)); if (!on && s.away <= 0) return;
-    if (on) { const auto& k = slam ? (s.st == S_HOLD ? VIEW_LIFT : VIEW_ROAD) : push ? VIEW_PUSH : s.st == DEVIL ? VIEW_DEVIL : s.st == CYCLONE ? VIEW_AHEAD : VIEW_SPIN; s.off[0] = k.back; s.off[1] = k.up; s.off[2] = k.look; s.off[3] = k.ahead; }
-    s.away = lim(s.away + d / (on ? slam ? .45f : .6f : -1), 0, 1); if (!person(s.veh)) return; const float q = s.away * s.away * (3 - 2 * s.away);
+    if (!on && s.away <= 0) return;
+    if (on) { s.off[0] = k.back; s.off[1] = k.up; s.off[2] = k.look; s.off[3] = k.ahead; }
+    s.away = lim(s.away + d / (on ? secs : -1), 0, 1); if (!person(s.veh)) return; const float q = s.away * s.away * (3 - 2 * s.away);
     for (uint32_t i = 0; i < 4 && i < vm_read8(CAMERAS - 0x1E30u); i++) {
-        const uint32_t c = CAMERAS + 0x24A0u * i, at = vm_read8(c + 0x21u), view = rd(c + 0x174u); if (rd(c - 0x1E30u + 0x24A0u) != 1 || at > 15 || at != vm_read8(c + 0x20u) || rd(BY_PLAYER + 4 * at) != s.veh || view < 1 || (view > 3 && view != 5)) continue;
+        const uint32_t c = CAMERAS + 0x24A0u * i, at = vm_read8(c + 0x21u), view = rd(c + 0x174u); if (rd(c - 0x1E30u + 0x24A0u) != 1 || at >= TM_DRIVERS || at != vm_read8(c + 0x20u) || rd(BY_PLAYER + 4 * at) != s.veh || view < 1 || (view > 3 && view != 5)) continue;
         const uint32_t row = 0xF382B8u + 0xC0u * rd(s.veh + 0x6Cu) + 0x18u * view; const V3 look = rv(row), stand = rv(row + 0xC); wv(c + 0x120, look + V3{ 0, s.off[3] * q, s.off[2] * q }); wv(c + 0x130, stand + V3{ 0, -s.off[0] * q, s.off[1] * q }); }
+}
+void look_back(Special& s, float d) { if (const auto look = kind_of(s).look) look(s, d); }
+void look_far(Special& s, float d)      /* Twister, Dragula, Mr. Slam */
+{
+    const bool slam = s.car == SLAM, push = s.car == DRAGULA, spin = link(s.st) && s.t < SPIN_TIME, on = (!s.over && (slam ? s.st == S_HOLD || s.st == S_FIST || s.st == S_ROAD : push ? s.st == TURBINE && s.t < HOWL + PUSH_TIME : spin || s.st == CYCLONE || s.st == DEVIL)) || (slam && crack_to_see(s));
+    look_so(s, d, on, slam ? (s.st == S_HOLD ? VIEW_LIFT : VIEW_ROAD) : push ? VIEW_PUSH : s.st == DEVIL ? VIEW_DEVIL : s.st == CYCLONE ? VIEW_AHEAD : VIEW_SPIN, slam ? .45f : .6f);
 }
 void put_back(Special& s) { if (!s.turned) return; s.turned = false; const uint32_t o = body(s.veh); if (o) for (uint32_t i = 0; i < 16; i++) wr(o + 0x10 + 4 * i, s.straight[i]); }
 
 /* ---- the driver's hands ---- */
 /* Whom the special would take now: the marker and the shot ask the same question. */
 uint32_t skull_prey(Game& f, const Special& s, bool rear);
-uint32_t aim(Game& f, const Special& s, bool alt, bool rear)
-{
-    if (s.car == SLAM) return alt ? nearest(f, s.veh, 120, .93f) : nearest(f, s.veh, 50, .9f);
-    if (s.car == DRAGULA) return alt ? 0 : skull_prey(f, s, rear);
-    if (s.car == MINION) return nearest(f, s.veh, alt ? 260.f : 300.f);
-    if (s.car == CRAZY8) return s.st == CHARGE ? nearest(f, s.veh, SURGE_REACH, SURGE_CONE, s.rear ? -1.f : 1.f) : alt ? nearest(f, s.veh, SURGE_REACH, SURGE_CONE, rear ? -1.f : 1.f) : nearest(f, s.veh, LINK_REACH);
-    if (s.car == YELLOW) return alt ? 0 : nearest(f, s.veh, STAR_REACH, STAR_CONE);
-    return alt ? nearest(f, s.veh, CYC_AHEAD + CYC_REACH, .8f) : nearest(f, s.veh, SPIN_REACH);
-}
+uint32_t aim(Game& f, const Special& s, bool alt, bool rear) { return kind_of(s).aim(f, s, alt, rear); }
 /* The program's own ring on the target (as 0x2D5888 makes it for Axel); it fills with the charge and blinks while MAX ATTACK is there. */
 void marker(Game& f, Special& s, bool alt, bool rear, float d)
 {
-    const uint32_t l = s.l, v = s.veh; const bool charging = s.car == CRAZY8 && s.st == CHARGE, drags = s.car == DRAGULA && s.st == DRAG, linked = drags || (s.car == CRAZY8 && s.st != CHARGE && s.st >= LINK_A);
+    const Kind& k = kind_of(s); const float full = k.locked ? k.locked(s) : -1; const uint32_t l = s.l, v = s.veh; const bool charging = s.car == CRAZY8 && s.st == CHARGE, drags = s.car == DRAGULA && s.st == DRAG, linked = full >= 0 || drags || (s.car == CRAZY8 && s.st != CHARGE && s.st >= LINK_A);
     if (!linked && (s.seek -= d) <= 0) { s.seek = .1f; s.mark = s.wait > 0 || rounds(f, s) < 1 ? 0 : handle(f, aim(f, s, alt, rear)); }
     uint32_t t = object(f, linked ? s.target : s.mark); if (t && !alive(t)) t = 0;
     if (!rd(l + 0xE8)) {
         const uint32_t p = f.local(0x100); f.go(0x1CC834u, { v, p, p + 4 }); f.go(0x1CC8A4u, { v }); const double size = f.f1(); const uint32_t view = f.go(0x2B8C6Cu, { PLAYERS + PLAYER * (player(v) & 0xFFu) });
         wr(l + 0xE8, f.go(0xD86D8u, { 0xFDD510u, 0x2055, 0, 0, view }, { rf(p), rf(p + 4), size })); }
     const bool best = charging && s.t >= MAX_FROM && s.t <= MAX_TO; vm_write8(l + 0x135, (uint8_t)((vm_read8(l + 0x135) & ~4u) | (best ? 4u : 0u)));
-    wf(l + 0x2C, 1); wf(l + 0x28, charging ? lim(s.t / MAX_FROM, 0, 1) : drags ? lim(1 - s.t / DRAG_TIME, 0, 1) : link(s.st) && linked ? lim(1 - s.t / LINK_TIME, 0, 1) : 0);
-    f.virt(l, 0x74, { t, 1 }); f.go(0x3294A8u, { l, t || ((s.car == YELLOW || s.car == DRAGULA) && !alt) });
+    wf(l + 0x2C, 1); wf(l + 0x28, full >= 0 ? lim(full, 0, 1) : charging ? lim(s.t / MAX_FROM, 0, 1) : drags ? lim(1 - s.t / DRAG_TIME, 0, 1) : link(s.st) && linked ? lim(1 - s.t / LINK_TIME, 0, 1) : 0);
+    f.virt(l, 0x74, { t, 1 }); f.go(0x3294A8u, { l, t || k.free_shot >> alt & 1 });
 }
 bool on_road(Game& f, uint32_t v);      /* tm_newcars_slam.inc */
 constexpr float TEAR = 120;      /* the front of Mr. Slam's crack, feet a second */
@@ -839,11 +882,26 @@ constexpr float TEAR = 120;      /* the front of Mr. Slam's crack, feet a second
 #include "tm_newcars_slam.inc"
 #include "tm_newcars_minion.inc"
 #include "tm_newcars_minion_special.inc"
+/* ---- for the five of cars_lore.md, 929 to 933 ---- */
+bool s_five_on, s_five_seen; int s_five_after;      /* some of their forms (rsx_five.h) are there; the renderer draws them; so many frames it still hears of them */
+template <class T, size_t N> T* more(T (&a)[N], int& n) { if (n >= (int)N) return nullptr; a[n] = T{}; return &a[n++]; }      /* the next free one, empty: if (rsx_ring* r = more(o.ring, o.rings)) ..; nullptr: all are taken */
+constexpr uint32_t FIVE_POINTS = 9; static_assert(0x300u + 0x10u * 5u * FIVE_POINTS <= 0x600u);
+constexpr uint32_t five_text(int kind, int alt) { return TM_NC_FIVE + 0x40u * (uint32_t)(2 * (kind - DARKTOOTH) + alt); }      /* the names of his two specials, for Kind::word */
+constexpr uint32_t five_point(int kind, uint32_t n) { return TM_NC_FIVE + 0x300u + 0x10u * ((uint32_t)(kind - DARKTOOTH) * FIVE_POINTS + n); }      /* nine places of his own in the guest's memory (wv), for noises and lasting particles to follow; of all cars of this kind together */
+void five_words(int kind, const char* main_, const char* alternate)      /* 31 letters at most */
+{ for (int i = 0; i < 2; i++) { uint32_t a = five_text(kind, i), n = 0; const char* t = i ? alternate : main_; if (vm_read16(a) == (uint8_t)*t) continue; for (; *t && n < 31; t++, n++) vm_write16(a + 2 * n, (uint16_t)(uint8_t)*t); vm_write16(a + 2 * n, 0); } }
+#include "tm_newcars_dtooth.inc"
+#include "tm_newcars_pizza.inc"
+#include "tm_newcars_spectre.inc"
+#include "tm_newcars_thumper.inc"
+#include "tm_newcars_widow.inc"
+#include "tm_newcars_minion_semi.inc"
+#include "tm_newcars_kinds.inc"
 uint32_t lifter(uint32_t v) { const Special* s = slam_of(v); return s ? s->veh : 0; }
 /* TM_NEWCAR_DRIVERS=0: the computer drivers as they were until 12-23: a use whenever somebody is near enough. */
 bool bot_press_old(Game& f, Special& s, float d)
 {
-    if (s.car == DRAGULA || s.car == SLAM) return bot_press(f, s, d);
+    if (s.car == DRAGULA || s.car == SLAM || s.car > MINION) return bot_press(f, s, d);
     if (s.car == CRAZY8 && link(s.st)) return true; if (s.hold > 0) return (s.hold -= d) > 0;
     if ((s.think -= d) > 0) return false; s.think = .3f + 1.2f * chance(); if (s.wait > 0 || s.st >= (s.car == YELLOW ? FIRED : LINK_A)) return false;
     const float luck = chance(); const auto seen = [&](float reach, float cone, float dir) { const uint32_t e = nearest(f, s.veh, reach, cone, dir); return e ? len(place(e) - place(s.veh)) + .1f : 0.f; };
@@ -866,7 +924,7 @@ void input(Game& f, Special& s)
     const bool alt = robot ? (down || s.st == HOLD) && (s.plan == 1 || (s.plan == 2 && s.car == YELLOW)) : vm_read8(s.l + 0x134) & 0x40u, rear = robot ? s.plan == 2 : back;      /* HOLD == CHARGE */
     if (edge && s.st != CHARGE) s.rear = rear;
     if (s.car != YELLOW && s.st < LINK_A && s.wait <= 0) { const int st = s.hand && rounds(f, s) > 0 ? ARMED : IDLE; if (st != s.st) enter(f, s, st); }      /* (the stakes of the Yellow Jacket have their own READY) */
-    (s.car == CRAZY8 ? c8_input : s.car == YELLOW ? yj_input : s.car == TWISTER ? tw_input : s.car == SLAM ? sl_input : s.car == DRAGULA ? dg_input : mn_input)(f, s, down, edge, alt, rear);
+    kind_of(s).input(f, s, down, edge, alt, rear);
     if (s.hand && person(v)) { marker(f, s, alt, rear, d); if (alt) vm_write8(v + 0x3E30u, 1); }      /* the picture of the alternate weapon on the panel */
 }
 
@@ -882,14 +940,13 @@ void slot_gone(ppu_context* ctx)
     if (rd(s->l + 0xE8)) { f.go(0xD6528u, { rd(s->l + 0xE8) }); wr(s->l + 0xE8, 0); }      /* the marker */
     for (uint32_t w = SHOTS; w < SHOTS + N_SHOTS * SHOT; w += SHOT) if (our_shot(w, s->veh)) dress(f, w, 0);
     for (auto& q : s_pools) if (q.from == s->veh) q.shot = 0;
-    for (auto& q : s_tornado) if (q.of == s->veh) q = {};
-    no_skull(s->veh); no_slam(s->veh); no_minion(f, s->veh); *s = Special{};
+    forget(f, s->veh); *s = Special{};
 }
 void slot_hand(ppu_context* ctx) { if (Special* s = mine(ctx)) { Game f(ctx); s->hand = true; input(f, *s); } }
 void slot_rest(ppu_context* ctx)      /* another weapon is in the hand: a computer driver uses the special all the same (its own choice of weapons takes it only now and then) */
 { if (Special* s = mine(ctx)) { s->hand = false; if (own(s->veh) && bot(s->veh)) { Game f(ctx); input(f, *s); } else if (s->wait > 0) s->wait -= dt(); } }
 void slot_gauge(ppu_context* ctx)
-{ const Special* s = mine(ctx); ctx->fpr[1] = !s ? 0 : s->car == CRAZY8 && s->st == CHARGE ? lim(s->t / MAX_FROM, 0, 1) : s->car == YELLOW && s->st == HOLD ? lim(s->t / HOLD_MAX, 0, 1) : 0; }
+{ const Special* s = mine(ctx); const auto gauge = s ? kind_of(*s).gauge : nullptr; ctx->fpr[1] = gauge ? gauge(*s) : 0; }
 void slot_state(ppu_context* ctx)      /* the bots' code for 910 and 914 takes only 1 for "ready" (0x52EA0C) */
 { const Special* s = mine(ctx); const uint32_t st = rd((uint32_t)ctx->gpr[3] + 0x140u); ctx->gpr[3] = !st || (st == READY && s && s->car == YELLOW) ? 1 : st; }
 constexpr struct { int slot; void (*fn)(ppu_context*); } SLOT[] = { { 0x0C, slot_on }, { 0x10, slot_off }, { 0x14, slot_stop }, { 0x20, slot_gone }, { 0x24, slot_hand }, { 0x28, slot_rest }, { 0x50, slot_gauge }, { 0xA8, slot_state } };
@@ -903,7 +960,7 @@ void on_object(ppu_context* ctx)      /* 0x110018: every numbered thing of a fil
     else if (id == 4018 || id == 4020) { Model* k = nullptr; for (auto& m : s_models) if (m.veh == v) k = &m; if (!k) for (auto& m : s_models) if (!m.veh) { k = &m; break; } if (k) k->veh = v, k->shot[id == 4020] = node; }
 }
 void show(const Special& s)      /* the part of the model that is only there while the special is ready or running */
-{ const uint32_t n = rd(s.veh + 0xAE10u); if (n && vm_read8(n + 1) > 1) vm_write8(rd(s.veh + 0xAE14u), s.car == YELLOW ? s.st == READY : s.car == DRAGULA ? s.st == TURBINE && !s.over : s.st == ARMED || (s.st >= LINK_A && !s.over)); }
+{ const uint32_t n = rd(s.veh + 0xAE10u); if (n && vm_read8(n + 1) > 1) { const auto shows = kind_of(s).shows; vm_write8(rd(s.veh + 0xAE14u), shows ? shows(s) : s.st == ARMED || (s.st >= LINK_A && !s.over)); } }
 /* The program does not work on a wreck (vehicle +0x54 is not called for it): what ran would stand still as it was, storm, lightning and noise, and go on when the car is back. So whichever car comes
  * first in a picture looks after all of them: who is not alive, or was left out for more than three pictures, has nothing running. Whom she held just falls. Nothing is sent: every PC sees it by itself. */
 uint32_t s_round;
@@ -916,18 +973,15 @@ void gone(Game& f)
         tell("the car of player %u is a wreck: its special (state %02X) ends", player(s.veh), was); }
 }
 void say_cars(Game& f);
-void first(ppu_context* ctx) { static uint32_t frame; if (rd(FRAME) == frame) return; frame = rd(FRAME); check(); Game f(ctx); Took::frame(); gone(f); pass_by(f); storms_on(f, dt()); skulls_on(f, dt()); slams_on(f, dt()); minions_on(f, dt()); say_cars(f); }      /* once in a picture */
+void first(ppu_context* ctx) { static uint32_t frame; if (rd(FRAME) == frame) return; frame = rd(FRAME); check(); Game f(ctx); Took::frame(); gone(f); pass_by(f); for (const Kind& k : KINDS) if (k.on) k.on(f, dt()); s_ghosts = 0; for (const auto& s : s_all) s_ghosts += passes(s); show_five(); say_cars(f); }      /* once in a picture */
 void held(ppu_context* ctx) { if (s_holding) { Game f(ctx); const uint32_t v = (uint32_t)ctx->gpr[3]; unlift(v); dragged(f, v, dt()); if (s_grips) { lift(f, v, dt()); hooked(f, v, dt()); } } }
 void on_update(ppu_context* ctx)      /* vehicle +0x54, first thing of a car in a frame, before the weapons move; not while the game is paused */
 {
     first(ctx); held(ctx);
     if (Special* s = find((uint32_t)ctx->gpr[3])) {
-        Game f(ctx); const float d = dt(); put_back(*s); s->round = s_round; s->t += d;
-        if (alive(s->veh)) (s->car == CRAZY8 ? c8_tick : s->car == YELLOW ? yj_tick : s->car == TWISTER ? tw_tick : s->car == SLAM ? sl_tick : s->car == DRAGULA ? dg_tick : mn_tick)(f, *s, d); else if (s->st) enter(f, *s, IDLE, 0, true);
-        if (s->car == TWISTER || s->car == DRAGULA || s->car == SLAM || s->car == MINION) look_back(*s, d);
-        if (s->car == MINION) turret(ctx, f, *s, d);
-        if (s->car == SLAM) { int clip = 0; float phase = 0; slam_clip(*s, clip, phase); tm_newcar_loader(ctx, s->veh, d, clip, phase); }
-        if (s_drivers && s->car == CRAZY8) measured(f, s->veh);
+        Game f(ctx); const Kind& k = kind_of(*s); const float d = dt(); put_back(*s); s->round = s_round; s->t += d;
+        if (alive(s->veh)) k.tick(f, *s, d); else if (s->st) enter(f, *s, IDLE, 0, true);
+        look_back(*s, d); if (k.late) k.late(ctx, f, *s, d);
         if (s_drivers && own(s->veh) && bot(s->veh)) at_the_wheel(f, *s, d);
         if (s->car == YELLOW) { shots(f, s->veh, d); pools(f, s->veh, d); }
         if ((s->again -= d) <= 0 && (s->st || s->t < 1.2f)) send(f, *s);
@@ -947,17 +1001,19 @@ template <size_t N> void own_draw(ppu_context* ctx) { const uint32_t v = (uint32
 template <size_t... N> void own_draws(std::index_sequence<N...>) { ((s_drawn[N] = ppu_lookup_function(OWN_DRAW[N]), s_drawn[N] ? ppu_register_function(OWN_DRAW[N], own_draw<N>) : (void)wrong("no drawing at %X", OWN_DRAW[N])), ...); }
 void on_draw(ppu_context* ctx)      /* vehicle +0x58 */
 {
-    const uint32_t v = (uint32_t)ctx->gpr[3]; s_draw(ctx); drain(ctx); Special* s = find(v); if (s_skulls_on) skull_drawn(v); if (!s) { lift_drawn(v); return; }
+    const uint32_t v = (uint32_t)ctx->gpr[3]; s_draw(ctx); drain(ctx); Special* s = find(v); if (s_skulls_on) skull_drawn(v); if (s_five_on) show_five(); if (!s) { lift_drawn(v); return; }
     if (s->storm && s->storm->of == v && s->storm->ended < 0) { Took took; V3 p = eye(*s); p.z = s->wind.floor; storm_at(*s->storm, p, s->wind.lean, dt()); about(*s->storm, s->wind, dt()); show_storms(); }      /* where the car is after its physics */
-    turn(*s); lift_drawn(v);
+    turn(*s); lift_drawn(v); if (const auto drawn = kind_of(*s).drawn) { Game f(ctx); drawn(f, *s); }
 }
 void on_touch(ppu_context* ctx)       /* 0x99980, a car's body touches something, r4 the engine's event: bodies +4 and +8, the point's properties +0x18. The held car does not push the one who holds him (it drove him off at 240 ft/s); the program itself lets a point count for nothing with the same bit */
 {
     if (s_grips) { const uint32_t e = (uint32_t)ctx->gpr[4]; if (in_grip(rd(e + 4), rd(e + 8))) { if (const uint32_t p = rd(e + 0x18)) vm_write8(p + 0xF, (uint8_t)(vm_read8(p + 0xF) | 8)); return; } }
+    if (s_ghosts) { const uint32_t e = (uint32_t)ctx->gpr[4]; if (ghosts_touch(rd(e + 4), rd(e + 8))) { if (const uint32_t p = rd(e + 0x18)) vm_write8(p + 0xF, (uint8_t)(vm_read8(p + 0xF) | 8)); return; } }
     s_touch(ctx); drain(ctx);
 }
 void on_hit(ppu_context* ctx)         /* vehicle +0x14: r3 car, r4 event */
 {
+    if (s_ghosts && ghost((uint32_t)ctx->gpr[3])) return;
     const uint32_t v = (uint32_t)ctx->gpr[3], e = (uint32_t)ctx->gpr[4], type = vm_read16(e + 0x50), from = rd(e + 8); const bool us = ours(type); const Lines n = us ? lines() : Lines{}; const float before = rf(v + V_HEALTH);
     const float points = type == T_STAKE ? STAKE_DMG : type == T_BOTTLE ? BOTTLE_DMG : 0; uint32_t was[2] = {};
     if (points > 0 && find(from)) {
@@ -978,17 +1034,17 @@ void on_told(ppu_context* ctx)        /* message 0x28: what a hit of ours did on
     s_told(ctx); drain(ctx); if (us) { Game f(ctx, 0x500); add_up(f, n, type, points); }
 }
 /* A state that this car has: another one comes from a damaged packet or a changed program only, and would be looked up behind the end of a table (c8_tick: BURST_DMG). */
-bool has(const Special& s, int st) { return st == IDLE || st == ARMED || st == PAUSE || (s.car == MINION && st >= M_RIDE && st <= M_STAR) || (s.car != MINION && ((s.car == SLAM && st >= S_LUNGE && st <= S_DROP) || (s.car != SLAM && st >= LINK_A && st <= (s.car == CRAZY8 ? (int)BURST_WEAK : s.car == YELLOW ? (int)RAMMED : (int)DEVIL) && s.car != DRAGULA) || (s.car == DRAGULA && st >= SKULL && st <= TURBINE))); }
+bool has(const Special& s, int st) { return st == IDLE || st == ARMED || st == PAUSE || kind_of(s).has(st); }
 /* ---- which car a computer driver has ----
  * The state of a car (message 0x04) has five bits for it: row 36 says 4. Whose rows are the same in there as another car's (none of the six), of those the PC that drives them tells the whole row, in a free state of message 0x5B, again and
  * again: who comes later hears it, too. Persons' cars go by messages with enough bits. */
-constexpr uint32_t RECORD_OF = 0x01695380u, WANTS = 0x124u; struct Heard { uint32_t row; double at, since; uint32_t bits; } s_heard[16];
+constexpr uint32_t RECORD_OF = 0x01695380u, WANTS = 0x124u; struct Heard { uint32_t row; double at, since; uint32_t bits; } s_heard[TM_DRIVERS];
 bool a_row(uint32_t row) { return row < 25u || tm_newcar_known(900u + row); }
 bool two(uint32_t row) { static const auto same = [] { struct { bool is[TM_ROWS]; } t = {}; for (uint32_t a = 0; a < TM_ROWS; a++) for (uint32_t b = a % 32u; b < TM_ROWS; b += 32u) t.is[a] |= a != b && a_row(a) && a_row(b); return t; }(); return row < TM_ROWS && same.is[row]; }
 void say_cars(Game& f)
 {
-    static double next[16]; static uint32_t was[16]; if (!net() || f.go(0x2A4CECu, { ROOM }) != 9u) return;
-    for (uint32_t i = 0; i < 16u; i++) {
+    static double next[TM_DRIVERS]; static uint32_t was[TM_DRIVERS]; if (!net() || f.go(0x2A4CECu, { ROOM }) != 9u) return;
+    for (uint32_t i = 0; i < TM_DRIVERS; i++) {
         const uint32_t v = car_of(i), row = rd(RECORD_OF + 0x200u * i + WANTS) - 900u; if (!v || !own(v) || !bot(v) || !two(row)) continue;
         if (row != was[i]) was[i] = row, next[i] = 0;
         const double t = now(); if (t < next[i] && next[i] - t < 2) continue;
@@ -999,16 +1055,16 @@ void on_message(ppu_context* ctx)     /* message 0x5B: state and victim of a car
 {
     const uint32_t n = (uint32_t)ctx->gpr[3], p = rd(n + 0x6354Cu), w = rd(p);
     if (!(w & 0x40001u) && (w >> 1 & 31u) == SAYS_CAR) {
-        const uint32_t i = w >> 19 & 31u, row = w >> 6 & 0xFFFu; wr(n + 0x6354Cu, p + 4); if (vm_read8(n + 0x64414u) || i > 15u || row >= TM_ROWS) return;
+        const uint32_t i = w >> 19 & 31u, row = w >> 6 & 0xFFFu; wr(n + 0x6354Cu, p + 4); if (vm_read8(n + 0x64414u) || i >= TM_DRIVERS || row >= TM_ROWS) return;
         s_heard[i].row = row; s_heard[i].at = now(); const uint32_t player = RECORD_OF + 0x200u * i; if (!rd(player + 0x104u) || rd(player + WANTS) == 900u + row) return;
         Game f(ctx); if (f.go(0x2B8F20u, { player })) f.go(0x2B8168u, { player, 900u + row }); return; }
     Special* s = w & 0x40001u ? nullptr : find(car_of(w >> 19 & 31u));
     if (!s) { s_message(ctx); drain(ctx); return; }
     wr(n + 0x6354Cu, p + 4); if (vm_read8(n + 0x64414u) || !alive(s->veh) || own(s->veh)) return;
-    const int st = (int)(w >> 1 & 31u); const uint32_t target = w >> 6 & 0xFFFu; if ((s->car == DRAGULA || s->car == SLAM || s->car == MINION) && st >= PLACE_X && st <= PLACE_Z && player(s->veh) == (w >> 19 & 31u)) { s->place[st - PLACE_X] = target; return; }
+    const int st = (int)(w >> 1 & 31u); const uint32_t target = w >> 6 & 0xFFFu; const Kind& k = kind_of(*s); if (k.placed && st >= PLACE_X && st <= PLACE_Z && player(s->veh) == (w >> 19 & 31u)) { s->place[st - PLACE_X] = target; return; }
     if (st == s->st && target == (s->target & 0xFFFu)) return;      /* only said again */
     if (!has(*s, st) || player(s->veh) != (w >> 19 & 31u)) { static int said; if (said++ < 4) fprintf(stderr, "[newcars] a message about the special of player %u is wrong (state %02X): ignored\n", w >> 19 & 31u, st); return; }      /* the second: a number behind the last player finds any car */
-    Game f(ctx); if ((s->car == DRAGULA && !skull_may(f, *s, st, target)) || (s->car == SLAM && !slam_may(*s, st, target)) || (s->car == MINION && !mn_may(*s, st))) return; if (s->car == CRAZY8 && (st == CHARGE ? target > 1u : st >= LINK_A && object(f, target) == s->veh)) return;      /* CHARGE: 0 ahead, 1 to the rear; the lightning never goes to his own car */
+    Game f(ctx); if (k.may && !k.may(f, *s, st, target)) return;
     enter(f, *s, st, target, true);
 }
 
@@ -1019,22 +1075,21 @@ void damage(uint32_t at, uint32_t from, float points)
     for (uint32_t i = 0; i < 0x74; i += 4) wr(at + i, rd(from + i));
     keep(at, 2); keep(at + 4, 1); keepf(at + 8, -1); keep(at + 0xC, 0); keepf(at + 0x10, 1); keepf(at + 0x14, -1); keepf(at + 0x24, points); keep(at + 0x54, 0);
 }
-void looks()
+void look_row(const Look& k)
 {
-    for (const Look& k : LOOKS) {
-        const uint32_t def = 0xF6C1F8u + 0x50u * k.id, curve = 0xF6FC20u + 0x120u * k.id, em = 0xF7CD78u + 0x58u * k.id;
-        for (uint32_t i = 0; i < 0x50; i += 4) wr(def + i, rd(0xF6C1F8u + 0x50u * k.from + i));
-        for (uint32_t i = 0; i < 0x120; i += 4) wr(curve + i, rd(0xF6FC20u + 0x120u * k.from + i));
-        for (uint32_t i = 0; i < 0x58; i += 4) wr(em + i, rd(0xF7CD78u + 0x58u * k.from + i));
-        wf(def + 0x30, 200); wf(def + 0x34, 5000);      /* seen from as far as the big ones */
-        const float row[] = { k.life[0], k.life[1], k.rate, 0, k.angle[0], k.angle[1] }; for (uint32_t i = 0; i < 6; i++) wf(em + 8 + 4 * i, row[i]);
-        const float more[] = { k.speed[0], k.speed[1], k.follows, k.start[0], k.start[1], k.size[0], k.size[1] }; for (uint32_t i = 0; i < 7; i++) wf(em + 0x24 + 4 * i, more[i]);
-        wr(em, 0); wr(em + 4, (uint32_t)k.lasts); wr(em + 0x40, 0x00022200u); if (!k.lasts) wr(em + 0x4C, 0);      /* the scale goes into speed, start and size; no delay; not all at once */
-        for (uint32_t i = 0; i < 8; i++) {
-            if (k.drag != KEEP) wf(curve + 4 + 4 * i, k.drag); if (k.grow != KEEP) wf(curve + 0x2C + 4 * i, k.grow); if (k.lift != KEEP) wf(curve + 0x9C + 4 * i, k.lift);
-            wr(curve + 0xC4 + 8 * i, k.colour[i]); vm_write8(curve + 0xC8 + 8 * i, (uint8_t)(k.glow * (8 - i) / 8)); }
-    }
+    const uint32_t def = 0xF6C1F8u + 0x50u * k.id, curve = 0xF6FC20u + 0x120u * k.id, em = 0xF7CD78u + 0x58u * k.id;
+    for (uint32_t i = 0; i < 0x50; i += 4) wr(def + i, rd(0xF6C1F8u + 0x50u * k.from + i));
+    for (uint32_t i = 0; i < 0x120; i += 4) wr(curve + i, rd(0xF6FC20u + 0x120u * k.from + i));
+    for (uint32_t i = 0; i < 0x58; i += 4) wr(em + i, rd(0xF7CD78u + 0x58u * k.from + i));
+    wf(def + 0x30, 200); wf(def + 0x34, 5000);      /* seen from as far as the big ones */
+    const float row[] = { k.life[0], k.life[1], k.rate, 0, k.angle[0], k.angle[1] }; for (uint32_t i = 0; i < 6; i++) wf(em + 8 + 4 * i, row[i]);
+    const float more[] = { k.speed[0], k.speed[1], k.follows, k.start[0], k.start[1], k.size[0], k.size[1] }; for (uint32_t i = 0; i < 7; i++) wf(em + 0x24 + 4 * i, more[i]);
+    wr(em, 0); wr(em + 4, (uint32_t)k.lasts); wr(em + 0x40, 0x00022200u); if (!k.lasts) wr(em + 0x4C, 0);      /* the scale goes into speed, start and size; no delay; not all at once */
+    for (uint32_t i = 0; i < 8; i++) {
+        if (k.drag != KEEP) wf(curve + 4 + 4 * i, k.drag); if (k.grow != KEEP) wf(curve + 0x2C + 4 * i, k.grow); if (k.lift != KEEP) wf(curve + 0x9C + 4 * i, k.lift);
+        wr(curve + 0xC4 + 8 * i, k.colour[i]); vm_write8(curve + 0xC8 + 8 * i, (uint8_t)(k.glow * (8 - i) / 8)); }
 }
+void looks() { for (const Look& k : LOOKS) look_row(k); }
 void bolt(uint32_t at, uint32_t from, float width, float sway, uint32_t glow, uint32_t core)      /* glow and core: RGB; the eight colours are the life of a strand: a glimmer, the flash, the afterglow */
 {
     constexpr uint8_t A[8] = { 0x40, 0x08, 0xFF, 0xA0, 0x80, 0x80, 0x10, 0x04 }; for (uint32_t i = 0; i < 0x68; i += 4) wr(at + i, rd(from + i));
@@ -1069,7 +1124,7 @@ void prepare()
 /* The five bits of message 0x04 for a computer driver of another PC -> his car; 0: nobody has said yet which of two it is, he keeps the one he has. */
 uint32_t tm_newcar_heard(uint32_t record, uint32_t bits)
 {
-    const uint32_t i = (record - RECORD_OF) / 0x200u; if (i > 15u) return 900u + bits;
+    const uint32_t i = (record - RECORD_OF) / 0x200u; if (i >= TM_DRIVERS) return 900u + bits;
     Heard& h = s_heard[i]; const double t = now(); if (h.at > 0 && h.row % 32u == bits && t - h.at >= 0 && t - h.at < 5) return 900u + h.row;
     uint32_t only = ~0u; for (uint32_t row = TM_ROWS - 32u + bits; row < TM_ROWS; row -= 32u) if (a_row(row)) only = row;      /* the first of them */
     if (only == ~0u || !two(only)) return 900u + (only == ~0u ? bits : only);
@@ -1079,7 +1134,7 @@ uint32_t tm_newcar_heard(uint32_t record, uint32_t bits)
 
 void tm_newcar_special_start(void)
 {
-    const char* log = getenv("TM_NEWCAR_LOG"); s_log = log && *log && *log != '0'; const char* drivers = getenv("TM_NEWCAR_DRIVERS"); s_drivers = !drivers || *drivers != '0';
+    const char* log = getenv("TM_NEWCAR_LOG"); s_log = log && *log && *log != '0'; const char* drivers = tm_test_env("TM_NEWCAR_DRIVERS"); s_drivers = !drivers || *drivers != '0'; const char* ready = tm_test_env("TM_NEWCAR_READY"); s_ready = ready && *ready == '1';
     const struct { uint32_t at; tm_ppu_fn* old; void (*fn)(ppu_context*); } HOOK[] = { { 0x5F410u, &s_update, on_update }, { 0x5FB30u, &s_draw, on_draw }, { 0x1C2E50u, &s_hit, on_hit }, { 0x27AB18u, &s_told, on_told }, { 0x285084u, &s_message, on_message }, { 0x110018u, &s_object, on_object }, { 0x99980u, &s_touch, on_touch } };
     for (const auto& h : HOOK) { *h.old = ppu_lookup_function(h.at); ppu_register_function(h.at, h.fn); }      /* all reached through pointers only */
     own_updates(std::make_index_sequence<OWNS>()); own_draws(std::make_index_sequence<DRAWS>()); for (auto& g : s_grip) g.part = -1; for (double& q : s_slam_had) q = -1e9;
@@ -1087,25 +1142,27 @@ void tm_newcar_special_start(void)
 }
 void tm_newcar_special_frame(void)      /* the start of every frame, also while the game is paused: the storms stand still, but they are there */
 {
-    static int after; bool any = false; for (const auto& w : s_tornado) any |= w.of != 0; if (any) after = 8; if (after > 0) { after--; show_storms(); }
-    skulls_frame(); quakes_frame(); minions_frame();
+    for (const Kind& k : KINDS) if (k.frame) k.frame();
+    if (s_five_after > 0) s_five_after--; show_five();
 }
+bool tm_newcar_ghost(uint32_t v) { return s_ghosts && ghost(v); }
+bool tm_newcar_attacks(const TmNewCar* c) { return c && c->entry->special >= 0 && (KINDS[c->entry->special].ready || s_ready); }
 /* 0x1BF3E8: the weapons of a car that is being put into the match (r3). A new car gets everything a normal car has, as Kamikaze, then its own special in the place of his. */
 void func_001BF3E8(ppu_context* ctx)
 {
-    const uint32_t v = (uint32_t)ctx->gpr[3]; const TmNewCar* c = tm_newcar_of(v); if (!c || c->entry->special == TM_SPECIAL_LENDERS) { func_001BF3E8_lifted(ctx); drain(ctx); return; } prepare();
+    const uint32_t v = (uint32_t)ctx->gpr[3]; const TmNewCar* c = tm_newcar_of(v); if (!tm_newcar_attacks(c)) { func_001BF3E8_lifted(ctx); drain(ctx); return; } prepare();
     const uint32_t k = (uint32_t)c->entry->special, type = rd(v + V_TYPE), l = v + V_SPECIAL; const float recharge = tm_is_number(c->recharge) ? c->recharge : 32.f; wr(v + V_TYPE, 915); func_001BF3E8_lifted(ctx); drain(ctx); wr(v + V_TYPE, type);
     Special* s = nullptr; for (auto& q : s_all) if (q.veh == v) s = &q; if (!s) for (auto& q : s_all) if (!q.veh || rd(q.veh + V_SPECIAL) != VT) { s = &q; break; } if (!s) { fprintf(stderr, "[newcars] no room for a special\n"); return; }
-    Game f(ctx); f.virt(l, 0); f.go(0x193AC0u, { l }); f.go(0x193B00u, { l, v + 0x2Cu }, { 45, 30, k == CRAZY8 ? LINK_REACH : k == YELLOW ? STAR_REACH : k == TWISTER ? SPIN_REACH : k == DRAGULA ? SKULL_MOST + WHIP : 45 });
+    Game f(ctx); f.virt(l, 0); f.go(0x193AC0u, { l }); f.go(0x193B00u, { l, v + 0x2Cu }, { 45, 30, KINDS[k].reach });
     wr(l + 0xE4, v + V_LIST); wr(l, VT); wr(l + 0x140, IDLE); wf(v + V_REGAIN, recharge); vm_write8(v + 0x3D04u, vm_read8(v + 0x3D04u) & ~4u);
-    for (auto& q : s_tornado) if (q.of == v) q = {}; no_skull(v); no_slam(v); no_minion(f, v); if (k == MINION) rsx_live_draw_riders_prepare(); if (k == SLAM) rsx_live_draw_quakes_prepare(); if (k == TWISTER) rsx_live_draw_storms_prepare(); if (k == DRAGULA) rsx_live_draw_skulls_prepare();
+    forget(f, v); if (KINDS[k].prepare) KINDS[k].prepare();
     *s = Special{}; s->veh = v; s->l = l; s->car = (int)k; s_grip[slot_of(*s)] = Grip{}; s_grip[slot_of(*s)].part = -1; s->again = 1; s->recharge = recharge; for (uint32_t i = 0; i < 4; i++) wr(HAND + 16 * slot_of(*s) + 4 * i, 0);
     check(); tell("player %u has the special of car %u: back in %g s; %d of our words looked at, %d wrong so far", player(v), c->type, recharge, (int)s_words.size(), s_wrong);
 }
 /* 0x1C6C40 (r3 victim, r4 who rams, f1 damage x 8), on the PC of the victim. */
 void func_001C6C40(ppu_context* ctx)
 {
-    const uint32_t v = (uint32_t)ctx->gpr[3], at = (uint32_t)ctx->gpr[4]; const bool out = stakes_out(at); if (out) { float more = rf(at + 0x3E3Cu) > 0 ? RAM_TURBO : RAM_DMG; if (s_drivers && bot(at)) { Game f(ctx); static double last[SLOTS]; double& l = last[slot_of(*find(at))]; if (std::fabs(now() - l) < 6) more = 0; /* a computer driver's stakes add to one ram in six seconds, not to three in a row against a parked car */ else { l = now(); more *= ram_share(f, at); } } tell("player %u rams player %u: %.1f, %.1f of it by the stakes", player(at), player(v), ctx->fpr[1] / 8 + more, more); ctx->fpr[1] += 8. * more; }
+    const uint32_t v = (uint32_t)ctx->gpr[3], at = (uint32_t)ctx->gpr[4]; if ((s_ghosts && (ghost(v) || ghost(at))) || thm_no_ram(at, v)) return; const bool out = stakes_out(at); if (out) { float more = rf(at + 0x3E3Cu) > 0 ? RAM_TURBO : RAM_DMG; if (s_drivers && bot(at)) { Game f(ctx); static double last[SLOTS]; double& l = last[slot_of(*find(at))]; if (std::fabs(now() - l) < 6) more = 0; /* a computer driver's stakes add to one ram in six seconds, not to three in a row against a parked car */ else { l = now(); more *= ram_share(f, at); } } tell("player %u rams player %u: %.1f, %.1f of it by the stakes", player(at), player(v), ctx->fpr[1] / 8 + more, more); ctx->fpr[1] += 8. * more; }
     const bool jet = turbine_on(at, v); if (jet) { float more = PUSH_DMG; if (s_drivers && bot(at)) { Game f(ctx); more *= ram_share(f, at); } tell("player %u rams player %u: %.1f, %.1f of it by the turbine", player(at), player(v), ctx->fpr[1] / 8 + more, more); ctx->fpr[1] += 8. * more; }
     func_001C6C40_lifted(ctx); drain(ctx); if (jet) { Game f(ctx); turbine_hit(f, at, v); } if (!out) return;
     Game f(ctx); move(f, v, speed(v) + unit(place(v) - place(at)) * RAM_PUSH + V3{ 0, 0, RAM_LIFT }, { 0, 0, 3 }); stakes_used(f, at);
@@ -1113,14 +1170,20 @@ void func_001C6C40(ppu_context* ctx)
 /* 0x26D2D4 (r4 the player who rams, r5 the victim's): the same on the PC of the attacker when the victim is driven elsewhere. */
 void func_0026D2D4(ppu_context* ctx)
 {
-    const uint32_t at = car_of((uint32_t)ctx->gpr[4] & 31u), v = car_of((uint32_t)ctx->gpr[5] & 31u); func_0026D2D4_lifted(ctx); drain(ctx); if (turbine_on(at, v)) { const uint64_t r = ctx->gpr[3]; { Game f(ctx); turbine_hit(f, at, v); } ctx->gpr[3] = r; } if (!stakes_out(at)) return;
+    const uint32_t at = car_of((uint32_t)ctx->gpr[4] & 31u), v = car_of((uint32_t)ctx->gpr[5] & 31u); if ((s_ghosts && (ghost(v) || ghost(at))) || thm_no_ram(at, v)) return; func_0026D2D4_lifted(ctx); drain(ctx); if (turbine_on(at, v)) { const uint64_t r = ctx->gpr[3]; { Game f(ctx); turbine_hit(f, at, v); } ctx->gpr[3] = r; } if (!stakes_out(at)) return;
     const uint64_t r = ctx->gpr[3]; { Game f(ctx); stakes_used(f, at); } ctx->gpr[3] = r;
 }
 
-/* The name over a car (tm_look.cpp, 1382B8) would stand before the face of the skull it hangs under: then it stands over the horns. How much higher than the title wants it at this place of the world. */
+/* The name over a car (tm_look.cpp, 1382B8). How much higher than the title wants it at this place of the world.
+ *   The title takes its height from the row of the car's lender (1CACB0; the computer drivers' eyes go by it, too, so it stays as it is): in the middle of Dark Tooth's truck, on Minion's turret, before Mr. Slam's cab. It belongs over the top of what one sees.
+ *   A car that hangs under a skull: over the horns, not before the face. */
 float tm_newcars_name_up(float x, float y, float z)
 {
     constexpr float HORNS = 11; float up = 0;
+    each_car([&](uint32_t v) {
+        const TmNewCar* c = tm_newcar_body(v); const int who = c ? c->entry->special : -1; const float top = who == DARKTOOTH ? 21.4f : who == MINION ? mn_height(7.7f) : who == SLAM ? 8.5f : 0; if (top <= 0 || !body(v)) return;      /* ft over his place, out of the finished cars; all others are lower than the lender's row says */
+        const uint32_t row = rd(v + 0x68) - 900; if (row >= 25) return; const V3 p = place(v); const float lent = rf(0xF46BD8u + 0x10u * row);
+        if (lent < top && std::fabs(p.x - x) < .05f && std::fabs(p.y - y) < .05f && std::fabs(p.z + lent - z) < .05f) up = top - lent; });
     if (s_holding) for (const auto& k : s_skulls) if (k.of && k.held && k.boom < 0 && k.over > 0) { const V3 p = place(k.held); if (std::fabs(p.x - x) < .2f && std::fabs(p.y - y) < .2f && z > p.z - 2 && z < p.z + 30) up = std::max(up, (k.at.z + HORNS - z) * k.over * k.over * (3 - 2 * k.over)); }
     return up;
 }

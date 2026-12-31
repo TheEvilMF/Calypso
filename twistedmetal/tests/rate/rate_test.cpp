@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The frame rate without the game: the rules of tm_rate.h and tm_rate.cpp, their twins in Rust, and the game's own clock, smoothing
  * and task list with the rules in them (lifted.inc: cut out of src/recomp, once as they are, func_, and once without the rules,
  * old_). A picture is a call with its seconds here.
@@ -36,6 +37,7 @@ uint32_t cellGcm_flips_reached(void) { return reached; }
 uint64_t ppu_timebase_now(void) { return 12345; }
 void ps3_indirect_call(ppu_context* c) { called(c); }
 }
+void tm_moves_look(uint32_t, uint32_t) {} bool tm_moves_twice(uint32_t, uint32_t) { return false; }      /* tm_moves.cpp: nobody holds a button of his own for turbo here */
 static uint32_t r32(uint32_t a) { return vm_read32(a); }
 static int r16(uint32_t a) { return (int16_t)vm_read16(a); }
 static void w32(uint32_t a, uint32_t v) { vm_write32(a, v); }

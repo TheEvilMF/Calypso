@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """Tests np_portmap.c against routers that are not there (fake_router.py), on loopback only: PS3_NET_ROUTER is always set, no real router is touched.
 
     .venv/Scripts/python.exe -X utf8 ps3recomp/tests/nettest/portmap_test.py [words of the names to run] [--out folder for the programs] [--one (one at a time)] [--log]

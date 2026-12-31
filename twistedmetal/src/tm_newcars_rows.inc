@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Made by a tool of ours from handling_rows.json, driver/seats.json and dragula_rows.json: change the numbers there, never here.
  * The own numbers of the added cars, in the order of tm_newcars_list.h; newcar_rows() in tm_newcars.cpp, which includes this once, writes them into the program's tables.
  * O = the lender's number stays (it is copied while the game runs: no number of the game stands here). Feet, pounds, miles per hour, seconds. */
@@ -94,21 +95,111 @@ constexpr TmNewCarRows ROWS[] = {
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 928 Minion, lender 910 */
-    /* health, recharge, size of the people */ 275, 36, 0.8f,   /* size when ramming, turbo use, hack time */ 4, 0.7f, 1.4f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 275, 36, 1.25f,   /* size when ramming, turbo use, hack time */ 4, 0.7f, 1.4f,   /* explosion: size, strength, reach */
      { 5, 4, 14, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
-     { 7000, 103, 1.3f, 0.0035f, 2, O, O, 0.0105f,
-       70, O, O, 0, 140, 1.9f, 0.02f, 1.9f },
+     { 7000, 103, 1.3f, 0.0035f, 2, O, O, 0.0119f,
+       70, O, O, 0, 140, 1.9f, 0.02f, 1.67f },
     /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
-     { -4.024f, 6.194f, -0.375f, 2.55f, -4.024f, -6.194f, -0.375f, 2.55f, 4.024f, 6.194f, -0.375f, 2.55f,
-       4.024f, -6.194f, -0.375f, 2.55f, 0.8f, 0.8f, 0.8f, 0.8f, 0, 0, 0, 0,
+     { -6.7f, 12.387f, 2.178f, 5.106f, -6.7f, -12.387f, 2.178f, 5.106f, 6.7f, 12.387f, 2.178f, 5.106f,
+       6.7f, -12.387f, 2.178f, 5.106f, 0.8f, 0.8f, 0.8f, 0.8f, 0, 0, 0, 0,
        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
     /* corners the car feels walls with */
-     { -3.4f, 10.6f, 0, 0, -3.4f, -9.3f, 0, 0,
-       3.4f, 10.6f, 0, 0, 3.4f, -9.3f, 0, 0 },
+     { -5.2f, 22.8f, 0, 0, -5.2f, -19.7f, 0, 0,
+       5.2f, 22.8f, 0, 0, 5.2f, -19.7f, 0, 0 },
     /* views: what it looks at | where it stands; the first = the driver's eyes */
-     { -1.08f, 11, 2.6f, -1.08f, 7.9f, 2.8f, 0, 0, 5.2f, 0, -24, 12.5f,
-       0, 0, 5.2f, 0, -36, 15, 0, 3, 1, 0, -78, 22.8f,
+     { -2.16f, 22, 8.7f, -2.16f, 15.8f, 9.1f, 0, 0, 13.9f, 0, -48, 28.5f,
+       0, 0, 13.9f, 0, -72, 33.5f, 0, 3, 4, 0, -125, 30,
+       O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O } },
+  { /* 929 Dark Tooth, lender 910 */
+    /* health, recharge, size of the people */ 290, 36, 1.25f,   /* size when ramming, turbo use, hack time */ 4, 0.7f, 1.4f,   /* explosion: size, strength, reach */
+     { 5, 4, 14, 0, 0, 0, 0, 0 },
+    /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
+     { 6800, 104, 1.3f, 0.0037f, 2, O, O, 0.0115f,
+       70, O, O, 0, 140, 1.9f, 0.02f, 1.9f },
+    /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
+     { -5.798f, 12.331f, 0.485f, 3.408f, -5.798f, -12.331f, 0.485f, 3.408f, 5.798f, 12.331f, 0.485f, 3.408f,
+       5.798f, -12.331f, 0.485f, 3.408f, 0.8f, 0.8f, 0.8f, 0.8f, 0, 0, 0, 0,
+       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    /* corners the car feels walls with */
+     { -5.2f, 20, 0, 0, -5.2f, -16.4f, 0, 0,
+       5.2f, 20, 0, 0, 5.2f, -16.4f, 0, 0 },
+    /* views: what it looks at | where it stands; the first = the driver's eyes */
+     { -1.8f, 24, 9.1f, -1.8f, 18.1f, 9.6f, 0, 12, 17, 0, -42, 34,
+       0, 12, 15, 0, -64, 38, 0, 3, 4, 0, -125, 30,
+       O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O } },
+  { /* 930 Pizza Boy, lender 910 */
+    /* health, recharge, size of the people */ 145, 40, 0.74f,   /* size when ramming, turbo use, hack time */ 1, 1.1f, 0.8f,   /* explosion: size, strength, reach */
+     { 5, 4, 13, 0, 0, 0, 0, 0 },
+    /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
+     { 2700, 142, 1.3f, 0.0082f, 2.6f, O, O, 0.025f,
+       O, O, O, 0, 140, 0.9f, 0.01f, 2 },
+    /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
+     { -3.109f, 4.75f, -1.696f, 1.232f, -3.093f, -4.75f, -1.696f, 1.232f, 3.109f, 4.75f, -1.696f, 1.232f,
+       3.093f, -4.75f, -1.696f, 1.232f, 0.8f, 0.8f, 0.8f, 0.8f, 0, 0, 0, 0,
+       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    /* corners the car feels walls with */
+     { -3, 6.93f, 0, 0, -3, -6.25f, 0, 0,
+       3, 6.93f, 0, 0, 3, -6.25f, 0, 0 },
+    /* views: what it looks at | where it stands; the first = the driver's eyes */
+     { O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O } },
+  { /* 931 Spectre, lender 910 */
+    /* health, recharge, size of the people */ 130, 40, 0.74f,   /* size when ramming, turbo use, hack time */ 1, 1.1f, 0.8f,   /* explosion: size, strength, reach */
+     { 5, 4, 13, 0, 0, 0, 0, 0 },
+    /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
+     { 2900, 150, 1.3f, 0.0083f, 2.6f, O, O, 0.025f,
+       O, O, O, 0, 140, 0.9f, 0.01f, 2 },
+    /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
+     { -3.099f, 4.791f, -1.597f, 1.331f, -3.146f, -4.791f, -1.55f, 1.378f, 3.099f, 4.791f, -1.597f, 1.331f,
+       3.146f, -4.791f, -1.55f, 1.378f, 0.8f, 0.8f, 0.8f, 0.8f, 0, 0, 0, 0,
+       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    /* corners the car feels walls with */
+     { -3.1f, 7.24f, 0, 0, -3.1f, -6.83f, 0, 0,
+       3.1f, 7.24f, 0, 0, 3.1f, -6.83f, 0, 0 },
+    /* views: what it looks at | where it stands; the first = the driver's eyes */
+     { O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O } },
+  { /* 932 Thumper, lender 910 */
+    /* health, recharge, size of the people */ 175, 32, 0.76f,   /* size when ramming, turbo use, hack time */ 2, 0.9f, 1.1f,   /* explosion: size, strength, reach */
+     { 5, 4, 13, 0, 0, 0, 0, 0 },
+    /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
+     { 4000, 126, 1.3f, 0.0075f, 2.4f, O, O, 0.02f,
+       O, O, O, 0, 140, 1.3f, 0.015f, 1.9f },
+    /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
+     { -2.944f, 5.412f, -1.823f, 1.105f, -2.905f, -5.412f, -1.823f, 1.105f, 2.944f, 5.412f, -1.823f, 1.105f,
+       2.905f, -5.412f, -1.823f, 1.105f, 0.8f, 0.8f, 0.8f, 0.8f, 0, 0, 0, 0,
+       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    /* corners the car feels walls with */
+     { -3.2f, 7.87f, 0, 0, -3.2f, -8.6f, 0, 0,
+       3.2f, 7.87f, 0, 0, 3.2f, -8.6f, 0, 0 },
+    /* views: what it looks at | where it stands; the first = the driver's eyes */
+     { O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O } },
+  { /* 933 White Widow, lender 910 */
+    /* health, recharge, size of the people */ 230, 36, 0.8f,   /* size when ramming, turbo use, hack time */ 4, 0.8f, 1.3f,   /* explosion: size, strength, reach */
+     { 5, 4, 14, 0, 0, 0, 0, 0 },
+    /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
+     { 6000, 110, 1.3f, 0.0048f, 2.1f, O, O, 0.015f,
+       70, O, O, 0, 140, 1.7f, 0.02f, 1.9f },
+    /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
+     { -3.897f, 4.609f, -1.857f, 1.071f, -5.997f, -4.609f, -0.259f, 2.664f, 3.897f, 4.609f, -1.857f, 1.071f,
+       5.997f, -4.609f, -0.259f, 2.664f, 0.8f, 0.8f, 0.8f, 0.8f, 0, 0, 0, 0,
+       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    /* corners the car feels walls with */
+     { -3.64f, 3.82f, 0, 0, -5.8f, -7.3f, 0, 0,
+       3.64f, 3.82f, 0, 0, 5.8f, -7.3f, 0, 0 },
+    /* views: what it looks at | where it stands; the first = the driver's eyes */
+     { O, O, O, O, O, O, O, O, O, O, O, O,
+       O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } }
 }; }

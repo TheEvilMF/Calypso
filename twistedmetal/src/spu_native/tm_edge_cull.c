@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The geometry job's triangle sorter, written for this processor.
  *
  * Every visible model goes through one SPU job (binary 0x00D6AD00, lifted as job_36DBDE8DC251D8C4). For each piece

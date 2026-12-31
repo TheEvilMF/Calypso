@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! natsim: houses behind routers on one PC, for testing online play (sim.rs; how to use it: ../../README.md).
 //!
 //!   natsim ["command" ...]      the commands given, then more from the standard input, one a line; each is answered with

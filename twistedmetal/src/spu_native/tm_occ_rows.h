@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The pixel loop of the game's occlusion jobs, eight pixels a step instead of four.
  *
  * Four times a frame the game thread waits for these jobs (Graphics/Occlusion.cpp): 0x00E5B580 draws the things that hide others into a

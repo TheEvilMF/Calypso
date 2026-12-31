@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Tool Brush, drawing 06: six tips, painted straight onto the car with the mouse or a pen. Strokes go into the brush layer in hand, else into a new one; E rubs out, also on a sticker in hand. From the mouse to the stroke: strokes.js
 import * as ui from './ui.js'; import hold from './hold.js'; import { TIPS, CM, sliders, stroke } from './engine/brush.js'; import { eyedrop, sharers } from './engine/extras.js'; import { Hand, held } from './strokes.js'; import { insert, partName, show, slide, svg } from './bw.js';
 const { el, put, say, head } = ui, WAVE = 'M14 30C34 8 46 46 66 26S96 14 108 24', KEEP = new Set(['original', 'wear', 'dirt', 'group']);

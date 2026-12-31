@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_evil_shadows_hlsl.h: the shaders of rsx_evil_shadows.h. */
 #ifndef RSX_EVIL_SHADOWS_HLSL_H
 #define RSX_EVIL_SHADOWS_HLSL_H

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * "Your last match" on the launcher's first page: at the end of a match the game writes last_match\match.json beside Calypso.exe, and
  * a small picture of the match with it. The values are the ones the title's own results pages show: they are read right after such
@@ -28,10 +29,13 @@
 #endif
 #include <windows.h>
 #endif
+#include "tm_eighteen.h"
 #include "tm_guest.h"
 #include "tm_newcars.h"
 #include "tm_last_match.h"
 #include "tm_pointer.h"
+#include "tm_report.h"
+#include "tm_watch.h"
 
 std::string tm_root(void);      /* the folder of Calypso.exe, with its last stroke (tm_pc_options_ui.cpp) */
 extern "C" void rsx_live_draw_small_picture(void);
@@ -42,12 +46,13 @@ void func_00475298_lifted(ppu_context* ctx);
 void func_004E3E40_lifted(ppu_context* ctx);
 void func_004E6F18_lifted(ppu_context* ctx);
 void func_004B6630_lifted(ppu_context* ctx);
+void tm_eighteen_end(ppu_context* ctx, uint32_t page);      /* tm_eighteen_pages.cpp: 18 lines in its table */
 
 namespace {
-constexpr uint32_t ROWS = 0x015FB624u, ROW = 0x54u, SIDES = ROWS + 0x5A0u, ROW_COUNT = 0x01653A9Cu;      /* the table of the results: a row a place, then one a side (its score) */
+constexpr uint32_t ROWS = 0x015FB624u, ROW = 0x54u, SIDES = TM_AT_SIDES, ROW_COUNT = 0x01653A9Cu;      /* the table of the results: a row a place, then one a side (its score) */
 constexpr uint32_t ORDER = 0x015FBFECu;                              /* online: the places, the best first */
 constexpr uint32_t MODE = 0x016519D5u, MAP = 0x0121B620u, MAP_NOW = 0x016519D7u, AREA = 0x01651A0Eu, GAME = 0x012209E4u, PEOPLE = 0x01220A94u, LEVEL = 0x00F3EB44u, LEVEL_IS = 0x1C6Cu;
-constexpr uint32_t LOCAL = 0x01695300u, PLAYERS = 0x01695380u, PLAYER = 0x200u, IN_USE = 0x01606F78u;      /* our persons; all players; the places somebody has */
+constexpr uint32_t LOCAL = 0x01695300u, PLAYERS = 0x01695380u, PLAYER = 0x200u, IN_USE = TM_AT_THERE;      /* our persons; all players; the places somebody has */
 constexpr uint32_t ROOM = 0x0156CF08u, CLIENT = 0x0156CF24u, FACTIONS = 0x016519E2u, NUKE_WON = 0x00FC5324u, ROOM_MODE = 0x01651A3Du;
 constexpr uint32_t STORY = 0x011F7238u, SAVE = 0x01220AB4u, REPLAYED = 0x00F37F54u;
 constexpr uint32_t STORY_PAGES = 0x00F5283Cu;
@@ -94,7 +99,7 @@ std::string map_name(Frame& f)
     if (area && area < 8 && map < 12 && map != 9) { const std::string s = trimmed(utf8(f.call(0x0013EE54u, f.call(0x0013F190u, map), area))); if (!s.empty()) return s; }      /* a part of the map has a name of its own */
     return trimmed(named(f, 100u + map));
 }
-uint32_t person(int i) { const uint32_t p = vm_read32(LOCAL + 4u * (uint32_t)i); return p >= PLAYERS && p < PLAYERS + 16u * PLAYER ? p : 0; }
+uint32_t person(int i) { const uint32_t p = vm_read32(LOCAL + 4u * (uint32_t)i); return p >= PLAYERS && p < PLAYERS + TM_DRIVERS * PLAYER ? p : 0; }
 int place_of(uint32_t p) { return p ? (int)((p - PLAYERS) / PLAYER) : -1; }
 
 /* Our first person's row, his car, the map. Called while the match runs and again when its results are shown. */
@@ -124,7 +129,7 @@ void look(Frame& f, Match& m)
 void ranked(uint32_t list, Match& m)
 {
     const int mine = place_of(person(0)); m.place = m.of = 0;
-    for (uint32_t i = 0; i < 16; i++) { const int32_t at = (int32_t)vm_read32(list + 4u * i); if (at < 0) break; if (at > 15) continue; m.of++; if (at == mine) m.place = m.of; }
+    for (uint32_t i = 0; i < TM_DRIVERS; i++) { const int32_t at = (int32_t)vm_read32(list + 4u * i); if (at < 0) break; if (at >= (int32_t)TM_DRIVERS) continue; m.of++; if (at == mine) m.place = m.of; }
 }
 
 /* ---- the files ----------------------------------------------------------------------------------------------------------- */
@@ -221,6 +226,7 @@ void tm_last_match_frame(ppu_context* ctx)      /* every frame of a match, also 
     static ULONGLONG last, looked_at, pictured; const ULONGLONG now = GetTickCount64(); const double step = now - last < 250u ? (double)(now - last) * 0.001 : 0.0; last = now;
     const uint32_t level = vm_read32(LEVEL); if (!level) return;
     if (vm_read32(GAME) == 6u) { static ULONGLONG said; if (now - said > 2000u) { said = now; Match m; m.mode = "training"; now_is("match", m); } return; }      /* no training */
+    if (tm_watching()) { static ULONGLONG said; if (now - said > 2000u) { said = now; Match m; m.mode = "online"; now_is("match", m); } return; }      /* he only watches: no match of his, no car */
     if (vm_read32(level + LEVEL_IS) == 5u) s_scene = true;
     static ULONGLONG menu_at; if (tm_match_menu()) { menu_at = now; if (now - pictured < 1000u) pictured = 0; }      /* the one just asked for may have been taken back: again after the menu */
     if (tm_match_halted()) return;
@@ -276,14 +282,14 @@ void func_004E6F18(ppu_context* ctx) { const uint32_t page = (uint32_t)ctx->gpr[
 
 void func_004B6630(ppu_context* ctx)      /* (page, page before): online */
 {
-    const uint32_t page = (uint32_t)ctx->gpr[3]; const bool fills = vm_read8(page + 0x90Eu) != 0; func_004B6630_lifted(ctx); drain(ctx); if (!on() || !fills) return;
+    const uint32_t page = (uint32_t)ctx->gpr[3]; const bool fills = vm_read8(page + 0x90Eu) != 0; func_004B6630_lifted(ctx); drain(ctx); if (fills) { tm_eighteen_end(ctx, page); tm_report_over(); } if (!on() || !fills || tm_watching()) return;
     Frame f(ctx); Match m = looked(f); m.mode = "online"; const char* result = "played"; const uint32_t mode = vm_read8(ROOM_MODE), p = person(0), side = p ? vm_read32(p + 0x50u) : 2u;
     m.teams = mode >= 3u && mode <= 8u;
     if (mode == 7u) result = vm_read32(NUKE_WON) ? "won" : "lost";
     else if (m.teams) { if (side < 2u) { const int32_t a = (int32_t)vm_read32(SIDES + ROW * side), b = (int32_t)vm_read32(SIDES + ROW * (side ^ 1u)); result = a > b ? "won" : a < b ? "lost" : "tie"; } }
     else {
         int mine = place_of(p), n = 0, best = -1; const uint32_t count = vm_read32(ROW_COUNT);
-        for (uint32_t i = 0; i < 16u && i < count; i++) { const uint32_t at = vm_read32(ORDER + 4u * i); if (at > 15u || !vm_read8(IN_USE + at)) continue; if (!n++) best = (int)at; if ((int)at == mine) m.place = n; }      /* the page's own loop */
+        for (uint32_t i = 0; i < TM_DRIVERS && i < count; i++) { const uint32_t at = vm_read32(ORDER + 4u * i); if (at >= TM_DRIVERS || !vm_read8(IN_USE + at)) continue; if (!n++) best = (int)at; if ((int)at == mine) m.place = n; }      /* the page's own loop */
         m.of = n; if (m.place) result = best == mine ? "won" : "lost"; }
     ended(m, result);
 }

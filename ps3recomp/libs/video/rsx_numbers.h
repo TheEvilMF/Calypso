@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_numbers.h: the numbers our own passes hand to their shaders, and the order in which a draw is told where its things are (part of rsx_live_draw.c).
  *
  * WHY. 1.1.3 lost Radeon cards (RDNA 2 and RDNA 4, two players, seven logs): every time a read at 0x200000000 for which there is no memory. A Radeon keeps all descriptor tables in one

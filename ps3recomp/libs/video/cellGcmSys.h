@@ -456,6 +456,7 @@ void cellGcmSortRemapEaIoAddress(void);
 /* Report data with location */
 CellGcmReportData* cellGcmGetReportDataAddressLocation(u32 index, u32 location);
 u32 cellGcmGetReportDataLocation(u32 index, u32 location);
+void cellGcmSoftReport(u32 n, u32 a, u32 b, float seconds, float most);      /* not the console's: the answers of places a and b follow the count in time (cellGcmSys.c) */
 
 
 #ifdef __cplusplus

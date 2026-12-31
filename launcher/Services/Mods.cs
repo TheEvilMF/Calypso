@@ -9,15 +9,26 @@ namespace Calypso;
 
 /// <summary>
 /// Mods: the folders in Root\mods (mods\README.txt says what goes into one). A .zip put there is unpacked into a folder of
-/// its own when the page looks. Which ones are on is kept in mods\mods.txt, one name a line, the first wins; turning one on puts it
-/// first. The game gets them as TM_MODS (twistedmetal\src\tm_mods.cpp).
+/// its own when the page looks, if ModPack can use what is in it. Which ones are on is kept in mods\mods.txt, one name a line, the first wins;
+/// turning one on puts it first. The game gets them as TM_MODS (twistedmetal\src\tm_mods.cpp). One from GameBanana (ModShop.cs) has a
+/// gamebanana.json in its folder, and only such a folder is ever removed by us. While the game runs nothing is taken from under it: a newer one
+/// waits in _next, one that is removed is off and goes when the game is closed (Settle).
 /// </summary>
 public static class Mods
 {
     /// <summary>One mod. While one is on there is no online play.</summary>
-    public sealed record Mod(string Id, string Name, string Author, string Version, string Text, int Files, int Textures, bool Balance, bool On, string? Picture);
+    public sealed record Mod(string Id, string Name, string Author, string Version, string Text, int Files, int Textures, bool Balance, bool On, string? Picture)
+    {
+        public Origin? From { get; init; }
+        /// <summary>It brings its own program and has a house of its own (ModHouse.cs): it is played by itself, never on or off.</summary>
+        public ModHouse.House? House { get; init; }
+        /// <summary>What the pages call it: GameBanana's number, or for a folder of his own a number made of its name.</summary>
+        public int Number => From?.Mod ?? NumberOf(Id);
+    }
+    /// <summary>Where a mod comes from (gamebanana.json in its folder).</summary>
+    public sealed record Origin(int Mod, int File, string Pack, string Choice, string Md5, string Sha256, long Size, long Date, long Taken, string Name, string Author, string Version, string Licence, string Page, string? Text = null);
+    public static int NumberOf(string folder) { uint h = 2166136261; foreach (var c in folder.ToUpperInvariant()) h = (h ^ c) * 16777619; return 1_000_000_000 + (int)(h % 1_000_000_000); }
 
-    const long MaxUnpacked = 20L << 30; const int MaxEntries = 100_000;
     static readonly object gate = new();
     static readonly Regex TextureName = new("^[0-9A-Fa-f]{16}_[0-9]{1,5}x[0-9]{1,5}$", RegexOptions.CultureInvariant);
 
@@ -34,7 +45,7 @@ public static class Mods
     }
 
     static IEnumerable<string> Folders() => Directory.Exists(Dir)
-        ? Directory.GetDirectories(Dir).Where(d => Path.GetFileName(d) is { Length: > 0 } n && n[0] != '_' && n[0] != '.' && !n.Contains('|')).OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+        ? Directory.GetDirectories(Dir).Where(d => Path.GetFileName(d) is { Length: > 0 } n && n[0] != '_' && n[0] != '.' && !n.Contains('|') && !File.Exists(Gone(n))).OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
         : Array.Empty<string>();
 
     /// <summary>Every mod in the folder, by name: the list stays as it is when one is turned on. (Which one wins stands in mods.txt.)</summary>
@@ -42,9 +53,9 @@ public static class Mods
     {
         lock (gate)
         {
-            LookAtFiles();
+            Settle(); LookAtFiles();
             var on = OnNames();
-            return Folders().Select(d => Read(d, on.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)))
+            return Folders().Select(d => Read(Directory.Exists(Next(Path.GetFileName(d))) ? Next(Path.GetFileName(d)) : d, on.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)))
                 .OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(m => m.Id, StringComparer.OrdinalIgnoreCase).ToList();
         }
     }
@@ -57,13 +68,120 @@ public static class Mods
             var names = OnNames();
             names.RemoveAll(n => n.Equals(id, StringComparison.OrdinalIgnoreCase));
             if (on) names.Insert(0, Path.GetFileName(dir));
-            SafeFile.Write(OnFile, Encoding.UTF8.GetBytes(string.Concat(names.Prepend("# The mods that are on (Calypso writes this). The first wins when two change the same thing.").Select(n => n + Environment.NewLine))));
+            Save(names);
         }
+    }
+    static void Save(IEnumerable<string> names)
+    {
+        Directory.CreateDirectory(Dir);
+        SafeFile.Write(OnFile, Encoding.UTF8.GetBytes(string.Concat(names.Prepend("# The mods that are on (Calypso writes this). The first wins when two change the same thing.").Select(n => n + Environment.NewLine))));
+    }
+
+    /// <summary>The folders that are on, the one that wins first.</summary>
+    public static List<string> Order() { lock (gate) return OnNames(); }
+
+    /// <summary>What the pages call the mod in this folder.</summary>
+    public static string? Named(string id) => Directory.Exists(Path.Combine(Dir, id)) ? Read(Path.Combine(Dir, id), false).Name : null;
+
+    static string WasFile => Path.Combine(Dir, "_hand", "was_on.txt");
+    static List<string> Was() { try { return File.Exists(WasFile) ? File.ReadAllLines(WasFile).Where(l => l.Length > 0).ToList() : new(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(); } }
+    /// <summary>All off, for online play. Which ones were on is kept.</summary>
+    public static void AllOff()
+    {
+        lock (gate) { var on = OnNames(); if (on.Count == 0) return; Directory.CreateDirectory(Path.GetDirectoryName(WasFile)!); SafeFile.Write(WasFile, Encoding.UTF8.GetBytes(string.Concat(on.Select(n => n + "\n")))); Save([]); }
+        Log.Write("mods: all off");
+    }
+    /// <summary>How many "turn them on again" would turn on: none while one is on.</summary>
+    public static int CanTurnBack() { lock (gate) { if (OnNames().Count > 0) return 0; var there = Folders().Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase); return Was().Count(there.Contains); } }
+    public static void BackOn()
+    {
+        lock (gate) { if (OnNames().Count > 0) return; var there = Folders().Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase); Save(Was().Where(there.Contains)); try { File.Delete(WasFile); } catch (IOException) { } }
+        Log.Write("mods: on again");
+    }
+
+    // ------------------------------------------------------------------------------------------------------------- those from GameBanana
+    const string OriginFile = "gamebanana.json";
+    static string Next(string id) => Path.Combine(Dir, "_next", id);
+    static string Gone(string id) => Path.Combine(Dir, "_next", id + ".gone");
+
+    static Origin? Where(string dir)
+    {
+        try
+        {
+            var f = new FileInfo(Path.Combine(dir, OriginFile)); if (!f.Exists || f.Length > 1 << 20) return null;
+            return JsonSerializer.Deserialize<Origin>(File.ReadAllText(f.FullName), json) is { Mod: > 0 and < 1_000_000_000 } o ? o : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException) { return null; }
+    }
+    static readonly JsonSerializerOptions json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+
+    /// <summary>A mod that was taken out of its archive into `from` gets its place: whole, or not at all. The folder's name.</summary>
+    public static string Put(string from, Origin o)
+    {
+        File.WriteAllText(Path.Combine(from, OriginFile), JsonSerializer.Serialize(o, json));
+        lock (gate)
+        {
+            Settle(); Directory.CreateDirectory(Dir);
+            var there = Directory.GetDirectories(Dir).FirstOrDefault(d => Path.GetFileName(d)[0] is not ('_' or '.') && Where(d)?.Mod == o.Mod);
+            var plain = string.Join(' ', string.Concat(o.Name.Select(c => char.IsAsciiLetterOrDigit(c) ? c : c is '\'' or '\u2019' ? '\0' : ' ').Where(c => c != '\0')).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            var id = there != null ? Path.GetFileName(there) : ("gb" + o.Mod.ToString(CultureInfo.InvariantCulture) + " " + (plain.Length > 40 ? plain[..40] : plain)).Trim();
+            var to = Path.Combine(Dir, id); if (there == null && Directory.Exists(to)) throw new IOException(to + " is there already");      // (a folder of his own with our name: left alone)
+            if (File.Exists(Gone(id))) File.Delete(Gone(id));
+            if (there == null) Directory.Move(from, to);
+            else { Directory.CreateDirectory(Path.Combine(Dir, "_next")); if (Directory.Exists(Next(id))) Directory.Delete(Next(id), true); Directory.Move(from, Next(id)); Settle(); }
+            Log.Write("mods: " + id + " is here" + (Directory.Exists(Next(id)) ? ", in place when the game is closed" : "")); return id;
+        }
+    }
+
+    /// <summary>Takes one from GameBanana away. A folder without our gamebanana.json is never touched.</summary>
+    public static void Remove(string id)
+    {
+        lock (gate)
+        {
+            var dir = Folders().FirstOrDefault(d => Path.GetFileName(d).Equals(id, StringComparison.OrdinalIgnoreCase)) ?? throw new IOException("There is no mod \"" + id + "\" in the mods folder.");
+            if (Where(dir) == null) throw new IOException("\"" + id + "\" is not from GameBanana."); id = Path.GetFileName(dir);
+            var names = OnNames(); if (names.RemoveAll(n => n.Equals(id, StringComparison.OrdinalIgnoreCase)) > 0) Save(names);
+            Directory.CreateDirectory(Path.Combine(Dir, "_next")); File.WriteAllText(Gone(id), ""); Log.Write("mods: " + id + " goes"); Settle();
+        }
+    }
+
+    /// <summary>What had to wait for the end of the game: newer ones get their place, those that were removed go. Under the lock; nothing happens while a game runs.</summary>
+    static void Settle()
+    {
+        var next = Path.Combine(Dir, "_next"); if (!Directory.Exists(next)) return;
+        try
+        {
+            if (GameLauncher.RunningGamePid() != 0) return; var old = Path.Combine(Dir, "_old");
+            foreach (var g in Directory.GetFiles(next, "*.gone"))
+            {
+                var id = Path.GetFileNameWithoutExtension(g); var dir = Path.Combine(Dir, id); if (Directory.Exists(Next(id))) Directory.Delete(Next(id), true);
+                if (Directory.Exists(dir) && Where(dir) != null) Aside(dir, old); File.Delete(g);
+            }
+            foreach (var n in Directory.GetDirectories(next)) { var dir = Path.Combine(Dir, Path.GetFileName(n)); if (Directory.Exists(dir)) { if (Where(dir) == null) continue; Aside(dir, old); } Directory.Move(n, dir); }
+            Directory.Delete(next); if (Directory.Exists(old)) Directory.Delete(old, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("mods: later: " + e.Message); }
+    }
+    /// <summary>Out of the way in one step first, then away: cut off in between there is no half a mod.</summary>
+    static void Aside(string dir, string old) { ModProgram.Wrote(dir); Directory.CreateDirectory(old); Directory.Move(dir, Path.Combine(old, Path.GetFileName(dir) + " " + Environment.TickCount64.ToString(CultureInfo.InvariantCulture))); }
+
+    /// <summary>What a mod changes: the game's files (small letters), its textures by their numbers, "balance". Two that share one of these: the one further up wins there.</summary>
+    public static HashSet<string> Changes(string id)
+    {
+        var s = new HashSet<string>(StringComparer.Ordinal); var dir = Directory.Exists(Next(id)) ? Next(id) : Path.Combine(Dir, id);
+        try
+        {
+            var f = Path.Combine(dir, "files"); if (Directory.Exists(f)) foreach (var x in Directory.EnumerateFiles(f, "*", SearchOption.AllDirectories)) s.Add(Path.GetRelativePath(f, x).Replace('\\', '/').ToLowerInvariant());
+            var t = Path.Combine(dir, "textures"); if (Directory.Exists(t)) foreach (var x in Directory.EnumerateFiles(t).Where(IsTexture)) s.Add(Path.GetFileNameWithoutExtension(x).ToLowerInvariant());
+            if (File.Exists(Path.Combine(dir, "balance.csv"))) s.Add("balance");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("mods: " + id + ": " + e.Message); }
+        return s;
     }
 
     static Mod Read(string dir, bool on)
     {
-        string id = Path.GetFileName(dir), name = id, author = "", version = "", text = "";
+        string id = Path.GetFileName(dir), name = id, author = "", version = "", text = ""; var from = Where(dir);
         try
         {
             var j = Path.Combine(dir, "mod.json");
@@ -86,7 +204,8 @@ public static class Mods
             picture = new[] { "preview.jpg", "preview.png" }.FirstOrDefault(p => File.Exists(Path.Combine(dir, p)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { text = "This mod\u2019s files cannot be read."; Log.Write("mods: " + id + ": " + e.Message); }
-        return new Mod(id, name, author, version, text, files, textures, balance, on, picture);
+        if (from != null) { name = from.Name; author = from.Author; if (from.Version.Length > 0) version = from.Version; }      // (as the page it was taken from says)
+        return new Mod(id, name, author, version, text, files, textures, balance, on, picture) { From = from };
     }
 
     static bool IsTexture(string p) => Path.GetExtension(p).ToLowerInvariant() is ".dds" or ".png" && TextureName.IsMatch(Path.GetFileNameWithoutExtension(p));
@@ -95,14 +214,22 @@ public static class Mods
     /// <summary>Unpacks the zips somebody put into the folder; what cannot be used gets a line.</summary>
     static void LookAtFiles()
     {
-        var wrong = new List<string>();
-        if (Directory.Exists(Dir))
+        var wrong = new List<string>(); if (!Directory.Exists(Dir)) { Problems = wrong; return; }
+        IDisposable? one = null; if (Directory.EnumerateFiles(Dir, "*.zip").Any() && (one = Lock("zip")) == null) return;      // (another Calypso is at it: ModsHand.cs)
+        using (one)
             foreach (var f in Directory.GetFiles(Dir).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
             {
                 var why = Path.GetExtension(f).ToLowerInvariant() switch { ".zip" => TakeZip(f), ".rar" or ".7z" => ": unpack it first, then put its folder here.", _ => null };
                 if (why != null) wrong.Add(Path.GetFileName(f) + why);
             }
         Problems = wrong;
+    }
+
+    /// <summary>One at a time over all of Calypso's processes; null: another one has it. It goes with the process, however that ends.</summary>
+    public static IDisposable? Lock(string what)
+    {
+        try { var d = Path.Combine(Dir, "_hand"); Directory.CreateDirectory(d); return new FileStream(Path.Combine(d, what + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Unpacks one zip into a folder of its own and puts it aside. Null, or what is wrong with it (goes on after its name).</summary>
@@ -115,12 +242,11 @@ public static class Mods
             var name = string.Concat(Path.GetFileNameWithoutExtension(zip).Where(c => c != '|' && !Path.GetInvalidFileNameChars().Contains(c))).Trim(' ', '.', '_');
             if (name.Length == 0) name = "Mod";
             var to = Path.Combine(Dir, name); for (var i = 2; Directory.Exists(to); i++) to = Path.Combine(Dir, name + " " + i.ToString(CultureInfo.InvariantCulture));
+            var v = ModPack.Look(zip, ModPack.Here(), own: true); if (v.Choices.Count > 1) return " has " + v.Choices.Count + " mods in it: unpack it and put the one you want here.";
+            if (!v.Yes) { Log.Write("mods: " + Path.GetFileName(zip) + ": " + v.Why + (v.Which.Length > 0 ? ", " + v.Which : "")); return Wrong(v.Why); }
             part = Path.Combine(Dir, "_unpacking"); if (Directory.Exists(part)) Directory.Delete(part, true);
-            Unpack(zip, part);
-            // a zip that holds one folder with everything in it: that folder is the mod
-            var inner = part; while (Directory.GetFiles(inner).Length == 0 && Directory.GetDirectories(inner) is { Length: 1 } one && !IsContent(Path.GetFileName(one[0]))) inner = one[0];
-            Directory.Move(inner, to);
-            if (Directory.Exists(part)) Directory.Delete(part, true);
+            ModPack.Unpack(zip, v.Choices[0], part, own: true);
+            Directory.Move(part, to);
             var kept = Path.Combine(Dir, "_zips"); Directory.CreateDirectory(kept);
             File.Move(zip, Path.Combine(kept, Path.GetFileName(zip)), overwrite: true);
             Log.Write("mods: " + Path.GetFileName(zip) + " -> " + to);
@@ -130,37 +256,19 @@ public static class Mods
         {
             Log.Write("mods: " + Path.GetFileName(zip) + ": " + e.Message);
             try { if (part.Length > 0 && Directory.Exists(part)) Directory.Delete(part, true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
-            return e is NotAMod ? e.Message : DiscFull(e) ? " could not be unpacked: the drive is full."
+            return e is ModPack.Refused r ? Wrong(r.Why) : DiscFull(e) ? " could not be unpacked: the drive is full."
                 : e is InvalidDataException or EndOfStreamException or NotSupportedException ? " cannot be read." : " could not be unpacked. Is another program using it?";
         }
     }
 
-    /// <summary>A zip that can be read and is no mod. Its message goes on after the file's name.</summary>
-    sealed class NotAMod(string why) : IOException(why);
-    static bool DiscFull(Exception e) => e.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027);
-
-    static bool IsContent(string n) => n.Equals("files", StringComparison.OrdinalIgnoreCase) || n.Equals("textures", StringComparison.OrdinalIgnoreCase);
-    // a mod is data: programs and scripts have no business in one and are left out
-    static readonly HashSet<string> NotData = new(StringComparer.OrdinalIgnoreCase)
-        { ".exe", ".dll", ".com", ".scr", ".pif", ".cpl", ".msi", ".msix", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".lnk", ".url", ".reg", ".jar", ".sys", ".ocx", ".chm", ".inf", ".appref-ms" };
-
-    static void Unpack(string zip, string to)
+    /// <summary>What is wrong with a zip; it goes on after its name.</summary>
+    static string Wrong(ModPack.No why) => why switch
     {
-        var root = Path.GetFullPath(to) + Path.DirectorySeparatorChar; Directory.CreateDirectory(to);
-        using var z = ZipFile.OpenRead(zip);
-        if (z.Entries.Count > MaxEntries) throw new NotAMod(" has too many files in it for a mod.");
-        long left = MaxUnpacked; var buf = new byte[1 << 20];
-        foreach (var e in z.Entries)
-        {
-            var path = Path.GetFullPath(Path.Combine(to, e.FullName.Replace('\\', '/')));
-            if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || e.FullName.Contains(':')) throw new NotAMod(" cannot be used: a file in it would go outside its folder.");
-            if (e.FullName.EndsWith('/') || e.FullName.EndsWith('\\')) { Directory.CreateDirectory(path); continue; }
-            if (NotData.Contains(Path.GetExtension(path))) { Log.Write("mods: left out " + e.FullName); continue; }
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            using var from = e.Open(); using var f = File.Create(path);
-            for (int n; (n = from.Read(buf)) > 0;) { if ((left -= n) < 0) throw new NotAMod(" is too big for a mod."); f.Write(buf, 0, n); }
-        }
-    }
+        ModPack.No.Program => " has a program in it. Get it in Mods: what comes from there was looked at by GameBanana\u2019s virus scan.", ModPack.No.Ps3 => " is made for the PS3, not for Calypso.", ModPack.No.Big => " is too big for a mod.", ModPack.No.Locked => " is locked with a password.",
+        ModPack.No.Evil => " cannot be used: a file in it has a name that leads out of its folder, or one Calypso cannot open.", ModPack.No.Room => " could not be unpacked: the drive is full.", ModPack.No.Broken => " cannot be read.",
+        ModPack.No.Place => " cannot be used: the game has that file in more than one place. Put it into files\\ as README.txt says.", _ => " has nothing in it that Calypso knows (files, textures or balance.csv).",
+    };
+    static bool DiscFull(Exception e) => e.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027);
 
     // ------------------------------------------------------------------------------------------------------------- starting the game
     /// <summary>TM_MODS and TM_MODS_DIR for the game (nothing when no mod is on).</summary>
@@ -176,9 +284,14 @@ public static class Mods
     /// what is made stays.</summary>
     public static void Prepare(Action<int, int>? step = null, CancellationToken stop = default)
     {
-        List<string> on; lock (gate) on = OnNames();
+        List<string> on; lock (gate) { Settle(); on = OnNames(); }
+        Prepare(on.Select(n => Path.Combine(Dir, n)), step, stop);
+    }
+    /// <summary>The same for one that is being installed.</summary>
+    public static void Prepare(IEnumerable<string> dirs, Action<int, int>? step = null, CancellationToken stop = default)
+    {
         var todo = new List<(string Png, string Dds)>();
-        foreach (var dir in on.Select(n => Path.Combine(Dir, n)))
+        foreach (var dir in dirs)
         {
             var from = Path.Combine(dir, "textures"); if (!Directory.Exists(from)) continue;
             var made = Path.Combine(dir, ".calypso");
@@ -198,7 +311,7 @@ public static class Mods
         Parallel.ForEach(todo, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2), CancellationToken = stop }, t =>
         {
             try { var (w, h, px) = Png.Decode(File.ReadAllBytes(t.Png)); File.WriteAllBytes(t.Dds + ".tmp", MakeDds(w, h, px)); File.Move(t.Dds + ".tmp", t.Dds, overwrite: true); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException) { Log.Write("mods: " + t.Png + ": " + e.Message); }
+            catch (Exception e) when (e is not OperationCanceledException) { Log.Write("mods: " + t.Png + ": " + e.Message); }      // (a stranger's file: whatever is wrong with it, it is this one picture)
             step?.Invoke(Interlocked.Increment(ref done), todo.Count);
         });
     }

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_evil_light_hlsl.h: made from rsx_evil_light.hlsl by tools/evil_bench/hlsl2h.py. Change that file, not this one. */
 static const char g_evl_hlsl[] =
 "RWTexture2D<float4> o0 : register(u0); RWTexture2D<float4> o1 : register(u1); RWTexture2D<float4> o2 : register(u2); RWTexture2D<float4> o3 : register(u3);\n"
@@ -8,6 +9,7 @@ static const char g_evl_hlsl[] =
 "float top3(float3 c) { return max(c.r, max(c.g, c.b)); }\n"
 "float hg(float c, float g) { return (1 - g * g) * pow(abs(1 + g * g - 2 * g * c), -1.5); }\n"
 "float focal() { return length(float3(ev_clip[0].y, ev_clip[1].y, ev_clip[2].y)) * ev_rect.w * .5; }\n"
+"uint number_at(int3 p) { uint g = ev_t_number.Load(p).g; return ev_thing(g) ? g >> 1 : 0; }\n"
 "int2 flux_at(int j) { return int2(ev_rect.xy * float2(80, 4) * ev_size.zw + .5) + int2(j, 0); }\n"
 "float sun_at(float3 q, float z) {\n"
 "    int i = 0; while (i < 4 && (ev_cas[i][3].w == 0 || z > ev_casr[i].z)) i++;\n"
@@ -75,7 +77,7 @@ static const char g_evl_hlsl[] =
 "}\n"
 "float4 ps_shade(float4 p : SV_Position) : SV_Target {\n"
 "    float2 px = floor(p.xy * ev_size.xy / AIR * SLIM) + .5; float d = ev_t_depth.Load(int3(px, 0)); if (d > .99998) return 1;\n"
-"    float3 w = ev_world(px, d); float z = ev_dist(d); uint me = ev_t_number.Load(int3(px, 0)).g >> 1; w += ev_nrm(ev_t_normal.Load(int3(px, 0))) * (.12 + z * .002); float n = ev_noise(floor(p.xy) + .5); float4 r = 1;\n"
+"    float3 w = ev_world(px, d); float z = ev_dist(d); uint me = number_at(int3(px, 0)); w += ev_nrm(ev_t_normal.Load(int3(px, 0))) * (.12 + z * .002); float n = ev_noise(floor(p.xy) + .5); float4 r = 1;\n"
 "    [loop] for (int i = 0; i < 4; i++) {\n"
 "        int j = (int)ev_u[0][i]; if (j < 0) continue;\n"
 "        float4 F = ev_fire[j]; float3 D = F.xyz - w; float l = length(D), E = min(l - abs(F.w) * ev_u[1].w, ev_u[1].x); if (E < .1 || top3(ev_x0.Load(int3(flux_at(j), 0)).rgb) * ev_u[1].z < .004 * l * l) continue;\n"
@@ -114,7 +116,7 @@ static const char g_evl_hlsl[] =
 "        float f = saturate(-dot(far_normal(q.w), D)) * saturate(near_) * c.a / (3.14159 * l2 + c.a * 2); e += c.rgb * f; float g = lum(c.rgb) * f; to += float4(D * g, g);\n"
 "    }\n"
 "    e *= 4; float got = lum(e), grey = min(e.r, min(e.g, e.b)) / max(top3(e), 1e-6), over = max(got - ev_x3.Load(int3(flux_at(37), 0)).r * ev_u[0].z * grey, 0) / max(got, 1e-6); e = max(lerp(got, e, ev_u[0].w), 0) * over * ev_u[0].x; to *= 4 * over * ev_u[0].x;\n"
-"    float3 fires = 0; float4 fto = 0; uint me_ = ev_t_number.Load(int3(px, 0)).g >> 1; if (ev_u[0].y > 0) [loop] for (int j = 0; j < (int)ev_nfire.x; j++) {\n"
+"    float3 fires = 0; float4 fto = 0; uint me_ = number_at(int3(px, 0)); if (ev_u[0].y > 0) [loop] for (int j = 0; j < (int)ev_nfire.x; j++) {\n"
 "        float4 F = ev_fire[j]; if (F.w == 0 || any((int4)ev_u[1] == j)) continue; float3 D = F.xyz - ev_eye.xyz - w; float l2 = dot(D, D); float3 X = ev_x3.Load(int3(flux_at(j), 0)).rgb * (ev_u[0].y / (l2 + F.w * F.w)); float m = top3(X); if (m < .002) continue;\n"
 "        D *= rsqrt(max(l2, 1e-4)); X *= (m - .002) / m * saturate(dot(n, D) * .7 + .5); if (m > .01) X *= 1 - ev_u[2].y * (1 - cars_before(w + ev_eye.xyz + n * .2, F, me_)); fires += X; float g = lum(X); fto += float4(D * g, g);\n"
 "    }\n"
@@ -163,7 +165,7 @@ static const char g_evl_hlsl[] =
 "        int2 o = int2(i & 1, i >> 1); int3 a = int3(clamp(b + o, lo, hi), 0); float4 v = ev_x1.Load(a); float w = ((o.x ? f.x : 1 - f.x) * (o.y ? f.y : 1 - f.y) + 1e-3) / (.01 + abs(v.a - z) / z);\n"
 "        air += ev_x0.Load(a) * w; fire += v * w; e += ev_x2.Load(a).rgb * w; t += ev_x3.Load(a).rgb * w; sh += ev_x5.Load(a) * w; sw += w; }\n"
 "    air /= sw; fire /= sw; e /= sw; t /= sw; sh = 1 - (1 - sh / sw) * ev_u[2].x;\n"
-"    bool thing = ev_t_number.Load(at).g > 1; if (d < .99998) {\n"
+"    bool thing = number_at(at) != 0; if (d < .99998) {\n"
 "        float3 w = ev_world(p.xy, d), n = ev_nrm(ev_t_normal.Load(at)), al = ev_lin(ev_t_albedo.Load(at).rgb) * .5;\n"
 "        [branch] if (any(ev_u[1] >= 0)) {\n"
 "            float3 r = normalize(ev_eye.xyz - w); float4 sp = ev_t_spec.Load(at); float3 sc = ev_lin(sp.rgb) * .5, sum = 0; float ex = ev_gloss(sp.a);\n"

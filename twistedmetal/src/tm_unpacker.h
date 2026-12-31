@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* tm_unpacker.h: where the game's archives are unpacked. Part of boot_main.cpp; a file of its own so that a test can have it too.
  *
  * The game's archives are unpacked on a thread of their own, one block of 64 KB after the other (0.4 ms each); whoever asks waits for it

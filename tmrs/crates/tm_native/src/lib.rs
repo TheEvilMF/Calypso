@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The scene-draw interpreter of EBOOT 1.06 (0x003BC248) in native Rust. Translated on 2026-12-21 from the 1.00 version
 // (git history; tools/tm_native_106.py did it): interpreter code and handlers +0xC260, opcode table and plane set +0x10180,
 // its bss state +0x2E100 -- all 29 table slots, KONST and the interpreter checked against both ELFs. Comments below may

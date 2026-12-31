@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The four horsemen of Minion's first special (rsx_riders.h): horses of bones and their riders, their fire, the tank's muzzle fire, their end, the prints of their hoofs, their light. World in feet, z up; light as the scene of the title has it, before exposure and tone curve. rsx_riders_hlsl.h is made from this file by tools/hlsl_text.py. */
 cbuffer S : register(b0) {
     float4 eye;       /* w: a clock, seconds */

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * A small picture of what the title shows, for the program's own use (Twisted Metal: "Your last match" on the launcher's first page).
  * Part of rsx_live_draw.c. The card brings the finished picture down to 540 lines and copies it into memory the processor can

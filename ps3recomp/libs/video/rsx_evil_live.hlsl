@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The world reacts (rsx_evil_live.h): sparks and embers that bounce, and litter that lies in the streets and is whirled up. World in feet, z up; light as the title's scene has it, before exposure and tone curve.
  * rsx_evil_live_hlsl.h is made from this file: python tools/hlsl_text.py libs/video/rsx_evil_live.hlsl libs/video/rsx_evil_live_hlsl.h g_evw_hlsl
  * Up to four players look at one world: everything moves once a picture; each of them has a square of litter, a map of the ground and a map of the sparks' light around him (set), and lists of what he sees. */
@@ -17,7 +18,7 @@
 struct View { float4 eye, r0, rx, ry, view, vp0, vp1, vp2, vp3, la0, la1, la2, la3, jit; };
 cbuffer A : register(b0) {
     View V[4]; float4 pic, sun, sunc, up, dn, time, wind, fine, coarse, coarse2;
-    uint4 n, born, more;      /* more.x: how many players */
+    uint4 n, born, more, world;      /* more.x: how many players; world: a bit for each number: one of ours, and yet the world (ev_still in rsx_evil_hlsl.h) */
     float4 mover[48], blast[32], light[32], whirl[12], source[256];
 };
 cbuffer B : register(b1) { uint VIEW; };
@@ -72,6 +73,7 @@ float3 facing(int2 p, float3 at)
 }
 void put(uint list, uint from, uint i) { uint at; UA.InterlockedAdd(who * 64 + list * 16 + 4, 1, at); UI[who * SEES + from + at] = i; }
 
+bool thing(uint g) { const uint i = g >> 1; return i != 0 && !(world[(i >> 5) & 3] >> (i & 31) & 1); }      /* a car, or something that moves: the question of ev_thing (rsx_evil_hlsl.h) */
 /* ---- the ground, seen from above: a square of the world keeps the height that was last seen there ---- */
 int2 gcell(float2 p) { return (int2)floor(p / CELL); }
 uint gkey(int2 c) { return ((uint)(c.x & 0xFFFF) | (uint)(c.y & 0xFFFF) << 16) ^ 0x5A5A5A5Au; }
@@ -87,7 +89,7 @@ uint ground_col(float2 p) { int2 c = gcell(p); [loop] for (uint k = 0; k < more.
 [numthreads(8, 8, 1)] void cs_ground(uint3 id : SV_DispatchThreadID)
 {
     use(VIEW); uint f = (uint)time.z; int2 p = (int2)view.xy + (int2)id.xy * 4 + int2((f * 5) & 3, ((f * 5) >> 2) & 3); if (any(p > (int2)view.zw - 3) || any(p < (int2)view.xy + 2)) return;
-    float z = Z.Load(int3(p, 0)); float3 far_ = far_at(p + 0.5); float k = share(z), l = k * eye.w; if (l > 230 || z >= 1) return; if ((born.z & 1) && (S.Load(int3(p, 0)).g >> 1) != 0) return;
+    float z = Z.Load(int3(p, 0)); float3 far_ = far_at(p + 0.5); float k = share(z), l = k * eye.w; if (l > 230 || z >= 1) return; if ((born.z & 1) && thing(S.Load(int3(p, 0)).g)) return;
     float3 P = eye.xyz + far_ * k, m = facing(p, P); if (m.z < 0.78) return;
     float lit = 1; if (born.z & 2) { float4 dn4 = D.Load(int3(p, 0)); if (dot(normalize(dn4.xyz * 2 - 1.0001), m) < 0.4) return; lit = dn4.a; }      /* something else is seen there than what was drawn into the surfaces: lava, water, glass, a thing that is lit by itself */
     float3 a = own(p), shown = C.Load(int3(p, 0)).rgb, most = a * (sunc.rgb * 1.3 + max(up.rgb, dn.rgb) * 1.5 + 1.2) + 0.12 / expo; if (max(shown.r / most.r, max(shown.g / most.g, shown.b / most.b)) > 3) return;      /* it shines by itself: nothing lies there */

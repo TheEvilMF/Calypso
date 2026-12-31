@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // What WebView2 gives the page on Windows, over a connection to the launcher on this PC (WinHost.cs). Runs before every other script of the page.
 (() => {
   'use strict';

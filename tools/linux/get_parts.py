@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """Loads what parts.json names into a folder outside the project's sources, looks at size and SHA-256, unpacks it. Run under Linux (Wine's archive has links in it). It loads nothing before a "yes" is typed.
 
   python3 -I tools/linux/get_parts.py <folder>             asks, loads, unpacks into <folder>/{wine,dxvk,vkd3d,window} and <folder>/runtime-x86_64

@@ -1,8 +1,9 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! `--check`: is a server there, and does it answer? Goes the way of a player up to the point where he would get an address, so nobody sees it.
 
 use crate::wire::*;
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
 
 pub fn check(host: &str, port: u16, version: Option<String>) -> Result<String, String> {
@@ -18,7 +19,7 @@ pub fn check(host: &str, port: u16, version: Option<String>) -> Result<String, S
         let mut name = [0; 16];
         let n = format!("check-{}", std::process::id() % 1_000_000);
         name[..n.len()].copy_from_slice(n.as_bytes());
-        let hello = Out::default().raw(b"CHECK\0\0\0\0\0\0\0").raw(&name).u16(0).blob(version.as_bytes());
+        let hello = Out::default().raw(b"CHECK\0\0\0\0\0\0\0").raw(&name).u16(0).blob(version.as_bytes()).u8(0).u8(2);      // a PC that says nothing about itself, in the way of the games since 1.1.8
         let (kind, body) = s.write_all(&reply(HELLO, 1, &hello)).and_then(|_| read(&mut s)).map_err(|e| format!("{at}, TCP: connected, but no answer: {e}"))?;
         let mut b = In(&body);
         b.u32();
@@ -28,7 +29,7 @@ pub fn check(host: &str, port: u16, version: Option<String>) -> Result<String, S
             return Err(format!("{at}, TCP: refused with code {code}"));
         }
         let (Some(id), Some(_), Some(token)) = (b.u32(), b.u32(), b.u32()) else { return Err(format!("{at}, TCP: a strange answer ({kind:#x})")) };
-        let any = if at.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
+        let any = if at.ip().is_loopback() { SocketAddr::new(at.ip(), 0) } else if at.is_ipv4() { (Ipv4Addr::UNSPECIFIED, 0).into() } else { (Ipv6Addr::UNSPECIFIED, 0).into() };
         let u = UdpSocket::bind(any).and_then(|u| { u.connect(at)?; u.set_read_timeout(Some(Duration::from_millis(500)))?; Ok(u) }).map_err(|e| format!("UDP: {e}"))?;
         for _ in 0..8 {
             let _ = u.send(&Out::default().raw(MAGIC).u8(PROBE).u32(id).u32(token).raw(&[0; 4]).0);

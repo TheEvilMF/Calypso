@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* made by tools/hlsl_text.py from rsx_evil_live.hlsl: do not edit */
 static const char g_evw_hlsl[] =
     "#define SPARKS 49152u\n"
@@ -16,7 +17,7 @@ static const char g_evw_hlsl[] =
     "struct View { float4 eye, r0, rx, ry, view, vp0, vp1, vp2, vp3, la0, la1, la2, la3, jit; };\n"
     "cbuffer A : register(b0) {\n"
     "View V[4]; float4 pic, sun, sunc, up, dn, time, wind, fine, coarse, coarse2;\n"
-    "uint4 n, born, more;\n"
+    "uint4 n, born, more, world;\n"
     "float4 mover[48], blast[32], light[32], whirl[12], source[256];\n"
     "};\n"
     "cbuffer B : register(b1) { uint VIEW; };\n"
@@ -67,6 +68,7 @@ static const char g_evw_hlsl[] =
     "float3 m = cross(dot(a, a) < dot(b, b) ? a : b, dot(c, c) < dot(d, d) ? c : d); m = normalize(m + 1e-9); return dot(m, at - eye.xyz) > 0 ? -m : m;\n"
     "}\n"
     "void put(uint list, uint from, uint i) { uint at; UA.InterlockedAdd(who * 64 + list * 16 + 4, 1, at); UI[who * SEES + from + at] = i; }\n"
+    "bool thing(uint g) { const uint i = g >> 1; return i != 0 && !(world[(i >> 5) & 3] >> (i & 31) & 1); }\n"
     "int2 gcell(float2 p) { return (int2)floor(p / CELL); }\n"
     "uint gkey(int2 c) { return ((uint)(c.x & 0xFFFF) | (uint)(c.y & 0xFFFF) << 16) ^ 0x5A5A5A5Au; }\n"
     "uint gat(int2 c) { return (uint)(c.x & (GROUND - 1)) + (uint)(c.y & (GROUND - 1)) * GROUND; }\n"
@@ -80,7 +82,7 @@ static const char g_evw_hlsl[] =
     "[numthreads(8, 8, 1)] void cs_ground(uint3 id : SV_DispatchThreadID)\n"
     "{\n"
     "use(VIEW); uint f = (uint)time.z; int2 p = (int2)view.xy + (int2)id.xy * 4 + int2((f * 5) & 3, ((f * 5) >> 2) & 3); if (any(p > (int2)view.zw - 3) || any(p < (int2)view.xy + 2)) return;\n"
-    "float z = Z.Load(int3(p, 0)); float3 far_ = far_at(p + 0.5); float k = share(z), l = k * eye.w; if (l > 230 || z >= 1) return; if ((born.z & 1) && (S.Load(int3(p, 0)).g >> 1) != 0) return;\n"
+    "float z = Z.Load(int3(p, 0)); float3 far_ = far_at(p + 0.5); float k = share(z), l = k * eye.w; if (l > 230 || z >= 1) return; if ((born.z & 1) && thing(S.Load(int3(p, 0)).g)) return;\n"
     "float3 P = eye.xyz + far_ * k, m = facing(p, P); if (m.z < 0.78) return;\n"
     "float lit = 1; if (born.z & 2) { float4 dn4 = D.Load(int3(p, 0)); if (dot(normalize(dn4.xyz * 2 - 1.0001), m) < 0.4) return; lit = dn4.a; }\n"
     "float3 a = own(p), shown = C.Load(int3(p, 0)).rgb, most = a * (sunc.rgb * 1.3 + max(up.rgb, dn.rgb) * 1.5 + 1.2) + 0.12 / expo; if (max(shown.r / most.r, max(shown.g / most.g, shown.b / most.b)) > 3) return;\n"

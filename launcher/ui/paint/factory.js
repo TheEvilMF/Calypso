@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The car as it left the disc, and the small pictures of all cars for the strip of page 01. Both are made here, on the player's PC, out of his own files.
 //   await factory(view, name) -> { sheet..., rims }: the factory paint is on the car that `view` (CarView) has loaded      disc = where the files of the disc lie
 //   await small(page, name, title) -> Blob for io.keepThumb: the car in a corner of its own, without background: colour picture on the left half, its outline (white = car) on the right half of one JPEG      cut(img, canvas) = put the two together again

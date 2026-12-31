@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """Compile the lifted SPURS job programs a second time as SPU regions.
 
 For every src/spu_gen/job_<fp> (and the embedded images named on the command

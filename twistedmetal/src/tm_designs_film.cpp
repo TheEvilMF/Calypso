@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * CUSTOM PAINT SHOP with six lines: the menus' film (ui/gfx/ui.gfx) gets a second, higher drawing of the page's black box, its dotted lines and the
  * blood behind it, each made from the film's own when the port makes its copy of it (tm_prompts.cpp). Nothing of the title's is kept in here.

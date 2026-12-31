@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 #ifndef RSX_PERF_H
 #define RSX_PERF_H
 /* The performance display: one draw of small quads (letters out of a picture of glyphs, plain areas, the graph) over everything but the start

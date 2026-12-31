@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """The setup on a player's PC: from his disc to a game that is ready to play. Calypso.exe starts it, unseen, with the Python in engine\\kit.
 
   python -I -X utf8 setup_player.py look <disc image, folder or a file in it> [key]       one line of JSON: what it is (Setup.cs shows it)
@@ -334,7 +335,8 @@ class Setup:
         lost = know.keys() - {name_no(n) for n in todo}
         if len(lost) > 20: raise Stop(2, 'FILES ARE MISSING', '%d of %d files are not there. Copy the disc again.' % (len(lost), len(know)))
         rest = [n for n in todo if n not in have]; order = (lambda n: ('/movies/' in n, src.at[n][0])) if s.disc['kind'] == 'image' else (lambda n: ('/movies/' in n, n))
-        if room(s.home) < sum(src.files[n] for n in rest) + 2 * 1024 * MB: raise Stop(4, 'NOT ENOUGH ROOM', 'The game needs 16 GB. This drive has %.1f GB free. Make some room, then go on.' % (room(s.home) / 1e9))
+        need = sum(src.files[n] for n in rest) + 2 * 1024 * MB          # (after an update nothing is copied: then it is only what the building takes for a while)
+        if room(s.home) < need: raise Stop(4, 'NOT ENOUGH ROOM', 'The game needs %.1f GB of free room now. This drive has %.1f GB. Make some room, then go on.' % (need / 1e9, room(s.home) / 1e9))
         with open(rec, 'a', encoding='utf-8') as r:
             if r.tell(): r.write('\n')
             for n in sorted(rest, key=order):

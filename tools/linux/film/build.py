@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """calypso_film.dll (film.h) with the clang-cl that builds the game, and Wine's mark in it. Runs on Windows; make_player.py calls it.   python -I build.py [clang-cl.exe]"""
 import os, shutil, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); MARK = b'Wine builtin DLL'

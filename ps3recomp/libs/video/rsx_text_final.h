@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The last pass over the HLSL of every shader (rsx_texts.h calls it): ONE text for every setting, and less work for the compiler.
  *   pixel : the numbers that depend on the settings (resolution step, size of a texel-addressed texture, shadow map scale) are read from ld_set[],
  *           constants behind fp_alpha that every draw fills (ld_upload_pixel_constants), instead of being written into the text; r[48], h[48] ->

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! A ready coat of pearl or colour shift paint on a car, made on the player's PC from the car's own two paint files, without the launcher: what the paint shop gets with this paint on the whole car
 //! and nothing else (blank() in p.js: base paint + "the car's own dents and rust" at .2). Result: a design file like any other, one sheet for both sides, 1024 wide as the car's own pictures are.
 //! The game mixes its own paint as  out = P (1 - W) + colour W,  W = A - P  (A = _colr, P = _prot; DXT5 behind 128 bytes). The same W tells here where paint is. The sums are those of setOriginal (engine.js), ORIG_FS (shaders.js) and

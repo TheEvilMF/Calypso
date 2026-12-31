@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The HLSL of a shader, from a program of the title and a recipe: what a draw adds to the program. The draw (get_pso_impl) and the preparation
  * (rsx_prepare.h), which has the recipes of all draws in a list, take it from here, so both get the same text, the same compiled shader and the
  * same pipeline. A recipe is a few numbers and holds nothing of the program, only its hash.

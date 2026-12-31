@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The exe's icon: branding\calypso.ico (the project's logo), compiled with the Windows SDK's rc.exe (on the PATH
 // after tools\env.bat) and linked in as resource 1. Without rc.exe the exe builds without an icon.
 use std::{env, fs, path::PathBuf, process::Command};

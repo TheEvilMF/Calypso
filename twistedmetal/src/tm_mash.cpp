@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Tapping a button to get out of the ice and out of a magnet: a tap counts as much as on the console at every frame rate.
  *
  * 0x001CF1F0 (ice: car +0x4D58) and 0x001D0048 (held by a magnet, 0x001B9BD0: +0x4D6C) add for every tap

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The text of the game's car body program (match P846B440, menus P71E0320) -> the same program with a player's own design. Plain C, for get_pso_impl in rsx_live_draw.c:
  * right after the translation, where ld_acc_form stands, before rsx_fp_apply_srgb_output. 0: the text is not in the expected form, nothing was changed (draw the game's program).
  * Needs livery_hlsl.h (mkhead.py makes it from ../livery_head.hlsl and ../livery_block.hlsl). The cbuffer grows by float4 lv[4] behind fp_alpha. */

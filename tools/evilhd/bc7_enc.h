@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Mode-6 BC7 block encoder (our own, from an earlier project), shared by the Evil HD tools.
 #pragma once
 #include <algorithm>

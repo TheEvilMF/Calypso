@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 #pragma once
 /*
  * Letters, paint strokes and keys of the program's own pages over the game (PC SETTINGS, the dialogs, the question after a

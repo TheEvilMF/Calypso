@@ -30,6 +30,7 @@
 #ifndef PS3RECOMP_RSX_LIVE_DRAW_H
 #define PS3RECOMP_RSX_LIVE_DRAW_H
 
+#include "rsx_weather.h"
 #include "ps3emu/ps3types.h"
 #include "rsx_screen_hdr.h"
 
@@ -119,6 +120,7 @@ void rsx_live_draw_flush(void);
 void rsx_live_draw_playing(void);
 /* The title, in every frame: the menus with their cars are there. */
 void rsx_live_draw_front_end(int there);
+/* The title, in every frame: the hour and the weather of the match: rsx_live_draw_weather, rsx_weather.h. */
 /* The same for each player's view, 0..1: how much of the title's motion blur Evil HD gives back (it takes a part of it away; with turbo all of it is there). */
 void rsx_live_draw_rush(int view, float how);
 
@@ -128,7 +130,9 @@ void rsx_live_draw_present(u32 buffer_id);
 /* Pictures of the program's own over the game's frame, from the next Present on: premultiplied BGRA, copied, any thread; NULL
  * takes one away. rsx_live_draw_overlay: the page, stretched over the window. rsx_live_draw_layer: one to one at x, y in the
  * window's pixels (rsx_layers.h; RSX_LAYER_PAGE is the page in its own size); 0 = no memory. */
-enum { RSX_LAYER_PAGE, RSX_LAYER_VOICE /* who speaks (tm_voice.cpp) */, RSX_LAYER_PLATE /* a won trophy */, RSX_LAYER_SONG /* what the player's own music plays */, RSX_LAYER_DIALOG, RSX_LAYER_QUESTION, /* here the performance display */ RSX_LAYER_START, RSX_LAYERS };
+enum { RSX_LAYER_PAGE, RSX_LAYER_VOICE /* who speaks (tm_voice.cpp) */, RSX_LAYER_PLATE /* a won trophy */, RSX_LAYER_SONG /* what the player's own music plays */, RSX_LAYER_DIALOG, RSX_LAYER_QUESTION, /* here the performance display */ RSX_LAYER_START,
+       RSX_LAYER_BOARD, RSX_LAYER_CLOCK, RSX_LAYER_FEED, RSX_LAYER_FOLLOW, RSX_LAYER_WATCH_HINT, /* somebody watches (tm_watch_draw.cpp): these lie under all the others */
+       RSX_LAYER_MAP /* his map: the lowest, his names and marks lie on it */, RSX_LAYERS };
 int  rsx_live_draw_layer(int layer, const void* bgra, u32 w, u32 h, int x, int y);
 void rsx_live_draw_overlay(const void* bgra, u32 w, u32 h);
 /* The page in its own size, its upper left corner at x, y of the window (one picture at a time, this or the other). */
@@ -165,6 +169,18 @@ int  rsx_live_draw_perf_facts(rsx_perf_facts* f);    /* 0 = no renderer yet */
 u32  rsx_live_draw_perf_ring(const u32** ring);      /* the last 65,536 frames: microseconds since the one before | pictures shown << 24; how many so far */
 int  rsx_live_draw_perf_letters(const unsigned char* rg, u32 w, u32 h, u32 number);      /* 2 bytes a texel: letter, letter or edge. 0 = no memory */
 void rsx_live_draw_perf_page(const rsx_perf_page* p);
+/* Names and bars of health over the cars, for somebody who watches a match (rsx_tags.h; tm_watch_draw.cpp). */
+typedef struct { float x0, y0, x1, y1, u0, v0, u1, v1, r, g, b, a; } rsx_tag_quad;      /* in the window's pixels; the place in the picture of letters, 0..1 (u0 below 0: a plain area, or one of these); its colour */
+#define RSX_TAG_QUADS 384
+/* u0 of a shape in the middle of its corners, with a dark rim (v0: its turn, 0 up, clockwise; u1: how thick it is or, the first two, its rim, in pixels). A line runs from corner to corner, v0 1: from the lower left one. */
+#define RSX_TAG_ARROW -2.0f
+#define RSX_TAG_CROSS -3.0f
+#define RSX_TAG_RING  -4.0f
+#define RSX_TAG_LINE  -5.0f
+void rsx_live_draw_tags(u32 frame, const rsx_tag_quad* q, int n, u32 letters);      /* the title's thread, for its frame of that number (0x0194B524), made with the letters of that number */
+int  rsx_live_draw_tags_letters(const unsigned char* rg, u32 w, u32 h, u32 number);  /* 2 bytes a texel: letter, letter or edge. A helper thread; 0 = no memory */
+int  rsx_live_draw_tags_lost(void);                  /* the letters are gone from the card: hand them over again */
+int  rsx_live_draw_tags_open(void);                  /* makes the pipeline (0.1 s, never on a thread of the title; nothing to do: at once) */
 /* Settings that change while the game runs: Evil HD (with its pack's folder), the shadow map's scale (1..4), sharpening (0..1). */
 void rsx_live_draw_live_settings(int evil_hd, const char* pack, u32 shadow, float sharpen);
 /* The same for the finished picture: FSR 1 upscaling, FXAA. */
@@ -189,6 +205,10 @@ typedef struct rsx_storm {
 #define RSX_STORMS 6
 void rsx_live_draw_storms_prepare(void);             /* one may come: its pipelines are made on a thread of their own */
 int  rsx_live_draw_storms(uint32_t frame, const rsx_storm* s, int n);      /* all storms of the title's frame with that number (0x0194B524 while it is worked out). 1: they are drawn; 0: they cannot be, the hooks draw them with particles */
+/* rsx_hd.h: a thread reads the large pictures for these textures in the card's memory, which will be wanted soon. who: a number of the one who asks; n = 0: what of his nobody fetched is thrown away */
+typedef struct { uint32_t offset, format, mipmaps, width, height; } rsx_ahead_texture;
+void rsx_live_draw_textures_ahead(uint32_t who, const rsx_ahead_texture* t, int n);
+int  rsx_live_draw_ahead_busy(uint32_t who);
 /* The skull with two horns that the Dragula shoots, its lightning, whom it holds, its end; and the jet of the car's turbine (rsx_skull.h). Feet, z up, seconds. */
 typedef struct rsx_skull {
     float at[3], way[3], turn;            /* its middle; the way it flies (length 1); its turn round the upright axis, radians */
@@ -201,7 +221,7 @@ typedef struct rsx_skull {
     float floor, hill[2], held_floor;     /* z of the ground under it; how steeply the ground rises there, feet a foot, in x and in y; z of the ground under the held car */
     float lit;                            /* how much of the sunlight reaches it between the houses, 0..1 */
 } rsx_skull;
-typedef struct rsx_jet { float at[3], way[3], length, heat, age; uint32_t seed; } rsx_jet;      /* the turbine: the middle of its lens, the way of the fire, how long the jet is, heat 0..1 */
+typedef struct rsx_jet { float at[3], way[3], length, heat, age; uint32_t seed; float clean; } rsx_jet;      /* the turbine: the middle of its lens, the way of the fire, how long the jet is, heat 0..1; clean 1: no smoke behind it (a car that falls after its own flame has that smoke between itself and its driver) */
 #define RSX_SKULLS 8
 #define RSX_JETS 8
 void rsx_live_draw_skulls_prepare(void);             /* one may come: its file and pipelines are read and made on a thread of their own */
@@ -246,6 +266,8 @@ void rsx_live_draw_riders_prepare(void);             /* one of the two may come:
 void rsx_live_draw_marks_prepare(void);
 int  rsx_live_draw_riders(uint32_t frame, const rsx_rider* r, int n, const rsx_muzzle* z, int m, const rsx_hit* h, int k, const rsx_hoof* f, int nf);      /* all of the title's frame with that number, with none left too until 3 s after the last (the prints). At most 12 of each. 1: they are drawn; 0: they cannot be, the hooks draw them with particles */
 int  rsx_live_draw_marks(uint32_t frame, const rsx_mark* m, int n);      /* the same; at most 4 */
+#include "rsx_five.h"      /* the forms of cars 929 to 933, and their two calls */
+#include "rsx_pizza.h"     /* Pizza Boy's saws and pizza, and their two calls */
 int  rsx_live_draw_tm_gpufx(void);                   /* the title's finishing pass runs on the graphics card (LD_TM_GPUFX): without it the last three do nothing */
 void rsx_live_draw_live_fps_limit(int fps);          /* 0 = off, -1 = as many as the screen shows */
 void rsx_live_draw_present_mode(int mode);           /* 0 at once, 1 V-Sync, 2 every second step of the screen, 3 a variable refresh rate */

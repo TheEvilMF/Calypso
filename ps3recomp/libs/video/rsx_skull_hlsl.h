@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* made by tools/hlsl_text.py from rsx_skull.hlsl: do not edit */
 static const char g_skull_hlsl[] =
     "cbuffer S : register(b0) {\n"

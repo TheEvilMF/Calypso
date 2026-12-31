@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * What Windows says about HDR on one screen. It only asks: whether HDR is on is the user's own switch in Windows, and nothing
  * here (or anywhere else in this program) touches it.

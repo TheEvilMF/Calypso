@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // "Put it on my car" and saving.
 import { dds } from './engine/bake.js'; import { forNet } from './engine/netexport.js'; import { baseWords } from './base.js'; import { io } from './io.js';
 export async function keep(P, view = 'three') {      // saves the design as it is now

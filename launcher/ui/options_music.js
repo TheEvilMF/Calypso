@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The page Music: the player's own music in the game, named as in the game's own PC SETTINGS: a folder with songs, which the game plays itself, or another player, and his Spotify playlists, whose
    links go in here once (Services\OwnMusic.cs). Loaded before app.js; what it uses of app.js is looked up when the page is drawn. */
 'use strict';

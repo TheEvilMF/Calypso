@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_riders_path.h: the way each of the four horsemen rides from the barrel to him he is shot at. For the rules (the game's side) and for the picture's tests alike; nothing but arithmetic.
  * Conquest swings out to the left, War to the right, Famine to the left, Death rides straight down the middle: so the one who shoots and the one who is hit see horse and rider slantwise, and none
  * hides the end of the one before him. They leave slowly (130 ft/s) and get faster and faster; they arrive when a shell of `speed` ft/s would.

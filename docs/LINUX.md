@@ -9,7 +9,7 @@ Calypso only writes into two folders of its own (the last part says which). It n
 ## What you need
 
 - Your own disc of Twisted Metal for the PS3, the American one (BCUS-98106), as a disc image (`.iso`) or a folder.
-- About 40 GB of free space while the game is set up. 17 GB stay taken. Evil HD, the sharper textures, needs 11 GB more while it is made and keeps 9 GB.
+- About 40 GB of free space while the game is set up. 18 GB stay taken. Evil HD, the sharper textures, needs 11 GB more while it is made and keeps 9 GB.
 - A PC with an Intel Core from 2013 on or any AMD Ryzen, 16 GB of memory, and a graphics card that knows Vulkan 1.3. Or a Steam Deck.
 - NVIDIA: driver 595 or newer. AMD and Intel: a system with all its updates.
 - Internet during the setup.
@@ -17,11 +17,11 @@ Calypso only writes into two folders of its own (the last part says which). It n
 ## Install it
 
 1. **Steam Deck only:** switch to Desktop Mode. Press the STEAM button, then Power, then Switch to Desktop.
-2. Download [Calypso-x86_64.AppImage](https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-x86_64.AppImage), about 680 MB.
+2. Download [Calypso-x86_64.AppImage](https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-x86_64.AppImage), about 1 GB.
 3. Click the file with the right mouse button (Steam Deck: L2). Choose **Properties**, then **Permissions**, and allow it to run. The line is called something like *Is executable* or *Allow executing file as program*.
 4. Double-click the file. The first start takes about a minute, and for a while you may see nothing. Then the window of Calypso opens.
 5. Press **PLAY**. It asks *Where is your disc?* Press **DISC IMAGE** or **FOLDER** and pick yours. Having a look at it can take a minute.
-6. Press **SET UP THE GAME**. On a fast PC this takes 10 to 30 minutes. How long a Steam Deck needs, nobody knows yet: plug it in. You may close Calypso, it carries on the next time.
+6. Press **SET UP THE GAME**. On a fast PC this takes 10 to 40 minutes. How long a Steam Deck needs, nobody knows yet: plug it in. You may close Calypso, it carries on the next time.
 7. It says *Ready to play*. Press **PLAY**. The first start of the game takes a few minutes longer than the others.
 
 Keep the AppImage. It is what you start every time.

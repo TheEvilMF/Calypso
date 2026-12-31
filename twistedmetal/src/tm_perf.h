@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The performance display (PC SETTINGS, page HUD): frames a second, the slowest hundredth, a graph, load and memory in a corner of the window.
 // Look, numbers and places: our notes 5. The renderer draws it (rsx_perf.h); a thread that is there only while it is on makes everything else.
 #pragma once

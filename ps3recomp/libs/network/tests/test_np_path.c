@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * np_path.c in a made-up network: routers of every kind, delay, loss, a server that brings players together, players who come, go, move and start
  * again. The time is made up, too: minutes take milliseconds, and every run is the same. From ps3recomp:

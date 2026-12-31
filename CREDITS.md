@@ -1,7 +1,13 @@
 # Credits
 
 *Twisted Metal* (2012) was made by Eat Sleep Play and published by Sony Computer Entertainment. You play it from your own
-disc. The models of the six new cars are in the download, not in this source.
+disc. The models of the added cars are in the download, not in this source.
+
+## Calypso itself
+
+What the Calypso team made is under [Calypso's own licence](LICENSE) from version 1.1.8 on. Versions up to 1.1.7 stay under the
+MIT licence. Everything below belongs to others and keeps the licence that is named there. In `ps3recomp` and `twistedmetal`
+their code and ours stand side by side; `CALYPSO.txt` in each of the two says how to tell them apart.
 
 ## What Calypso stands on
 
@@ -29,8 +35,20 @@ Both folders hold our changed copies, not the originals.
 
 ## Parts that only the download has
 
-Real-ESRGAN and ncnn (Evil HD), AMD FSR, Intel XeSS, Python, PyCryptodome, Rust, LLVM, .NET, WebView2 and the
+Real-ESRGAN and ncnn (Evil HD), AMD FSR, Intel XeSS, NVIDIA DLSS (only for Windows, NVIDIA RTX SDKs License), Python, PyCryptodome, Rust, LLVM, .NET, WebView2 and the
 Visual C++ runtime. The download carries the licence of each in its folder `licenses`.
+
+For DLSS 5 the Windows version also carries ReShade and an add-on made with RenoDX. We built both from their public source:
+
+| Part | Where it comes from | Licence |
+|---|---|---|
+| ReShade 6.9.1, without OpenGL, Vulkan, OpenVR and OpenXR | https://github.com/crosire/reshade | BSD 3-Clause, `tools/licenses/ReShade.txt` |
+| RenoDX | https://github.com/clshortfuse/renodx | MIT, `tools/licenses/RenoDX.txt` |
+| RenoDX DLSS Neural Rendering add-on v7.5.0-rc5, without its upload of reports and without keys of its own | https://github.com/Yukikaze20170315/RenoDX-DLSS5-Generic | MIT, `tools/licenses/RenoDX.txt` |
+
+These are not official builds. Their authors have nothing to do with them or with Calypso, and the add-on is not made by NVIDIA.
+The parts of others inside them are in `ReShade-third-party.txt` and `RenoDX-third-party.txt` beside those two. NVIDIA's file
+`nvngx_dlssnr.dll` is not in the download.
 
 The Linux version also carries Wine (Proton's), DXVK, vkd3d-proton, Electron with Chromium and FFmpeg, the Barlow letters and the
 AppImage runtime. Who made them, where their source code is and under which licence they are: `tools/linux/Linux-parts.txt`.

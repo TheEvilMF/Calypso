@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """Calypso's own update, tried with the real launcher (Updater.cs, UpdateStep.cs) against two small servers on 127.0.0.1 and 127.0.0.2 that behave
 like GitHub: .../releases/latest/download/NAME leads to the newest release, that leads to another host, names are flat, and what is not in the newest release is not there. No window, nothing leaves this PC.
 
@@ -12,7 +13,8 @@ LINUX = os.name != 'nt'; NAME = U.LINUX if LINUX else 'Calypso.exe'; LIST = 'upd
 from Crypto.PublicKey import ECC
 PUB, TOP = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]); ONLY = sys.argv[3] if len(sys.argv) > 3 else ''
 KEY, OTHER = ECC.generate(curve='P-256'), ECC.generate(curve='P-256'); EXE = open(os.path.join(PUB, os.path.basename(NAME)), 'rb').read(); fails = []; n_ok = 0
-MINE = {'saves/slot1.bin': b's' * 5000, 'designs/mine.json': b'{}', 'mods/My mod/a.txt': b'mod', 'Calypso.json': b'{"volume":3}', 'input.cfg': b'keys', 'game/disc/PS3_GAME/x.bin': b'disc', 'setup.json': b'{"id":"G1"}', 'ui/his own.txt': b'his'}
+MINE = {'saves/slot1.bin': b's' * 5000, 'designs/mine.json': b'{}', 'mods/My mod/a.txt': b'mod', 'Calypso.json': b'{"volume":3}', 'input.cfg': b'keys', 'game/disc/PS3_GAME/x.bin': b'disc', 'setup.json': b'{"id":"G1"}', 'ui/his own.txt': b'his',
+        'wrapper/nvngx_dlssnr.dll': b'a stand-in, not the real file', 'wrapper/ReShade.ini': b'[GENERAL]\nhis=1\n', 'wrapper/ReShade64.dll': b'ours'}      # DLSS 5: what he brought and what he has set
 
 
 PAGE = '/TheEvilMF/Calypso/releases/'
@@ -100,6 +102,20 @@ class Case:
         return t is not KeyboardInterrupt
 
 
+def kept_for_mods(c, mod):
+    """1.1.7 -> 1.1.8: what mods made for 1.1.7 look for (launcher/Services/ModHouse.cs, Keep)"""
+    shutil.rmtree(c.home); cars = os.urandom(5000); old = {'engine/TwistedMetal.exe': PING, 'engine/part.dll': b'MZ1', 'engine/newcars.pack': cars, 'engine/maker.exe': b'MZ', 'engine/kit/python/x.py': b'x', 'licenses/a.txt': b'a'}; release(c.home, '1.1.7', old); dat = b'code of G1'
+    his = {**{n: b for n, b in MINE.items() if n != 'setup.json'}, 'setup.json': json.dumps({'id': 'G1', 'datBytes': str(len(dat)), 'cars': hashlib.sha256(cars).hexdigest()}).encode(), 'game/code/G1.dat': dat, 'game/program/EBOOT.ELF': b'elf', 'newcars/newcars.stamp': b'stamp', 'newcars/cars/a.psarc': os.urandom(3000), 'newcars/cars/b.psarc': b'bb'}
+    if mod: his['mods/_play/764790/house.json'] = json.dumps({'origin': {'mod': 764790, 'file': 1, 'name': 'Tournament Mode'}, 'house': {'kind': 0, 'play': '', 'mods': [], 'version': '1.1.7', 'asked': 1, 'programs': {}}}).encode()
+    for n, b in his.items(): p = os.path.join(c.home, *n.split('/')); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'wb').write(b)
+    c.offer('1.1.8', {'engine/TwistedMetal.exe': PING + b'2', 'engine/part.dll': b'MZ1', 'engine/newcars.pack': os.urandom(5000), 'engine/maker.exe': b'MZ', 'engine/kit/python/x.py': b'x', 'licenses/a.txt': b'a'}); c.run(); c.opened(); k = os.path.join(c.home, 'mods', '_play', '_1.1.7'); got = {os.path.relpath(os.path.join(d, f), k).replace('\\', '/'): open(os.path.join(d, f), 'rb').read() for d, _, n in os.walk(k) for f in n}
+    c.ok(got.get('newcars/cars/a.psarc') == his['newcars/cars/a.psarc'] and got.get('newcars/newcars.stamp') == b'stamp' and got.get('setup.json') == his['setup.json'] and json.loads(got.get('engine/release.json', b'{}')).get('version') == '1.1.7', 'its cars are not kept: %s' % sorted(got))
+    if mod: c.ok(got.get('engine/TwistedMetal.exe') == PING and got.get('engine/part.dll') == b'MZ1' and got.get('Calypso.exe') == EXE and got.get('ui/index.html') == b'<html>1.1.7' and got.get('game/code/G1.dat') == dat and 'engine/newcars.pack' not in got, 'not all of it is kept: %s' % sorted(got))
+    else: c.ok(set(got) == {'newcars/cars/a.psarc', 'newcars/cars/b.psarc', 'newcars/newcars.stamp', 'setup.json', 'engine/release.json', 'game/code/G1.dat', 'sums.json'}, 'more than its cars and its game code: %s' % sorted(got))
+    c.ok(got.get('game/code/G1.dat') == dat and json.loads(got.get('sums.json', b'{}')).get('game/code/G1.dat') == hashlib.sha256(dat).hexdigest(), 'its game code: nobody can make it any more')
+    open(c.at('title.txt'), 'w').close(); c.run('ask'); c.ok(not os.path.isdir(c.at('old')) and os.path.isfile(os.path.join(k, 'newcars', 'cars', 'a.psarc')), 'after the old version went'); p = os.path.join(c.home, 'newcars', 'cars', 'a.psarc'); os.remove(p); open(p, 'wb').write(b'made anew'); c.ok(open(os.path.join(k, 'newcars', 'cars', 'a.psarc'), 'rb').read() == his['newcars/cars/a.psarc'], 'the setup of the new version changes what is kept')
+def test_kept_for_mods(c): kept_for_mods(c, False)
+def test_kept_for_mods_with_one(c): kept_for_mods(c, True)
 def test_normal(c):
     c.ok(c.run() == 10, 'the launcher did not hand over'); c.opened(); c.updated(); D = os.path.join(c.home, 'calypso-update')
     got = loaded()

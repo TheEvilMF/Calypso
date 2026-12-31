@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * np_share.c with players who play foul. The time is made up, every run is the same. From ps3recomp:
  *   clang-cl /nologo /O2 /std:c17 /D_CRT_SECURE_NO_WARNINGS /Fe:test_np_share.exe libs/network/tests/test_np_share.c

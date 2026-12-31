@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // A design made for one car, put on another one.  The document carries the frames of its own car (doc.frames, about 1 KB: side, hood, roof, door ... from places.js), so only the NEW car has to be loaded.
 // Every picture / text / shape keeps its place, turn and lean on "its" panel; letters, stars and logos keep their form, stripes and big flames stretch with the panel. Brush strokes are laid on the new surface point by point.
 import { V } from './gl.js';

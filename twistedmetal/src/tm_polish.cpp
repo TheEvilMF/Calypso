@@ -1,6 +1,8 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Repairs of the game itself that belong to no other file. */
 #include <algorithm>
 #include <chrono>
+#include "tm_eighteen.h"
 #include "tm_guest.h"
 #include "tm_newcars.h"
 
@@ -52,7 +54,7 @@ void tm_polish_frame(void)
     constexpr uint32_t VIEWS = 0x00FBB010u, VIEW_SIZE = 0x24A0u, KIND = 0x24A0u, CAMERA = 0x1E30u, VEHICLES = 0x012BB0F0u, V_WISH = 0xAA38u, V_TANK = 0x4D70u, V_DASH = 0x3E3Cu; static float how[4]; static auto last = std::chrono::steady_clock::now();
     const auto now = std::chrono::steady_clock::now(); const float d = std::min(std::chrono::duration<float>(now - last).count(), .1f); last = now;
     for (uint32_t i = 0; i < 4; i++) {
-        const uint32_t view = VIEWS + VIEW_SIZE * i, at = vm_read8(view + CAMERA + 0x20u), car = vm_read32(view + KIND) == 1 && at < 16 ? vm_read32(VEHICLES + 4 * at) : 0;
+        const uint32_t view = VIEWS + VIEW_SIZE * i, at = vm_read8(view + CAMERA + 0x20u), car = vm_read32(view + KIND) == 1 && at < TM_DRIVERS ? vm_read32(VEHICLES + 4 * at) : 0;
         const bool turbo = car >= 0x10000u && car < 0x10000000u && ((tm_float(car + V_WISH) != 0 && tm_float(car + V_TANK) > 0) /* 5DB50 */ || vm_read8(car + V_DASH) != 0);
         how[i] = std::clamp(how[i] + (turbo ? d / .25f : -d / .7f), 0.f, 1.f); rsx_live_draw_rush((int)i, how[i] * how[i] * (3 - 2 * how[i]));
     }

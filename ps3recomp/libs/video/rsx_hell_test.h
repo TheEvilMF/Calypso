@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_hell_test.h: for tests only: both attacks of Minion before the camera, out of words, without the tank. Included by rsx_riders.h.
  * Places are feet ahead and to the right from where the camera stands when the file is read, again whenever it has changed.
  *   LD_RIDERS_TEST: from=20,-8 to=130,20: the tank's middle and whom he shoots at     speed=230     side=0

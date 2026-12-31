@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * A PlayStation pad that is not there (testing): it speaks the real pad's reports, byte for byte, so that everything from the
  * parser to the last output report runs as with a real one.

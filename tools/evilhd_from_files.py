@@ -93,7 +93,7 @@ def texture_records(ngp):
             yield i, fmt, mip, cube, w, h, loc, pitch, off
 
 
-# ---- what a texture is for: the materials of a .ngp (our notes, 6). Header +10: relative pointer to {u16 programs, u16 materials,
+# ---- what a texture is for: the materials of a .ngp. Header +10: relative pointer to {u16 programs, u16 materials,
 # pointer to the programs, pointer to each material}; a material {u16 mask, 0, pointer to each of 7 passes}; a pass {pointer to its program, 3 x u16, 0,
 # u16 size, u16 place of its data, 8 bytes a parameter {u16 register, u8 0 = a picture, u8 0 = in this pass, u16 place}}; a picture's data {pointer to
 # its texture record, 0, u32 sampler}: 01C44727 = read as a colour, 00044727 = read as numbers (normal maps, masks).

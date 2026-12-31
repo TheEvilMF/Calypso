@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Something new onto the car: a file from the Explorer, the clipboard, a tile that is pulled out of a drawer or clicked. While it is held over the car the part below lights up and it is there half; let go it lies on the metal.
 //   what = { layer: { type, .. } without a place, asp: width / height, share: .6 of the part's width, side: 'mirror' | 'copy', keep: stays inside the part, place: { wrap: true, .. }, home(P, panel) -> its own place when it was only clicked }
 //   put(P, what, ev | null)  -> id        carry(P, node, get)  a tile: click = the part in front of the camera, pull = where it is let go        hover(P, what, ev | null)        over / drop: what paint.js calls for files

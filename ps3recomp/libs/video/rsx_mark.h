@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_mark.h: Minion's second special, the Mark of the Beast: the shell that goes up, a star that burns itself into the road, the pillar of hellfire with the ram's skull in it, slabs and stones,
  * the wall of dust, embers, the crack that cools. Included once, by rsx_live_draw.c, behind rsx_riders.h, whose means on the card it uses.
  *

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // What is in hand on the car: the frame that lies on the metal, its handles, moving, sizing, turning, the small bar below it, and clicks on what lies on the car. Same functions as a drawer, always on; true = taken, the camera does not get it.
 // Works on the flat sheet too: only P.ray, P.hit, P.at (P.lens) are used. A full page that wants it calls down/move/up/wheel/key itself.
 //   hold.start(P)           once after P.start

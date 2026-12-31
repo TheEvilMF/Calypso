@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Every pipeline the title is going to ask for, made before it draws.
  *
  * A pipeline met for the first time costs a compile of its two shaders and one of the driver's: 20 to 450 ms, and its draws are left out meanwhile. Which ones the

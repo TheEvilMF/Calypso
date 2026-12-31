@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_skull.h: the horned skull that hunts a car, whips it with lightning, drags it away and bursts, and the jet of fire of a turbine (the Dragula's two specials). Included once, by
  * rsx_live_draw.c, behind rsx_storm.h, whose camera, light and small helpers it uses.
  *
@@ -240,7 +241,7 @@ static void ld_skull_draw(int scene, u32 zslot, const ld_tm_view* view, u32 nv, 
         for (int i = 0; i < n; i++) {
             skull_params x; memset(&x, 0, sizeof x); memcpy(&x, &base, offsetof(skull_params, at)); memcpy(x.disp, disp, sizeof disp);
             if (i < a.n) skull_of(&x, &a.s[i], &a.sp[i], a.s[i].age + 3 + 50 * sk_num(a.s[i].seed)); else jet_of(&x, &a.j[i - a.n], &a.jp[i - a.n], a.j[i - a.n].age + 3 + 50 * sk_num(a.j[i - a.n].seed));
-            skull_parts y; skull_where(&x, &y); if (y.light[2] <= y.light[0]) continue; int k = nx++; for (; k > 0 && r[k - 1].far_ < y.far_; k--) { r[k] = r[k - 1]; p[k] = p[k - 1]; } r[k] = y; p[k] = x;      /* the farthest first; what is not in this view at all is left out */
+            skull_parts y; skull_where(&x, &y); if (i >= a.n && a.j[i - a.n].clean > .5f) memset(y.dust, 0, sizeof y.dust); if (y.light[2] <= y.light[0]) continue; int k = nx++; for (; k > 0 && r[k - 1].far_ < y.far_; k--) { r[k] = r[k - 1]; p[k] = p[k - 1]; } r[k] = y; p[k] = x;      /* the farthest first; what is not in this view at all is left out */
         }
         if (!nx) continue; const float grain = skull_grain(r, nx), shrunk = 1 / grain; int bones = 0, fires = 0, jets = 0; const u32 at = (g_skull.at * 4u + v) * SKULL_THINGS * SKULL_ROW; const D3D12_GPU_VIRTUAL_ADDRESS row = cb + at;
         for (int i = 0; i < nx; i++) { const float* const of[3] = { r[i].fire, r[i].jet, r[i].dust }; for (int j = 0; j < 3; j++) if (of[j][2] > of[j][0]) { fires++; if (on[2] <= on[0]) memcpy(on, of[j], 16); else for (int k = 0; k < 2; k++) { if (of[j][k] < on[k]) on[k] = of[j][k]; if (of[j][2 + k] > on[2 + k]) on[2 + k] = of[j][2 + k]; } } bones += r[i].bone || r[i].bits; jets += r[i].jet[2] > r[i].jet[0]; }

@@ -30,6 +30,9 @@ install -m 755 "$here/AppRun" "$dir/AppRun"; sed -i 's/\r$//' "$dir/AppRun"
 for f in "$dir/calypso.desktop" "$dir/usr/share/applications/calypso.desktop"; do sed 's/\r$//' "$here/calypso.desktop" > "$f"; done; echo "X-AppImage-Version=$version" >> "$dir/calypso.desktop"
 sed "s/\r$//; s/@VERSION@/$version/; s/@DATE@/$(date +%F)/" "$here/io.github.theevilmf.Calypso.metainfo.xml" > "$dir/usr/share/metainfo/io.github.theevilmf.Calypso.metainfo.xml"
 cp "$here/calypso.png" "$dir/calypso.png"; cp "$here/calypso.png" "$dir/usr/share/icons/hicolor/256x256/apps/"; ln -s calypso.png "$dir/.DirIcon"
+# what one PC has made for itself goes to nobody: the number a player's name hangs on, keys, settings (tools/update_list.py, private; here once more, for whatever has come in since)
+own=$( { find "$dir" -iname 'calypso.key*' -o -iname 'calypso_key*' -o -iname 'calypso.json*' -o -iname 'house.json' -o -iname 'update_key*'; find "$lib/player" -iname '*.pem' -o -iname '*.key' -o -iname 'input.cfg' -o -iname 'setup.json'; } | head -5)
+[ -z "$own" ] || { echo "not for players: $own"; exit 1; }
 # the same files make the same AppImage: no dates, no names of who built it
 rm -f "$out/calypso.squashfs"; mksquashfs "$dir" "$out/calypso.squashfs" -quiet -no-progress -root-owned -noappend -comp zstd -Xcompression-level 19 -b 256K -mkfs-time 0 -all-time 0
 if [ -f "$parts/runtime-x86_64" ]; then

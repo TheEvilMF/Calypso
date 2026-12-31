@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """The native rows (src/spu_native/tm_occ_rows.h) against the loops of the occlusion jobs themselves: every register and the picture.
 Cuts the five loops out of src/spu_gen/job_*, builds each once with the calls and once without, and feeds both the same rows, ordinary and wild.
 

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * PlayStation and Switch controllers on Windows without XInput: DualShock 4, DualSense (and Edge) and the Switch
  * Pro Controller, over USB or Bluetooth. A pad's state comes out in XInput's layout, so cellPad.c treats it like an

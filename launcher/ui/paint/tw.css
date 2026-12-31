@@ -1,3 +1,4 @@
+/* Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE. */
 /* Ready looks, "Twist it", the paint card and "same paint on another car": sizes and colours of the drawings 09 and 10 (our notes). All own classes begin with tw-; the shared ones come from paint.css. */
 .ps .tw-legend { display: flex; align-items: center; gap: 22px; margin-left: auto; font-size: 16px; color: var(--text2); white-space: nowrap; pointer-events: none; } .ps .tw-legend .key { margin-right: 7px; } .ps .tw-legend .key + .key { margin-left: -3px; }
 

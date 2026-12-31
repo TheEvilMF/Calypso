@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The launcher's side of the Showcase without its window: Test.cs. Run by ../show_test.py. On Linux: -p:Here=linux -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(Here)' == 'linux'">net10.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(Here)' == 'linux'">linux-x64</RuntimeIdentifier>
+    <OutputType>Exe</OutputType><AssemblyName>showtest</AssemblyName><RootNamespace>Calypso</RootNamespace><StartupObject>Calypso.ShowTest</StartupObject>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><InvariantGlobalization>true</InvariantGlobalization><SelfContained>true</SelfContained><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Version>1.1.8</Version><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion><EnableDefaultItems>false</EnableDefaultItems><NoWarn>$(NoWarn);CA1416</NoWarn>
+    <DefineConstants Condition="'$(Here)' == 'linux'">$(DefineConstants);LINUX</DefineConstants>
+    <L>$(MSBuildThisFileDirectory)..\..\..\launcher\</L>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Test.cs;$(L)Program.cs;$(L)Bridge.cs;$(L)Log.cs;$(L)Services\**\*.cs" />
+    <Compile Include="$(L)Host\*.cs" Condition="'$(Here)' != 'linux'" />
+    <Compile Include="$(L)Linux\*.cs" Condition="'$(Here)' == 'linux'" />
+    <EmbeddedResource Include="$(L)Linux\page.js;$(L)Linux\words.txt;$(L)Linux\window.js" LogicalName="%(Filename)%(Extension)" Condition="'$(Here)' == 'linux'" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" Condition="'$(Here)' != 'linux'" />
+  </ItemGroup>
+  <Target Name="CalypsoDropWebView2Controls" BeforeTargets="ResolveAssemblyReferences"><ItemGroup>
+    <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.WinForms' Or '%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+  </ItemGroup></Target>
+</Project>

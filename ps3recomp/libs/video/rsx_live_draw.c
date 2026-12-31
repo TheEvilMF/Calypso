@@ -80,6 +80,10 @@ int  rsx_live_draw_layer(int l, const void* p, u32 w, u32 h, int x, int y) { (vo
 double rsx_live_draw_target_fps(void) { return 60.0; }
 void rsx_live_draw_perf_on(int on) { (void)on; }
 int  rsx_live_draw_perf_open(void) { return 0; }
+void rsx_live_draw_tags(u32 f, const rsx_tag_quad* q, int n, u32 l) { (void)f; (void)q; (void)n; (void)l; }
+int  rsx_live_draw_tags_letters(const unsigned char* rg, u32 w, u32 h, u32 n) { (void)rg; (void)w; (void)h; (void)n; return 0; }
+int  rsx_live_draw_tags_lost(void) { return 0; }
+int  rsx_live_draw_tags_open(void) { return 0; }
 int  rsx_live_draw_perf_facts(rsx_perf_facts* f) { (void)f; return 0; }
 u32  rsx_live_draw_perf_ring(const u32** ring) { *ring = NULL; return 0; }
 int  rsx_live_draw_perf_letters(const unsigned char* rg, u32 w, u32 h, u32 n) { (void)rg; (void)w; (void)h; (void)n; return 0; }
@@ -95,6 +99,8 @@ int  rsx_live_draw_screen_hdr(rsx_screen_hdr* s) { memset(s, 0, sizeof *s); retu
 void rsx_live_draw_scene(const rsx_scene_window* w) { (void)w; }
 int  rsx_live_draw_in_match(void) { return 0; }
 void rsx_live_draw_front_end(int there) { (void)there; }
+rsx_weather g_wx; void rsx_live_draw_weather(const rsx_weather* w) { g_wx = *w; }
+void rsx_live_draw_sky_clean(int pic, u32 w, u32 h, const u8* a, u32 size, const u8* b, u32 more) { (void)pic; (void)w; (void)h; (void)a; (void)size; (void)b; (void)more; }
 void rsx_live_draw_rush(int view, float how) { (void)view; (void)how; }
 void rsx_live_draw_small_picture(void) {}
 void rsx_live_draw_small_picture_not(void) {}
@@ -112,6 +118,10 @@ void rsx_live_draw_riders_prepare(void) {}
 void rsx_live_draw_marks_prepare(void) {}
 int  rsx_live_draw_riders(uint32_t f, const rsx_rider* r, int n, const rsx_muzzle* z, int m, const rsx_hit* h, int k, const rsx_hoof* p, int np) { (void)f; (void)r; (void)n; (void)z; (void)m; (void)h; (void)k; (void)p; (void)np; return 0; }
 int  rsx_live_draw_marks(uint32_t f, const rsx_mark* m, int n) { (void)f; (void)m; (void)n; return 0; }
+void rsx_live_draw_five_prepare(void) {}
+int  rsx_live_draw_five(uint32_t f, const rsx_five* a) { (void)f; (void)a; return 0; }
+void rsx_live_draw_pizza_prepare(void) {}
+int  rsx_live_draw_pizza(uint32_t f, const rsx_pizza* p) { (void)f; (void)p; return 0; }
 void rsx_live_draw_followed(uint32_t f, const rsx_followed* v, int n) { (void)f; (void)v; (void)n; }
 void rsx_live_draw_present_rgba(const uint8_t* r, u32 w, u32 h) { (void)r; (void)w; (void)h; }
 u32  rsx_live_draw_get_frames(void) { return 0; }
@@ -244,7 +254,8 @@ static u32 g_ld_swap_n = 2;   /* LD_SWAP_N=3 (2026-12-20): three back buffers, s
 #define SRV_SCENE_WINDOW  (SRV_HDR_LIGHT + 1)               /* the title's picture without its HUD (rsx_scene_window.h) */
 #define SRV_LAYER_BASE    (SRV_SCENE_WINDOW + 1)            /* the pictures over the frame (rsx_layers.h) */
 #define SRV_PERF_SLOT     (SRV_LAYER_BASE + RSX_LAYERS)     /* the letters of the performance display (rsx_perf.h) */
-#define SRV_LIVERY_BASE   (SRV_PERF_SLOT + 1)               /* players' own paint jobs (rsx_livery_draw.h) */
+#define SRV_TAGS_SLOT     (SRV_PERF_SLOT + 1)               /* the names over the cars (rsx_tags.h) */
+#define SRV_LIVERY_BASE   (SRV_TAGS_SLOT + 1)               /* players' own paint jobs (rsx_livery_draw.h) */
 #define SRV_EVIL_SLOT     (SRV_LIVERY_BASE + LIVERY_SLOTS)  /* the lamps' shadow maps (rsx_evil_shadows.h) */
 #define SRV_RELIEF_BASE   (SRV_EVIL_SLOT + 1)                /* Evil HD: the heights of the texture cache's normal maps, flat, the grain (rsx_evil_relief.h) */
 #define SRV_CPU_HEAP_SLOTS (SRV_RELIEF_BASE + MAX_TEXTURES + 2)
@@ -1662,7 +1673,11 @@ static u32 ld_fade_mask(void)
 {
     static int on = -1; if (on < 0) { const char* e = getenv("LD_FADE"); on = !(e && e[0] == '0'); }
     const u32 m = rsx_dsp_reg(&g.rsx, 0x1D7Cu) >> 16;
-    return !on || g_ld_fade_whole || (m & 0x1111u) == 0x1111u ? 15u : (m & 1u) | (m >> 3 & 2u) | (m >> 6 & 4u) | (m >> 9 & 8u);
+    if (!on || g_ld_fade_whole || (m & 0x1111u) == 0x1111u) return 15u;
+    u32 b = (m & 1u) | (m >> 3 & 2u) | (m >> 6 & 4u) | (m >> 9 & 8u);
+    if (g_ups_fade & 1) b = (b & 5u) << 1 | (b >> 1 & 5u);          /* DLSS: another step of the same pattern every picture (rsx_upscale.c) */
+    if (g_ups_fade & 2) b = (b & 3u) << 2 | b >> 2;
+    return b;
 }
 /* SET_USER_CLIP_PLANE_CONTROL (0x1478): the planes a draw is cut at, two bits each (1: what lies below is drawn, 2: above), the
  * first three. Twisted Metal uses one, for the smoke of the main menu. LD_USER_CLIP=0: as before 2026-12-22. */
@@ -1983,7 +1998,7 @@ static u64 sampler_key(const rsx_dsp_texture* t)
     const u64 aniso   = (t->control0 >> 4) & 0x7;
     const u64 bias    = t->filter & 0x1FFF;
     return minf | (magf << 3) | (wrap_u << 6) | (wrap_v << 10) | (wrap_w << 14) | (max_lod << 18) | (min_lod << 30)
-         | (aniso << 42) | (bias << 45) | ((u64)(u32)g_ups_bias << 58);      /* 58-60: finer textures for temporal upscaling (rsx_upscale.h) */
+         | (aniso << 42) | (bias << 45) | ((u64)(u32)g_ups_bias << 58);      /* 58-63: finer textures for temporal upscaling (rsx_upscale.h) */
 }
 
 /* ---------------------------------------------------------------------------
@@ -3021,7 +3036,7 @@ static void ld_replay_apply_pending(void)
 #define LD_GP_SETS 4u
 static struct { int on; ID3D12QueryHeap* heap; ID3D12Resource* rb; const u64* map; double hz; u32 tag[LD_GP_SETS][LD_GP_N], n[LD_GP_SETS], set, last;
                 struct { u32 tag, n; double ms, worst, least; } sum[256]; u32 n_sum, frames; double all, all_worst, all_least;
-                float storm[240]; u32 n_storm; float skull[240]; u32 n_skull; float quake[240]; u32 n_quake; float riders[240]; u32 n_riders; float marks[240]; u32 n_marks; } g_gp = { -1 };      /* storm, skull, quake: all of its own passes together, frame by frame (rsx_storm.h, rsx_skull.h, rsx_quake.h) */
+                float storm[240]; u32 n_storm; float skull[240]; u32 n_skull; float quake[240]; u32 n_quake; float riders[240]; u32 n_riders; float marks[240]; u32 n_marks; float five[240]; u32 n_five; } g_gp = { -1 };      /* storm, skull, quake: all of its own passes together, frame by frame (rsx_storm.h, rsx_skull.h, rsx_quake.h) */
 static int g_gp_by_program;
 /* n = 0: a time stamp at i; otherwise the n from i on are read back, once a frame (behind every single stamp it cost more than it measured) */
 static void ld_gp_stamp(ID3D12GraphicsCommandList* l, u32 i, u32 n)
@@ -3095,9 +3110,9 @@ static void ld_gp_frame(void)       /* at a present, before the frame's last sub
             if (t[i + 1u] > t[i]) by[k] += (double)(t[i + 1u] - t[i]) * 1000.0 / g_gp.hz;
             g_gp.sum[k].n++;
         }
-        double storm = 0, skull = 0, quake = 0, riders = 0, marks = 0; for (u32 k = 0; k < g_gp.n_sum; k++) { g_gp.sum[k].ms += by[k]; if (by[k] > g_gp.sum[k].worst) g_gp.sum[k].worst = by[k]; if (by[k] > 0.0 && (g_gp.sum[k].least == 0.0 || by[k] < g_gp.sum[k].least)) g_gp.sum[k].least = by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000040u) storm += by[k]; if (g_gp.sum[k].tag >= 0xE0000050u && g_gp.sum[k].tag < 0xE0000070u) skull += by[k]; if (g_gp.sum[k].tag >= 0xE0000070u && g_gp.sum[k].tag < 0xE0000080u) quake += by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000080u) riders += by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000090u) marks += by[k]; }
+        double storm = 0, skull = 0, quake = 0, riders = 0, marks = 0, five = 0; for (u32 k = 0; k < g_gp.n_sum; k++) { if ((g_gp.sum[k].tag & 0xFFFFFFE0u) == 0xE00000A0u) five += by[k]; g_gp.sum[k].ms += by[k]; if (by[k] > g_gp.sum[k].worst) g_gp.sum[k].worst = by[k]; if (by[k] > 0.0 && (g_gp.sum[k].least == 0.0 || by[k] < g_gp.sum[k].least)) g_gp.sum[k].least = by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000040u) storm += by[k]; if (g_gp.sum[k].tag >= 0xE0000050u && g_gp.sum[k].tag < 0xE0000070u) skull += by[k]; if (g_gp.sum[k].tag >= 0xE0000070u && g_gp.sum[k].tag < 0xE0000080u) quake += by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000080u) riders += by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000090u) marks += by[k]; }
         ev_cost(by, all);
-        if (storm > 0) g_gp.storm[g_gp.n_storm++ % 240u] = (float)storm; if (skull > 0) g_gp.skull[g_gp.n_skull++ % 240u] = (float)skull; if (quake > 0) g_gp.quake[g_gp.n_quake++ % 240u] = (float)quake; if (riders > 0) g_gp.riders[g_gp.n_riders++ % 240u] = (float)riders; if (marks > 0) g_gp.marks[g_gp.n_marks++ % 240u] = (float)marks;
+        if (storm > 0) g_gp.storm[g_gp.n_storm++ % 240u] = (float)storm; if (skull > 0) g_gp.skull[g_gp.n_skull++ % 240u] = (float)skull; if (quake > 0) g_gp.quake[g_gp.n_quake++ % 240u] = (float)quake; if (riders > 0) g_gp.riders[g_gp.n_riders++ % 240u] = (float)riders; if (marks > 0) g_gp.marks[g_gp.n_marks++ % 240u] = (float)marks; if (five > 0) g_gp.five[g_gp.n_five++ % 240u] = (float)five;
         g_gp.all += all; if (all > g_gp.all_worst) g_gp.all_worst = all; if (!g_gp.frames || all < g_gp.all_least) g_gp.all_least = all; g_gp.frames++;
     }
     g_gp.n[g_gp.set] = 0;
@@ -3113,6 +3128,7 @@ static void ld_gp_frame(void)       /* at a present, before the frame's last sub
             fprintf(stderr, " %.2f (%.2f, %ux)", g_gp.sum[b].ms / g_gp.frames, g_gp.sum[b].worst, (g_gp.sum[b].n + g_gp.frames / 2u) / g_gp.frames);
             g_gp.sum[b].ms = -1.0;
         }
+        { double least = 0; for (u32 k = 0; k < g_gp.n_sum; k++) if (g_gp.sum[k].n * 2u > g_gp.frames) least += g_gp.sum[k].least; fprintf(stderr, " | shortest %.2f, each kind at its shortest %.2f", g_gp.all_least, least); }      /* with other programs on the card only these two mean something */
         fprintf(stderr, "\n");
         g_gp.n_sum = 0; g_gp.frames = 0; g_gp.all = g_gp.all_worst = 0.0;
     }
@@ -3992,6 +4008,7 @@ static int sheet_bc7(const u8* d, u32 w, u32 h, u8* o)       /* the pack's BC7 (
     }
     return 1;
 }
+#include "rsx_sky_hd.h"      /* the pack's houses of Metro Square without their snow */
 /* The file that stands in for a texture: a mod's (1), the pack's (2), none (0). */
 static int ld_hd_file(u64 hash, const rsx_dsp_texture* t, char* path, size_t cap)
 {
@@ -3999,6 +4016,7 @@ static int ld_hd_file(u64 hash, const rsx_dsp_texture* t, char* path, size_t cap
     const u64 k = hash ^ ((u64)t->width << 48) ^ ((u64)t->height << 32);
     for (u32 i = 0; i < g_add_n; i++) if (g_add_key[i].key == k) { snprintf(path, cap, "%s\\%016llX_%ux%u.dds", g_add_dir[g_add_key[i].dir], (unsigned long long)hash, t->width, t->height); return 1; }
     if (g_evil_hd_on) for (u32 i = 0; i < g_ehd_nkeys; i++) if (g_ehd_keys[i] == k) { snprintf(path, cap, "%s\\%016llX_%ux%u.dds", g_ehd_dir, (unsigned long long)hash, t->width, t->height); return 2; }
+    if (g_sky_n && sky_hd_file(k, path, cap)) return 2;
     if (g_evil_hd_on) { const struct ep_alias* f = ep_full(k); if (f) { const u64 q = f->hash ^ ((u64)f->w << 48) ^ ((u64)f->h << 32);
         for (u32 i = 0; i < g_ehd_nkeys; i++) if (g_ehd_keys[i] == q) { snprintf(path, cap, "%s\\%016llX_%ux%u.dds", g_ehd_dir, (unsigned long long)f->hash, f->w, f->h); return 2; } } }
     return 0;
@@ -4850,6 +4868,18 @@ static void ld_tex_age_out(void)
     }
 }
 
+/* The hour and the weather of the match (rsx_weather.h): the title's thread says it, the render thread takes it over between two frames.
+ * The bench (tools/evil_bench) has no title that says it: LD_WX_TEST=<hour>,<weather>[,<level>[,<seconds>]], 2,2,6 = night, rain, level 6 (Sunsprings). Names that end in _TEST do nothing in a player's program (tm_test_env.h). */
+rsx_weather g_wx = { .level = -1 }; static rsx_weather g_wx_said = { .level = -1 }; static SRWLOCK g_wx_lock = SRWLOCK_INIT;
+void rsx_live_draw_weather(const rsx_weather* w) { AcquireSRWLockExclusive(&g_wx_lock); g_wx_said = *w; ReleaseSRWLockExclusive(&g_wx_lock); }
+static void ab_ask(void);      /* rsx_above.h: the level from above, for rain and snow, begins while it loads */
+static void wx_take(void)
+{
+    static int test = -1, h, k, l = 6; static double at = -1; if (test < 0) { const char* e = getenv("LD_WX_TEST"); test = e && *e && sscanf(e, "%d,%d,%d,%lf", &h, &k, &l, &at) >= 2; if (test) fprintf(stderr, "[weather] LD_WX_TEST: hour %d, weather %d, level %d\n", h, k, l); }
+    if (!test) { AcquireSRWLockShared(&g_wx_lock); g_wx = g_wx_said; ReleaseSRWLockShared(&g_wx_lock); return; }
+    LARGE_INTEGER n, f; QueryPerformanceCounter(&n); QueryPerformanceFrequency(&f); g_wx.hour = h; g_wx.kind = k; g_wx.level = l; g_wx.night = h ? h == WX_NIGHT : l == 4 || l == 5 || l == 8 || l == 16 || l == 18 || l == 19;
+    g_wx.no_snow = (l == 4 || l == 19) && k && k != WX_SNOW; g_wx.play = 1; g_wx.hold = 0; g_wx.speed = 1.0f; g_wx.seconds = at >= 0 ? at : (double)n.QuadPart / (double)f.QuadPart;
+}
 /* live settings (the LD_EVIL_HD_SWITCH file), defined further on */
 static u32 g_ld_shadow_live; static float g_ld_sharpen_live;
 static u32 ld_shadow_scale(void); static float ld_sharpen(void);
@@ -4983,7 +5013,7 @@ static u32 texture_srv_slot_of(const rsx_dsp_texture* t)
           { const char* q = strstr(buf, "replay="); if (q && (q[7] == '0' || q[7] == '1')) g_rp_want = q[7] - '0'; }
           { const char* q = strstr(buf, "opt="); if (q) { const u32 v = (u32)strtoul(q + 4, NULL, 0);      /* the optimization mask (LD_OPT_DEFAULT_MASK) */
                 if (v != g_ld_opt_mask) { fprintf(stderr, "[live] optimizations 0x%X (were 0x%X) at frame %u\n", v, g_ld_opt_mask, g_ld_frames); g_ld_opt_mask = v; } } }
-          if (strstr(buf, "upscaler=")) ups_live(buf);
+          if (strstr(buf, "upscaler=") || strstr(buf, "dlss=")) ups_live(buf);
           const int on = c != '0';
           if ((c == '0' || c == '1') && on != g_evil_hd_on) {
               g_evil_hd_on = on;
@@ -7445,6 +7475,7 @@ static float ld_sharpen(void)
         if (v > 0.0f) fprintf(stderr, "[present] LD_SHARPEN=%.2f: the presented frame is sharpened\n", v); }
     return v;
 }
+static float ld_sharpen_now(void) { const float a = ld_sharpen(), b = ups_sharpen(); return a > b ? a : b; }      /* DLSS may ask for some of its own (g_dlss in rsx_upscale.c) */
 static int ld_filter_root_sig(void)
 {
     if (g_sblit_rs) return 1;
@@ -8139,13 +8170,15 @@ static HRESULT ld_tm_post_entry(const char* entry, const char* target, int hdr, 
 }
 static HRESULT ld_tm_post_shader(int i, int hdr, ID3DBlob** out, ID3DBlob** err) { return ld_tm_post_entry(g_tmfx_entry[i], i < TMFX_NPSO ? "ps_5_0" : "vs_5_0", hdr, out, err); }
 /* Our own passes' shaders for the settings of this run, by number, so that the preparation can compile them side by side (rsx_prepare.h): S_FALSE = no more. */
-enum { LD_HDR_SHADERS = 5, LD_STORM_SHADERS = 9, LD_SKULL_SHADERS = 25, LD_QUAKE_SHADERS = 17, LD_HELL_SHADERS = 38 };
+enum { LD_HDR_SHADERS = 5, LD_STORM_SHADERS = 9, LD_SKULL_SHADERS = 25, LD_QUAKE_SHADERS = 17, LD_HELL_SHADERS = 38, LD_FIVE_SHADERS = 40 };
 static HRESULT ld_hdr_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_hdr.h */
 static HRESULT ld_storm_shader(int i, ID3DBlob** out, ID3DBlob** err);    /* rsx_storm.h */
 static HRESULT ld_skull_shader(int i, ID3DBlob** out, ID3DBlob** err);    /* rsx_skull.h */
 static HRESULT ld_quake_shader(int i, ID3DBlob** out, ID3DBlob** err);    /* rsx_quake.h */
 static HRESULT ld_hell_shader(int i, ID3DBlob** out, ID3DBlob** err);     /* rsx_riders.h, rsx_mark.h */
+static HRESULT ld_five_shader(int i, ID3DBlob** out, ID3DBlob** err);     /* rsx_five_draw.h */
 static HRESULT ev_own_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_evil_parts.h */
+enum { LD_PIZZA_SHADERS = 16 }; static HRESULT ld_pizza_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_pizza_draw.h */
 static HRESULT ld_own_shader(int i, ID3DBlob** out, ID3DBlob** err)
 {
     static const char* const present[] = { "vs", "ps", "ps_present", "ps_sharp", "ps_fxaa", "ps_easu", "ps_rcas", "ps_down" };      /* ld_filter_pso_make */
@@ -8153,9 +8186,10 @@ static HRESULT ld_own_shader(int i, ID3DBlob** out, ID3DBlob** err)
     if (i < n) return ld_compile(g_present_hlsl, sizeof(g_present_hlsl) - 1u, "present", NULL, NULL, present[i], i ? "ps_5_0" : "vs_5_0", 0, 0, out, err);
     i -= n; if (i < LD_HDR_SHADERS) return ld_hdr_shader(i, out, err);
     i -= LD_HDR_SHADERS; if (!e || !atoi(e)) return S_FALSE;
+    { const char* const z = getenv("LD_PIZZA"); const int np = z && *z == '0' ? 0 : LD_PIZZA_SHADERS; if (i < np) return ld_pizza_shader(i, out, err); i -= np; }
     if (i > TMFX_NPSO + 2) {      /* the storm's, the skull's and those of the broken road (none with LD_STORM=0, LD_SKULL=0, LD_QUAKE=0), then those of the parts of Evil HD */
-        i -= TMFX_NPSO + 3; const char *const st = getenv("LD_STORM"), *const sk = getenv("LD_SKULL"), *const qk = getenv("LD_QUAKE"); const int ns = st && *st == '0' ? 0 : LD_STORM_SHADERS, nk = sk && *sk == '0' ? 0 : LD_SKULL_SHADERS, nq = qk && *qk == '0' ? 0 : LD_QUAKE_SHADERS; const char *const ri = getenv("LD_RIDERS"), *const mk = getenv("LD_MARK"); const int nh = ri && *ri == '0' && mk && *mk == '0' ? 0 : LD_HELL_SHADERS;
-        return i < ns ? ld_storm_shader(i, out, err) : i < ns + nk ? ld_skull_shader(i - ns, out, err) : i < ns + nk + nq ? ld_quake_shader(i - ns - nk, out, err) : i < ns + nk + nq + nh ? ld_hell_shader(i - ns - nk - nq, out, err) : ev_own_shader(i - ns - nk - nq - nh, out, err);
+        i -= TMFX_NPSO + 3; const char *const st = getenv("LD_STORM"), *const sk = getenv("LD_SKULL"), *const qk = getenv("LD_QUAKE"); const int ns = st && *st == '0' ? 0 : LD_STORM_SHADERS, nk = sk && *sk == '0' ? 0 : LD_SKULL_SHADERS, nq = qk && *qk == '0' ? 0 : LD_QUAKE_SHADERS; const char *const ri = getenv("LD_RIDERS"), *const mk = getenv("LD_MARK"); const int nh = ri && *ri == '0' && mk && *mk == '0' ? 0 : LD_HELL_SHADERS; const char* const fv = getenv("LD_FIVE"); const int n5 = fv && *fv == '0' ? 0 : LD_FIVE_SHADERS;
+        return i < ns ? ld_storm_shader(i, out, err) : i < ns + nk ? ld_skull_shader(i - ns, out, err) : i < ns + nk + nq ? ld_quake_shader(i - ns - nk, out, err) : i < ns + nk + nq + nh ? ld_hell_shader(i - ns - nk - nq, out, err) : i < ns + nk + nq + nh + n5 ? ld_five_shader(i - ns - nk - nq - nh, out, err) : ev_own_shader(i - ns - nk - nq - nh - n5, out, err);
     }
     return i <= TMFX_NPSO ? ld_tm_post_shader(i, 0, out, err) : ld_tm_post_shader(i == TMFX_NPSO + 1 ? TMFX_FINAL : TMFX_NPSO, 1, out, err);
 }
@@ -8623,6 +8657,8 @@ static float ld_tm_blur_time(void)
 #include "rsx_quake.h"
 #include "rsx_riders.h"
 #include "rsx_mark.h"
+#include "rsx_five_draw.h"
+#include "rsx_pizza_draw.h"
 static int ld_tm_post_views(const ld_tm_view* view, u32 nv);
 static int ld_tm_post(void)
 {
@@ -8637,7 +8673,7 @@ static int ld_tm_post(void)
     tmfx.of_ab = 0.0f; tmfx.views = 0; tmfx.rows = 0;                     /* tmfx_draw is also used for the lights (ld_acc_resolve), over the whole picture */
     return done;
 }
-static int ev_watch(void); static float ev_blur_less(void); static volatile float g_ld_rush[4]; static ID3D12Resource* g_evr_ao; static int evl_lays_particles(void); static void ev_post(int stage, ID3D12Resource* t);      /* rsx_evil.h */
+static int ev_watch(void); static float ev_blur_less(void); static volatile float g_ld_rush[4]; static ID3D12Resource* g_evr_ao; static int evl_lays_particles(void); static void ev_post(int stage, ID3D12Resource* t);      /* rsx_evil.h */ static void rain_fall(ID3D12Resource* light, ID3D12Resource* depth); static void snow_fall(ID3D12Resource* light, ID3D12Resource* depth);
 enum { EV_OPAQUE_ = 3, EV_SCENE_ = 4 };
 static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
 {
@@ -8773,7 +8809,7 @@ static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
     int scene_t = TF_FULL0;                            /* the picture so far: this or TF_FULL1 */
     static int soft_env = -1; if (soft_env < 0) { const char* e = getenv("LD_TM_SOFT"); soft_env = e && *e ? atoi(e) != 0 : 1; }
     const int mb_rule = ld_tm_switch(TMFX_MBLUR_RULE); const float mb_time = ld_tm_blur_time();
-    const int mb = mb_on && (!mb_rule || ld_tm_asks(0x14u, 1)), soft = (g_ld_soft_live >= 0 ? g_ld_soft_live : soft_env) && !ao_view && ld_tm_asks(0x15u, 0);
+    const int mb = mb_on && (!mb_rule || ld_tm_asks(0x14u, 1)) && !ld_tm_asks(0x17u, 0) /* a cut of the watcher's camera (tm_wide.cpp) */, soft = (g_ld_soft_live >= 0 ? g_ld_soft_live : soft_env) && !ao_view && ld_tm_asks(0x15u, 0);
     if (zd && (mb || soft)) {
         /* how far and which way every pixel moved, and how much of the blur in the distance it gets.
          * Block at 0x01920830, program 0xE32180: three view rays (top-left, bottom-left, top-right
@@ -8861,9 +8897,12 @@ static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
     if (zd && zb_ok && !ao_view && marks_there()) ld_marks_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
     if (zd && zb_ok && !ao_view && skull_there()) ld_skull_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
     if (zd && zb_ok && !ao_view && riders_there()) ld_riders_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
+    if (zd && zb_ok && !ao_view && five_there()) ld_five_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
+    if (zd && zb_ok && !ao_view && pizza_there()) ld_pizza_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
     ID3D12Resource* light = tmfx.t[scene_t];
     if (g_ups_on) ups_exposure(c[0][16]);
     if (g_ups_on) { ID3D12Resource* const up = ups_picture(g.list, light, zd ? zd->tex : NULL); if (up) light = up; }
+    if (zd && zb_ok && !ao_view && evil) { rain_fall(light, zd->tex); snow_fall(light, zd->tex); }      /* the drops: behind the upscaler, as fine as the screen (rsx_rain.h) */
     if (zd) tmfx_state(zd->tex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     if (g_ld_step_q) {                          /* the scene is over: from here on the picture's size, and the other A and B */
         const u32 pa = a->pitch, pb = b->pitch, w = b->w, h = b->h; const DXGI_FORMAT fa = a->fmt, fb = b->fmt;
@@ -9285,7 +9324,7 @@ static int ld_present_draw(ID3D12Resource* src, u32 srv_slot, D3D12_RESOURCE_STA
     const float tw = (float)rd.Width, th = (float)rd.Height;
     const float iw = tw * (float)src_w / (float)tex_w, ih = th * (float)src_h / (float)tex_h;
     const float rx = iw / (float)pw, ry = ih / (float)ph;
-    const float sharpen = ld_sharpen();
+    const float sharpen = ld_sharpen_now();
     int fxaa = ld_fxaa_on();
     const int fsr = ld_fsr_on() && rx < 0.97f && ry < 0.97f, down = rx > 2.02f || ry > 2.02f;
     float c[LD_FILTER_CONSTS] = {
@@ -14156,7 +14195,7 @@ static void ld_movie_capture_overlay(void)
 
     /* A guest flip still marks a new texture-generation boundary even though
      * the guest surface is not sent to the swap chain. */
-    g_ld_frames++; ld_drain_info_queue("frame");
+    g_ld_frames++; wx_take(); ab_ask(); ld_drain_info_queue("frame");
     ld_movie_reset_rings();
 }
 
@@ -19785,17 +19824,19 @@ static u64 ld_dump_surface_ppm(const char* path, const surface_t* surface)
         FILE* f = g_ld_record_to ? g_ld_record_to : fopen(path, "wb");
         if (f) {
             fprintf(f, "P6\n%u %u\n255\n", width, height);
-            for (u32 y = 0; y < height; y++) {
+            u8* line = (u8*)malloc((size_t)width * 3u);
+            for (u32 y = 0; line && y < height; y++) {
                 const u8* row = px + (SIZE_T)y * pitch;
                 for (u32 x = 0; x < width; x++) {
                     const u8* pixel = row + x * texel;
-                    u8 rgb[3]; ld_dump_texel_rgb(pixel, fp16, rgb);
+                    u8* rgb = line + x * 3u; ld_dump_texel_rgb(pixel, fp16, rgb);      /* RGBA->RGB */
                     if (rgb[0] || rgb[1] || rgb[2])
                         nonblack++;
                     fingerprint = fnv1a(rgb, 3, fingerprint);
-                    fwrite(rgb, 1, 3, f);  /* RGBA->RGB */
                 }
+                fwrite(line, 3, width, f);
             }
+            free(line);
             if (f != g_ld_record_to) {
                 fclose(f);
                 fprintf(stderr, "[live-draw] wrote %s\n", path);
@@ -19818,6 +19859,40 @@ static u64 ld_dump_surface_ppm(const char* path, const surface_t* surface)
     }
     rb->lpVtbl->Release(rb);
     return nonblack;
+}
+
+/* LD_FRAME_BURST at the game's own pace: "<n> fast" in the file go. The frames are copied on the card and written when the last one is
+ * there (the game stands still that long), so that they lie as far apart as a player sees them: trails and flicker of an upscaler. */
+#define LD_BURST_REST 16      /* frames that pass first: making room for all of them on the card is a hitch */
+static struct { ID3D12Resource* tex; surface_t s; u32 frame; double ms; } g_kept[64]; static u32 g_n_kept, g_n_room;
+static void ld_burst_keep(const surface_t* s, int left)
+{
+    if (!s->tex) return;
+    D3D12_RESOURCE_DESC d; s->tex->lpVtbl->GetDesc(s->tex, &d); d.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_HEAP_PROPERTIES hp = {0}; hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+    if (!g_n_room) for (int i = 0; i < left + 1 - LD_BURST_REST && i < 64; i++) {
+        if (FAILED(g.dev->lpVtbl->CreateCommittedResource(g.dev, &hp, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource, (void**)&g_kept[i].tex))) break;
+        g_n_room++; }
+    if (left + 1 > (int)g_n_room || g_n_kept >= g_n_room) return;
+    ID3D12Resource* const t = g_kept[g_n_kept].tex;
+    D3D12_RESOURCE_BARRIER b = {0}; b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; b.Transition.pResource = s->tex; b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET; b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE; g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
+    g.list->lpVtbl->CopyResource(g.list, t, s->tex);
+    b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE; b.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET; g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
+    b.Transition.pResource = t; b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST; g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
+    LARGE_INTEGER q, f; QueryPerformanceCounter(&q); QueryPerformanceFrequency(&f);
+    g_kept[g_n_kept].s = *s; g_kept[g_n_kept].s.tex = t; g_kept[g_n_kept].frame = g_ld_frames; g_kept[g_n_kept++].ms = (double)q.QuadPart * 1e3 / (double)f.QuadPart;
+}
+static void ld_burst_write(const char* dir, unsigned id)
+{
+    char p[MAX_PATH * 2]; snprintf(p, sizeof p, "%s\\burst_%02u_times.txt", dir, id); FILE* tf = fopen(p, "a");
+    for (u32 i = 0; i < g_n_kept; i++) {
+        if (tf) fprintf(tf, "%u %.3f\n", g_kept[i].frame, g_kept[i].ms);
+        snprintf(p, sizeof p, "%s\\burst_%02u_%06u.ppm", dir, id, g_kept[i].frame); (void)ld_dump_surface_ppm(p, &g_kept[i].s);
+    }
+    if (tf) fclose(tf);
+    ld_flush(LD_FLUSH_READBACK); for (u32 i = 0; i < g_n_room; i++) g_kept[i].tex->lpVtbl->Release(g_kept[i].tex);      /* the card is done with them */
+    g_n_kept = g_n_room = 0;
 }
 
 #if !defined(YZ_PERF_CLEAN)
@@ -20223,12 +20298,12 @@ void rsx_live_draw_present(u32 buffer_id)
      * flicker: consecutive frames with no gaps, on demand. */
     static int burst_n = -1, burst_left = 0; static unsigned burst_id = 0;
     if (burst_n < 0) { const char* e = getenv("LD_FRAME_BURST"); burst_n = e ? atoi(e) : 0; }
-    int burst_now = 0;
+    int burst_now = 0; static int burst_fast = 0;
     if (burst_n > 0 && dump_dir && dump_dir[0]) {
         dump_now = 0;
         if (!burst_left && (g_ld_frames & 7u) == 0) {
             char go[MAX_PATH * 2]; snprintf(go, sizeof(go), "%s\\go", dump_dir);
-            if (GetFileAttributesA(go) != INVALID_FILE_ATTRIBUTES) { FILE* gf = fopen(go, "rb"); int gn = 0; if (gf) { if (fscanf(gf, "%d", &gn) != 1) gn = 0; fclose(gf); } DeleteFileA(go); burst_left = gn > 0 ? gn : burst_n; burst_id++; }
+            if (GetFileAttributesA(go) != INVALID_FILE_ATTRIBUTES) { FILE* gf = fopen(go, "rb"); int gn = 0; if (gf) { char how[8] = ""; if (fscanf(gf, "%d %7s", &gn, how) < 1) gn = 0; burst_fast = !strcmp(how, "fast"); fclose(gf); } DeleteFileA(go); burst_left = gn > 0 ? gn : burst_n; if (burst_fast) burst_left += LD_BURST_REST; burst_id++; }
         }
         if (burst_left) { burst_left--; burst_now = 1; }
     }
@@ -20270,7 +20345,10 @@ void rsx_live_draw_present(u32 buffer_id)
     }
     if (ld_passlog()) fprintf(stderr, "[pass] f%u PRESENT buffer %u slot %u %07X %ux%u\n", g_ld_frames, buffer_id, target, g.surfaces[target].offset, g.surfaces[target].w, g.surfaces[target].h);
     g_ld_last_present_target = target;
-    if (burst_now) {
+    if (burst_now && burst_fast) {
+        ld_burst_keep(&g.surfaces[target], burst_left);
+        if (!burst_left) { ld_burst_write(dump_dir, burst_id); fprintf(stderr, "[frame-burst] %u done at frame %u\n", burst_id, g_ld_frames); fflush(stderr); }
+    } else if (burst_now) {
         char path[MAX_PATH * 2];
         snprintf(path, sizeof(path), "%s\\burst_%02u_%06u.ppm", dump_dir, burst_id, g_ld_frames);
         /* when each frame of the burst was presented (ms), for timing what the frames show:
@@ -20462,7 +20540,7 @@ void rsx_live_draw_present(u32 buffer_id)
     ld_small_picture(target, src_w, src_h, g_ld_wide_frame != ~0u && g_ld_frames - g_ld_wide_frame <= 1u ? g_ld_wide_shape / 0.5625 : 1.0, bbi);
     if (!bb_there) {
         /* nothing to draw it into: the frame is not shown */
-    } else if ((stretch_on || g_ld_hdr) && (ld_fxaa_on() || ld_sharpen() > 0.0f || g_ld_hdr || g_ld_wide_shape != 0.5625f || LD_PXA(presented_surface->w, LD_SQ(presented_surface)) != g.bb_w ||
+    } else if ((stretch_on || g_ld_hdr) && (ld_fxaa_on() || ld_sharpen_now() > 0.0f || g_ld_hdr || g_ld_wide_shape != 0.5625f || LD_PXA(presented_surface->w, LD_SQ(presented_surface)) != g.bb_w ||
                        LD_PX(presented_surface->h, LD_SQ(presented_surface)) != g.bb_h) &&
         ld_present_stretched(target, bbi, src_w, src_h)) {
         /* drawn over the whole backbuffer */
@@ -20556,7 +20634,7 @@ void rsx_live_draw_present(u32 buffer_id)
     { static unsigned long long packets_at_last_frame = 0;
       g_ld_last_frame_draws = (u32)(g_ld_stats.packets_seen - packets_at_last_frame);
       packets_at_last_frame = g_ld_stats.packets_seen; }
-    g_ld_frames++; ld_drain_info_queue("frame");
+    g_ld_frames++; wx_take(); ab_ask(); ld_drain_info_queue("frame");
     gc_stats_tick();
     ld_memlog_tick();
 #if defined(YZ_PERF_PROFILE)

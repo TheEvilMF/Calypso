@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -153,15 +154,15 @@ public static class EvilHdMaker
         {
             try
             {
-                if (Running) { if (GameLauncher.IsRunning || GameLauncher.FindRunning().GamePid != 0) { Log.Write("Evil HD: a game runs, it waits"); Kill(); } else if (GameLauncher.Closed || OnBattery) { Log.Write("Evil HD: " + (GameLauncher.Closed ? "an update, it waits" : "on battery, it waits")); Kill(); Changed?.Invoke(false); } continue; }
+                if (Running) { if (GameLauncher.IsRunning || GameLauncher.HasGuest || GameLauncher.FindRunning().GamePid != 0) { Log.Write("Evil HD: a game runs, it waits"); Kill(); } else if (GameLauncher.Closed || OnBattery) { Log.Write("Evil HD: " + (GameLauncher.Closed ? "an update, it waits" : "on battery, it waits")); Kill(); Changed?.Invoke(false); } continue; }
                 if (GameLauncher.Closed) continue;                                      // an update is being put in place
-                if (File.Exists(AwayFile)) { if (!GameLauncher.IsRunning && !GameLauncher.IsBaking && GameLauncher.FindRunning() is (0, 0)) Clear(true); continue; }
+                if (File.Exists(AwayFile)) { if (!GameLauncher.IsRunning && !GameLauncher.HasGuest && !GameLauncher.IsBaking && GameLauncher.FindRunning() is (0, 0)) Clear(true); continue; }
                 bool ready = PlayerSetup.Done && !PlayerSetup.Running;
                 if (!ready) { if (since != 0) since = Environment.TickCount64; continue; }
-                if (Whole) { if (!tidy && !GameLauncher.IsRunning && !GameLauncher.IsBaking && GameLauncher.FindRunning() is (0, 0)) { tidy = true; if (new[] { "make", "pack_new", "pack_old" }.Any(d => Directory.Exists(Path.Combine(Dir, d)))) Clear(false); } Thread.Sleep(4000); continue; }      // (ended in the middle of clearing up)
+                if (Whole) { if (!tidy && !GameLauncher.IsRunning && !GameLauncher.HasGuest && !GameLauncher.IsBaking && GameLauncher.FindRunning() is (0, 0)) { tidy = true; if (new[] { "make", "pack_new", "pack_old" }.Any(d => Directory.Exists(Path.Combine(Dir, d)))) Clear(false); } Thread.Sleep(4000); continue; }      // (ended in the middle of clearing up)
                 var why = WhyNot(); if (why != was) { was = why; Changed?.Invoke(false); }
                 lock (gate) if (why != "" || Environment.TickCount64 < holdUntil || Environment.TickCount64 - since < Wait * 1000 || (cardMB < 0 && Environment.TickCount64 - since < 60000)) continue;
-                if (GameLauncher.IsRunning || GameLauncher.IsBaking || GameLauncher.FindRunning() is not (0, 0)) continue;
+                if (GameLauncher.IsRunning || GameLauncher.HasGuest || GameLauncher.IsBaking || GameLauncher.FindRunning() is not (0, 0)) continue;
                 Start();
             }
             catch (Exception e) { Log.Write("Evil HD: " + e.Message); Thread.Sleep(10000); }

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Colours for graphics, shapes and texts: the box with the colour field beside a swatch, and the eyedropper that takes a colour from the car, whichever drawer is open.
 //   box(P, near, { title, value, change(c), top: node, side: 'left' | 'right' })   near = the swatch it belongs to; closes by itself      eyedropper(P, change, node)   the next click on the car gives change(c)      stop()
 import { el, put, head, colour, PALETTES } from './ui.js'; import { eyedrop } from './engine/extras.js'; import { stage } from './dr.js';

@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """First-time setup: the game's SPU programs, from the decrypted 1.06 program (twistedmetal/input/EBOOT.ELF).
 
     python -I tools/setup_spu.py [--root <project folder>] [-j N]

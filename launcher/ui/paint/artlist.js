@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The 44 graphics: names, groups, where each goes when it is only clicked. The drawings (art/*.svg) are our own.
 import { V } from './engine/gl.js'; import { clamp, other, placeOf, sideways, twin } from './dr.js';
 const G = (id, name, groups, asp, o = {}) => ({ id, name, groups: groups.split(' '), asp, ...o });

@@ -1,7 +1,10 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 #ifndef RSX_LAYERS_H
 #define RSX_LAYERS_H
 /* What lies over the finished frame, drawn into the back buffer in its own size just before Present. From below:
  *   RSX_LAYER_PAGE       the program's own page (PC SETTINGS): g_ovl in rsx_live_draw.c, in an HDR window part of the last pass (rsx_hdr.h)
+ *   RSX_LAYER_MAP        the map of somebody who watches a match
+ *   the names over the cars and the marks on that map (rsx_tags.h), RSX_LAYER_BOARD .. RSX_LAYER_WATCH_HINT: what somebody sees who watches a match
  *   RSX_LAYER_VOICE      who speaks
  *   RSX_LAYER_PLATE      a trophy just won
  *   RSX_LAYER_SONG       the name of a new song (the player's own music)
@@ -183,29 +186,34 @@ static void lay_draw(int i)
 }
 
 #include "rsx_perf.h"
+#include "rsx_tags.h"
 
 /* A list that was handed over did not run (ld_lost_again): what it brought to the card is brought there again. */
 static void ld_layers_again(void)
 {
     for (int i = 0; i < RSX_LAYERS; i++) if (g_lay[i].tex) { retire_texture(g_lay[i].tex); g_lay[i].tex = NULL; g_lay[i].have = g_lay[i].serial - 1; g_lay[i].again = 0; }
-    ld_perf_again();
+    ld_perf_again(); ld_tags_again();
 }
 
 /* Everything over the page, right before the flush of the present. */
 static void ld_layers_draw(u32 bbi)
 {
     const LONG on = g_lay_on; LONG ready = 0;
-    if (!on && !g_perf_on) return;
+    if (!on && !g_perf_on && !g_tags_on) return;
     /* all copies first: one of them may flush the list, and what is bound below would be gone */
     if (on && lay_open()) for (int i = 0; i < RSX_LAYERS; i++) if (on >> i & 1) ready |= (LONG)lay_ready(i) << i;
     const int perf = g_perf_on && perf_ready();
-    if (!ready && !perf) return;
+    const int tags = g_tags_on && tags_ready();
+    if (!ready && !perf && !tags) return;
     lay_state(g.backbuf[bbi], D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
     const D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtv_handle(bbi); g_ld_bind_epoch++;
     g.list->lpVtbl->OMSetRenderTargets(g.list, 1, &rtv, FALSE, NULL);
     ID3D12DescriptorHeap* heaps[] = { g.srv_heap, g.smp_heap }; g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps);
     const D3D12_RECT sc = { 0, 0, (LONG)g.bb_w, (LONG)g.bb_h }; g.list->lpVtbl->RSSetScissorRects(g.list, 1, &sc);
-    for (int i = 0; i < RSX_LAYERS; i++) {
+    if (ready >> RSX_LAYER_MAP & 1) lay_draw(RSX_LAYER_MAP);
+    if (tags) tags_draw();
+    for (int i = RSX_LAYER_START + 1; i < RSX_LAYER_MAP; i++) if (ready >> i & 1) lay_draw(i);
+    for (int i = 0; i <= RSX_LAYER_START; i++) {
         if (i == RSX_LAYER_START && perf) perf_draw();
         if (ready >> i & 1) lay_draw(i);
     }

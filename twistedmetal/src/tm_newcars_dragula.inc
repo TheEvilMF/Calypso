@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* ---- Dragula (part of tm_newcars_special.cpp) ----
  *   Soul Dragger   a horned skull is shot out of the front, stops 60 to 100 ft ahead and hangs there, its whip of lightning sweeps round. Whom it touches is dragged to it over the ground with locked
  *                  wheels, hangs under it, whirls and loses health, until it blows up and throws him off, burning. To the rear: the same, backwards.
@@ -17,6 +18,7 @@ struct Skull {
 } s_skulls[SKULLS];
 struct Jet { uint32_t of, seed; float age, heat, more; bool on; } s_jets[SLOTS];
 double s_had[32]; uint32_t s_had_of[32];      /* when a skull last had this player, and whose it was */
+rsx_jet s_more_jets[RSX_JETS]; int s_nmore_jets;      /* jets of other kinds (Thumper's columns and burner): each puts his in anew in his Kind::on, behind skulls_on, which empties the list; show_skulls() shows them with Dragula's */
 int s_holding; bool s_skulls_on, s_bone;      /* so many hold somebody; something of all this is to be seen; the renderer draws it */
 constexpr V3 LENS{ 0, -11.05f, -.1f }, MOUTH{ 0, 9.5f, 1.6f };      /* the turbine's glass, where the skull comes out: feet on the car */
 
@@ -30,13 +32,13 @@ void no_skull(uint32_t v) { for (auto& k : s_skulls) if (k.of == v) k = Skull{};
 /* ---- to the renderer ---- */
 bool show_skulls()
 {
-    rsx_skull o[SKULLS]; rsx_jet j[SLOTS]; int n = 0, m = 0; const auto to = [](float (&a)[3], V3 v) { a[0] = v.x; a[1] = v.y; a[2] = v.z; };
+    rsx_skull o[SKULLS]; rsx_jet j[SLOTS + RSX_JETS]; int n = 0, m = 0; const auto to = [](float (&a)[3], V3 v) { a[0] = v.x; a[1] = v.y; a[2] = v.z; };
     for (const auto& k : s_skulls) if (k.of) {
         rsx_skull& q = o[n++]; q = {}; to(q.at, k.at); to(q.way, k.way); q.turn = k.turn; q.age = k.age; q.there = k.boom >= 0 ? lim(1 - k.boom / .08f, 0, 1) : lim(k.age / .16f, 0, 1) * (k.fades >= 0 ? lim(k.fades / .5f, 0, 1) : 1);
         const bool has = k.held && k.boom < 1.2f && alive(k.held); q.jaw = k.boom >= 0 ? 1 : lim(has ? .75f + .25f * std::sin(k.age * 23) : k.age < .5f ? 1 - 1.4f * k.age : .3f + .12f * std::sin(k.age * 9), 0, 1);
         to(q.whip, k.whip); q.whip_on = k.boom >= 0 || k.fades >= 0 ? 0 : lim((k.age - WHIP_FROM) / .12f, 0, 1); if (has) { to(q.held, place(k.held) + V3{ 0, 0, .6f }); q.held_size = 16; q.pull = k.pull; q.held_floor = k.under ? k.ground : place(k.held).z - 2.4f; }
         q.boom = k.boom; q.seed = k.seed; q.floor = k.age >= k.go[1] ? k.ground : k.at.z - SKULL_HIGH; q.hill[0] = k.hill.x; q.hill[1] = k.hill.y; q.lit = k.lit; }
-    for (const auto& w : s_jets) if (w.of) { rsx_jet& q = j[m++]; q = {}; to(q.at, out_there(w.of, LENS)); to(q.way, front(w.of) * -1); q.length = JET_LONG; q.heat = w.heat; q.age = w.age; q.seed = w.seed; }
+    for (const auto& w : s_jets) if (w.of) { rsx_jet& q = j[m++]; q = {}; to(q.at, out_there(w.of, LENS)); to(q.way, front(w.of) * -1); q.length = JET_LONG; q.heat = w.heat; q.age = w.age; q.seed = w.seed; } for (int i = 0; i < s_nmore_jets; i++) j[m++] = s_more_jets[i];
     if (n > RSX_SKULLS || m > RSX_JETS) {      /* the renderer takes the nearest ones */
         V3 eye{}; each_car([&](uint32_t v) { if (person(v)) eye = place(v); }); const auto nearer = [&](const auto& a, const auto& b) { return len(V3{ a.at[0], a.at[1], a.at[2] } - eye) < len(V3{ b.at[0], b.at[1], b.at[2] } - eye); };
         std::sort(o, o + n, nearer); std::sort(j, j + m, nearer); n = std::min(n, RSX_SKULLS); m = std::min(m, RSX_JETS); }
@@ -152,7 +154,7 @@ void skull_bursts(Game& f, Special& s, Skull& k)
 {
     if (k.boom >= 0) return; k.boom = 0; const V3 c{ k.at.x, k.at.y, k.ground + 3 }; const uint32_t held = k.held;
     each_car([&](uint32_t v) {
-        if (!enemy(s.veh, v) || rf(v + V_SHIELD) > 0) return; const V3 r = place(v) - c; const float l = len(r); const bool his = v == held && l < 18; if (!his && (l > SKULL_REACH || hangs(v) || !free_line(f, k.at, place(v) + V3{ 0, 0, 2 }))) return;
+        if (!enemy(s.veh, v) || rf(v + V_SHIELD) > 0) return; const V3 r = place(v) - c; const float l = len(r); const bool his = v == held && l < 18; if (!his && (l > SKULL_REACH + longer(v, unit(flat(r))) || hangs(v) || !free_line(f, k.at, place(v) + V3{ 0, 0, 2 }))) return;
         V3 out = r; out.z = 0; out = unit(out); const V3 was = speed(v), spin = turning(v); hurt(f, s.veh, v, T_ARC, his ? SKULL_DMG : SKULL_BY, c); rumble(f, v); shake(f, v, his ? 1.f : .6f);
         if (his) { const float how = rd(v + V_TYPE) == 909 ? .5f : 1 /* with a trailer */; out = throw_way(f, s.veh, v); speeds(f, v, (out * SKULL_OUT + V3{ 0, 0, SKULL_UP }) * how, V3{ 1.5f * out.y, -1.5f * out.x, 4 } * (how < 1 ? 0 : 1)); burn(f, v, s.veh, 1); tell("the skull of player %u throws player %u: %.0f %.0f %.0f ft/s", player(s.veh), player(v), out.x * SKULL_OUT, out.y * SKULL_OUT, SKULL_UP); }
         else speeds(f, v, was + out * 38 + V3{ 0, 0, 18 }, spin + V3{ 0, 0, 2 }); });
@@ -261,7 +263,7 @@ void turbine_tick(Game& f, Special& s, float d)
     if (push) {
         if ((s.gap -= d) <= 0) { s.gap = .12f; rumble(f, v); } if ((s.wait_ -= d) <= 0) { s.wait_ = .4f; shake(f, v, .16f); }      /* by the clock */
         for (; s.tick <= s.t; s.tick += .2f) if (j.heat > .5f) each_car([&](uint32_t c) {      /* who is in the jet? The victim's PC takes his points */
-            if (!enemy(v, c) || rf(c + V_SHIELD) > 0) return; float& had = s.jet[player(c) & 15u]; const V3 r = place(c) - out_there(v, LENS); const float back = -dot(r, front(v)); const V3 off_ = r + front(v) * back; if (back < 0 || back > JET_LONG + 6 || len(off_) > 6 + .12f * back || !free_line(f, place(v) + V3{ 0, 0, 2 }, place(c) + V3{ 0, 0, 2 })) return;
+            if (!enemy(v, c) || rf(c + V_SHIELD) > 0) return; float& had = s.jet[player(c) % TM_DRIVERS]; const V3 r = place(c) - out_there(v, LENS); const float back = -dot(r, front(v)); const V3 off_ = r + front(v) * back; if (back < 0 || back > JET_LONG + 6 + longer(c, unit(flat(front(v)))) || len(off_) > 6 + .12f * back + longer(c, unit(flat(off_))) || !free_line(f, place(v) + V3{ 0, 0, 2 }, place(c) + V3{ 0, 0, 2 })) return;
             burn(f, c, v, 1); if (had < JET_MOST) { had += JET_DMG; hurt(f, v, c, T_ARC, JET_DMG, place(v)); } });
         hurt_things(f, v, place(v) + front(v) * 10, 9, T_ARC, PUSH_DMG, PUSH_TIME + 1);
         glow(f, s, out_there(v, LENS + V3{ 0, -5, 1 }), V3{ 3.2f, 1.35f, .45f } * (j.heat * (.85f + .15f * std::sin(s.t * 47))), 55, 0); }
@@ -278,7 +280,7 @@ void dg_tick(Game& f, Special& s, float d)
 /* Time goes on for all skulls and jets: once a frame, not while the game is paused. They live longer than the attack: the fireball, the last heat. */
 void skulls_on(Game&, float d)
 {
-    s_holding = 0; bool any = false;
+    s_holding = 0; bool any = s_nmore_jets > 0; s_nmore_jets = 0;
     for (auto& k : s_skulls) if (k.of) {
         any = true; if (k.held && k.boom < 0) { const uint32_t n = player(k.held) & 31u; s_holding++; s_had[n] = now(); s_had_of[n] = k.of; } k.age += d; k.turn = std::fmod(k.turn + d * (k.age < k.go[1] ? 11.f : k.held ? 6.f : 2.6f), 6.28319f); k.sweep += 6.28319f * (k.age < k.go[1] ? WHIP_FLIES : WHIP_TURNS) * d; if (k.sweep > 100 && k.swept > 100) k.sweep -= 94.24778f, k.swept -= 94.24778f;
         if (k.boom >= 0) { k.boom += d; if (k.boom > 3.5f) { k = Skull{}; continue; } if (k.boom > 1.2f) k.held = 0; continue; }

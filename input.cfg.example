@@ -25,11 +25,16 @@
 # talk_button=BACK
 
 # Controller remap. It counts while you drive or fly; the menus always keep the usual buttons (A is OK, B is back).
-# The names are those of the game's Classic controls: with a line of yours the game uses these, whatever is picked under OPTIONS, CONTROLS.
-# pad.<A B X Y LB RB LT RT BACK START LS RS UP DOWN LEFT RIGHT> = <PS3 button or NONE>
-# PS3 buttons: CROSS CIRCLE SQUARE TRIANGLE L1 R1 L2 R2 L3 R3 START SELECT UP DOWN LEFT RIGHT
+# pad.<A B X Y LB RB LT RT BACK START LS RS UP DOWN LEFT RIGHT> = <what it does, a PS3 button, or NONE>
+# What it does: the same words as for the keys below, one button for each: DASH (turbo dash), TURBO, JUMP, REARVIEW ... They work with
+#       every control layout of the game.
+# PS3 buttons: CROSS CIRCLE SQUARE TRIANGLE L1 R1 L2 R2 L3 R3 START SELECT UP DOWN LEFT RIGHT. These are the ones of the game's Classic
+#       controls: with a line that moves one of them the game uses Classic, whatever is picked under OPTIONS, CONTROLS.
+# pad.LB=DASH
 # pad.A=CROSS
 # pad.B=CIRCLE
+# Hold L3 to look behind you, as long as no button has REARVIEW: 1 = yes, 0 = L3 does only what it does on the PS3
+# rear_view=1
 
 # Button symbols in the game: auto (as the controller), xbox, ps, switch or keys
 # prompts=auto
@@ -45,8 +50,16 @@
 # Keys: letters, digits, F1..F12, NUM0..NUM9, UP DOWN LEFT RIGHT SPACE ENTER TAB ESC SHIFT CTRL ALT BACKSPACE CAPSLOCK INSERT DELETE
 #       HOME END PAGEUP PAGEDOWN NUMPLUS NUMMINUS NUMPERIOD NUMSTAR NUMSLASH, the signs COMMA PERIOD MINUS PLUS LBRACKET RBRACKET
 #       SEMICOLON QUOTE SLASH BACKSLASH GRAVE LESS (called as on a US keyboard), MOUSE1 (left) MOUSE2 (right) MOUSE3 (middle) MOUSE4 MOUSE5 WHEELUP WHEELDOWN
-# What they do: GAS REVERSE BRAKE TURN TURBO DASH JUMP FIRE SIDEARM PREV NEXT SPECIAL TARGET DETONATE (bomb, wheelie) FLYUP FLYDOWN TALK (voice chat),
+# What they do: GAS REVERSE BRAKE TURN TURBO REVTURBO (backwards) DASH JUMP FIRE SIDEARM PREV NEXT SPECIAL TARGET DETONATE (bomb, wheelie) FLYUP FLYDOWN
+#       TALK (voice chat) REARVIEW (hold: look behind you) LIGHTS DOORS (of the truck) MAP (the big map) DROP (let go of an enemy, the magnet off),
+#       REARFREEZE SUPERMINE ABSORB (story, once you have them),
 #       or a PS3 button (two at once: L1+R1), or a stick: LS_UP LS_DOWN LS_LEFT LS_RIGHT RS_UP RS_DOWN RS_LEFT RS_RIGHT, or NONE
-# Any of these lines replaces the whole default map, so list every key you want.
+# Watching a match (spectator): lines of their own, these keys may be driving keys too.  watch.<key>=   and for the controller   watchpad.<button>=
+#       NEXT PREV (player) CAMERA (chase, close, wide, orbit) FREE (camera) DIRECTOR MAP BOARD NAMES KILLS PLATE CLEAN (hide everything) KEYS (show them)
+#       FAST UP DOWN, and for keys only FORWARD BACK LEFT RIGHT SLOW. ESC and START are always the menu, the wheel moves the camera.
+#       One watch. line replaces all the watch keys; a watchpad. line changes that button only.
+# watch.E=NEXT
+# watchpad.RB=NEXT
+# Any of the drive, fly, menu and key lines replaces the whole default map, so list every key you want.
 # drive.W=GAS
 # drive.S=REVERSE

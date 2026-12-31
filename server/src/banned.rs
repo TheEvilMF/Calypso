@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! Who is kept out. The list is a file, one line for each: NAME, until when (seconds since 1970, or "forever"), why. It is looked at again every second, so nothing is restarted for it (deploy/README.md,
 //! "Keep somebody out"). His game tells him why and for how long.
 //!
@@ -10,6 +11,7 @@
 
 use crate::log::log;
 use crate::players::{house, name_ok};
+use crate::sha::{hex, unhex};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::net::IpAddr;
@@ -55,7 +57,7 @@ pub struct Banned {
 }
 
 /// In one go, or not at all: whoever reads it never gets half of it.
-fn write(dir: &Path, name: &str, s: &str) {
+pub fn write(dir: &Path, name: &str, s: &str) {
     let (a, b) = (dir.join(format!("{name}.new")), dir.join(name));
     if let Err(e) = std::fs::write(&a, s).and_then(|()| std::fs::rename(&a, &b)) { log(&format!("{} cannot be written: {e}", b.display())); }
 }
@@ -70,8 +72,6 @@ fn line(l: &str) -> Option<(&str, Ban)> {
     let (until, why) = match first.parse() { Ok(t) => (Some(t), rest), Err(_) if first == "forever" => (None, rest), Err(_) => (None, more) };
     Some((name, Ban { until, why: why.trim().chars().filter(|c| !c.is_control()).take(WHY).collect() }))
 }
-fn hex(p: &Pc) -> String { p.iter().map(|b| format!("{b:02x}")).collect() }
-fn unhex(s: &str) -> Option<Pc> { (s.len() == 32 && s.is_ascii()).then(|| u128::from_str_radix(s, 16).ok().map(u128::to_be_bytes)).flatten() }
 
 impl Banned {
     /// Seconds since 1970, by the clock of whoever calls (the tests have one of their own).
@@ -138,6 +138,9 @@ impl Banned {
         self.marks.insert(m, Known { name: name.into(), last: when, sure });
         (self.new, self.dirty) = (true, true);
     }
+
+    /// Is this name on the list?
+    pub fn listed(&self, name: &str) -> bool { self.names.contains_key(&name.to_ascii_lowercase()) }
 
     /// Is he kept out? What he comes with is known from now on. Some: for how many seconds yet (0: for good), and why.
     pub fn is(&mut self, now: Instant, name: &str, from: IpAddr, pcs: &[Pc]) -> Option<(u32, String)> {

@@ -1,0 +1,23 @@
+/* Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE. */
+/* the page MODS (mods.js) */
+#s-mods .mtabs { position: absolute; left: 70px; top: 176px; width: 990px; display: flex; align-items: center; gap: 30px; }
+.mtabs button { font-size: 22px; font-weight: 700; text-transform: uppercase; color: var(--muted); padding: 6px 0; border-bottom: 3px solid transparent; transition: color .12s; }
+.mtabs button:hover { color: #fff; } .mtabs button.on { color: #fff; border-bottom-color: var(--red); }
+#mTools { margin-left: auto; display: flex; align-items: center; gap: 22px; } #mTools button { font-size: 17px; }
+#mFind { width: 210px; height: 36px; padding: 0 12px; font: inherit; font-size: 18px; color: #fff; background: rgba(0, 0, 0, .45); border: 1px solid rgba(255, 255, 255, .25); outline: none; user-select: text; -webkit-user-select: text; }
+#mFind:focus { border-color: var(--red2); } #mFind::placeholder { color: var(--muted); }
+.mlist { position: absolute; left: 62px; top: 236px; width: 992px; height: 640px; padding: 0 8px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--red) transparent; }
+.mlist .row { padding: 0 18px; } .mlist .row.mod { height: 78px; } .mlist .row .l b { display: block; color: #fff; font-size: 23px; line-height: 28px; overflow: hidden; text-overflow: ellipsis; } .mlist .row .l small { font-size: 16px; color: var(--text3); font-weight: 400; }
+.mlist .row.no:not(.sel) .l b { color: var(--muted); } .mlist .row.no .th { opacity: .45; }
+.mlist .row .v { min-width: 250px; font-size: 17px; gap: 20px; } .mlist .mut { color: var(--text3); font-weight: 400; } .mlist .on { color: var(--green); } .mlist .warn, #mSide .warn, .mfoot.warn { color: #f0b04a; }
+.mlist .row.sel .mut, .mlist .row.sel .on, .mlist .row.sel .warn, .mlist .row.sel small { color: #fff; }
+.mlist .th { flex: none; width: 104px; height: 60px; margin-right: 18px; } .th, #mSide .big { background: #17100e center / cover no-repeat; border: 1px solid rgba(210, 38, 28, .55); display: grid; place-items: center; }
+.th.nopic b { font-size: 30px; color: var(--muted); } #mSide .big { width: 100%; aspect-ratio: 16 / 9; background-size: contain; background-color: #050404; margin-bottom: 14px; }
+.mlist .jb { font-weight: 600; } .mlist .pbar { position: relative; width: 170px; height: 8px; } .mlist .row.sel .pbar { background: rgba(0, 0, 0, .5); } .mlist .row.sel .pbar i { background: #fff; }
+.mlist .none { padding: 16px 18px; font-size: 18px; color: var(--row); line-height: 1.4; }
+.mlist .mid { margin-top: 200px; text-align: center; } .mid h4 { font-size: 30px; text-transform: uppercase; letter-spacing: .03em; } .mid p { font-size: 19px; color: var(--text3); margin-top: 8px; } .mid2 { text-align: center; margin-top: 24px; }
+#mSide { top: 176px; max-height: 740px; overflow: hidden; } #mSide h3 { font-size: 26px; line-height: 1.15; margin-bottom: 4px; } #mSide .txt { white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 7; overflow: hidden; }
+#mSide .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; } #mSide .btn { white-space: nowrap; } #mSide .btn.ghost { padding: 9px 14px; font-size: 17px; }
+.mfoot { position: absolute; left: 70px; top: 892px; width: 990px; font-size: 17px; color: var(--text3); }
+#askText { white-space: pre-line; } .ask-btns.tall { flex-direction: column; align-items: stretch; gap: 10px; } .ask-btns.tall .btn { justify-content: flex-start; } .ask-btns.tall .btn.plate { justify-content: flex-start; }
+#mSide .how { color: #fff; font-weight: 600; border-left: 3px solid var(--red); padding-left: 10px; margin: 10px 0; } #mSide .cap { font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin: 10px 0 2px; } #mSide .txt.less { -webkit-line-clamp: 4; }

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 #include "tm_hud_layout.h"
 #include <algorithm>
 #include <cmath>
@@ -124,12 +125,12 @@ Places hud_places(const Scene& sc, const Set& set, int v) {
 
 Box view_box(int lay, int v) { const Lay L = lay_of(lay); return { L.at[v][0], L.at[v][1], L.at[v][0] + L.w, L.at[v][1] + L.h }; }
 
-Panel panel_places(const Set& set, int v) {
+Panel panel_places(const Set& set, int v, double under) {
     static const Box radar[2] = { { 1025, 3, 1276, 133 }, { 2, 363, 254, 493 } }, list[2] = { { 1023, 174, 1206, 299 }, { 72, 534, 255, 659 } };
     const double dx = std::max(0., set.sides) / 100 * 1024, dy = std::max(0., set.tb) / 100 * 360;
-    const double s = std::min({ set.size / 100, (256 - 5 - dx) / 251, (357 - dy) / 296 }), px = v ? 254 : 1025, py = v ? 363 : 3;      // the panel is as wide as the radar in it: never larger
+    const double s = std::min({ set.size / 100, (256 - 5 - dx) / 251, (357 - dy) / (296 + under) }), px = v ? 254 : 1025, py = v ? 363 : 3;      // the panel is as wide as the radar in it: never larger
     const Move t = { s, px * (1 - s), py * (1 - s) + (v ? 0 : dy) };
-    return { t, moved(t, radar[v]), moved(t, list[v]) };
+    return { t, moved(t, radar[v]), moved(t, by(list[v], 0, under)) };
 }
 
 // The big map is never larger than in the game. Parts that have moved in would run into it: it gets smaller, down to three quarters; what is still in its way then goes back towards the
@@ -174,7 +175,8 @@ std::vector<Shut> display_boxes(const Scene& sc, const Set& set, int dead, int g
     for (int v = 0; v < L.views; v++) if (v != dead && v != gone) for (int i = 0; i < pl[v].n; i++) add(pl[v].item[i].now, L.at[v][0], L.at[v][1]);
     if (sc.lay == 2) for (int v = 0; v < 2; v++) if (v != dead && v != gone) {
         static const Box lives[2] = { { 1033, 135, 1172, 157 }, { 109, 495, 248, 517 } };      // the line of last man standing in the panel
-        const Panel p = panel_places(set, v); add(p.radar, 0, 0); add(p.list, 0, 0); if (sc.parts & (1u << LIVES)) add(moved(p.t, lives[v]), 0, 0); }
+        static const Box cage[2] = { { 1060, 133, 1246, 220 }, { 16, 493, 220, 580 } };                  // OUT OF CAGE, GRACE PERIOD, RING ACTIVE
+        const Panel p = panel_places(set, v, sc.under); add(p.radar, 0, 0); if (sc.under > 0) add(moved(p.t, cage[v]), 0, 0); add(p.list, 0, 0); if (sc.parts & (1u << LIVES)) add(moved(p.t, lives[v]), 0, 0); }
     if (sc.lay != 1) add({ 594, 347, 684, 373 }, 0, 0);                                         // the timer on the line between the views
     if (sc.lay != 1) for (int v = 0; v < L.views; v++) if (v != dead && v != gone) add(moved(pl[v].t[BR], text_def(sc.lay, KILL_STREAK).box), L.at[v][0], L.at[v][1], true);
     if (dead >= 0) for (const Box& b : { Box{ 140, 14, 538, 324 }, Box{ 66, 338, 576, 357 } }) add(b, L.at[dead][0], L.at[dead][1]);      // the box RESPAWN and its line of keys

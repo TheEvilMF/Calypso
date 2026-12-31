@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_upscale_motion.c: see rsx_upscale_motion.h. */
 #include "rsx_upscale_motion.h"
 #include <immintrin.h>
@@ -150,6 +151,13 @@ int upm_taken(const upm_state* s, uint8_t of[UPM_NUMBERS])
 {
     for (int n = s->next + 1; n < UPM_NUMBERS; n++) of[n] = s->title[n] ? (uint8_t)n : s->f[s->cur].d[s->first[n]].number;
     return UPM_NUMBERS - 1 - s->next;
+}
+
+int upm_world(const upm_state* s, uint32_t world[UPM_NUMBERS / 32])
+{
+    int all = 0; memset(world, 0, UPM_NUMBERS / 8);
+    for (int n = s->next + 1; n < UPM_NUMBERS; n++) if (!s->title[n] && !s->f[s->cur].d[s->first[n]].number) { world[n >> 5] |= 1u << (n & 31); all++; }
+    return all;
 }
 
 /* How far apart two pictures of a thing are, in pixels: its origin and six points a foot and a half from it. Points at the camera are left out. */

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_evil_pack.h: what the third recipe of the Evil HD pack brings besides colour pictures (tools/evilhd/recipe3.h). Part of rsx_live_draw.c.
  *
  * alias.txt in the pack, "<small> <full>" a line: the game keeps most of a level's textures at half their size (the .vram) and streams the full ones in

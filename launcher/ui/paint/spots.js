@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Where a picture is really SEEN on this car: free paint under it, nothing in front of it. metal: the paint goes over bare metal and rust too (layer "original", trim), so there is room on those as well. places.js gives the frames of the panels; this looks at them with rays, so that a skull never lands on a window, on bare metal, behind a wheel or under a gun.
 //   const S = spots(P);  S.best('side', w / h, { near: 'door', most: .9 }) -> { at, out, up, size, cover } or null        roles: side (right side), hood, roof, trunk, nose, tail
 import { V } from './engine/gl.js'; import { places } from './engine/places.js'; import { TABLE } from './engine/panels.js'; import { Picker } from './view/cvm.js';

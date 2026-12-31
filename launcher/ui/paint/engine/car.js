@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The car as the paint engine needs it: triangles sorted by side sheet ("slice"), seam fins, islands, sharp edges, BVH.
 // Input (made on the player's PC from the player's own files): pos, nrm, uv (float32), idx (uint32), parts [{first,count,paint,...}]
 import { V } from './gl.js';

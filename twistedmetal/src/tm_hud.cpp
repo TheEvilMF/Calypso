@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The match HUD at the player's size and distances (PC SETTINGS, page HUD; design: our notes 2-4).
  *
@@ -25,6 +26,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include "tm_cage.h"
+#include "tm_watch.h"
 #include "tm_guest.h"
 #include "tm_hud.h"
 #include "tm_page.h"
@@ -49,7 +52,7 @@ int view_in(uint32_t hud) { return (int)(vm_read32(hud + 0x98u) & 3u); }
 
 /* The groups of the layout first, then what changes its group with the number of players, then the texts of the moment. */
 enum Slot { RADAR_AT = GROUPS, TIMER_AT, LIST_AT, SCORES_AT, LEADERS_AT, RESPAWNS_AT }; constexpr int TEXT_AT = RESPAWNS_AT + 1, SLOTS = TEXT_AT + TEXTS;
-struct Look { float size, sides, tb, shape, arena[4]; int lay, players; unsigned parts, map; };      /* everything the places hang on */
+struct Look { float size, sides, tb, shape, arena[4]; int lay, players; unsigned parts, map; float under; };      /* everything the places hang on */
 
 std::atomic<uint32_t> s_want{ 0 };        /* the player's values, packed; 0 = the game's own */
 std::atomic<bool> s_board_want{ false };  /* the page HUD lies over the match */
@@ -73,9 +76,11 @@ Scene picture(int lay, float shape)      /* shape: height / width of the game's 
 {
     Scene s; s.lay = lay; if (lay == 1 && shape > .2f && shape < .5620f) s.wide = 720 / shape; else if (lay == 1 && shape > .5630f && shape < 1.f) s.high = 1280 * shape; return s;
 }
+constexpr float CAGE_LINES = 46;           /* two players, ELECTRIC CAGE online: the title made its three lines for the story, which has no list of the leaders under the radar; it covered the third, RING ACTIVE */
+bool cage_in_two() { return tm_cage_on() && layout() == 2; }
 Look look()
 {
-    Look l; memset(&l, 0, sizeof l); unpack(s_want.load(std::memory_order_relaxed), l); l.lay = layout(); l.shape = rf(SHAPE); l.players = vm_read8(MANAGER); l.parts = s_parts;
+    Look l; memset(&l, 0, sizeof l); unpack(s_want.load(std::memory_order_relaxed), l); l.lay = layout(); l.shape = rf(SHAPE); l.players = vm_read8(MANAGER); l.parts = s_parts; l.under = cage_in_two() ? CAGE_LINES : 0;
     for (int p = 0; p < l.players && p < 4; p++) { const uint32_t h = hud_of(p); if (!big_map(h)) continue;
         const int v = view_in(h); const float a = rf(h + RADAR_PART + 0x1C4u) / rf(h + RADAR_PART + 0x1C8u); l.map |= 1u << v; l.arena[v] = a > .1f && a < 10.f ? a : 1.f; }
     return l;
@@ -84,7 +89,7 @@ void lay_texts(int v, const Move* left_messages = nullptr);
 Move on_canvas(const Move& m, const Box& view) { return { m.s, view.x0 * (1 - m.s) + m.x, view.y0 * (1 - m.s) + m.y }; }
 void lay_out(const Look& l)
 {
-    const Set set = { l.size, l.sides, l.tb }; Scene sc = picture(l.lay, l.shape); sc.parts = l.parts;
+    const Set set = { l.size, l.sides, l.tb }; Scene sc = picture(l.lay, l.shape); sc.parts = l.parts; sc.under = l.under;
     s_look = l; s_scene = sc;
     for (int v = 0; v < l.lay; v++) {
         const Box view = view_box(l.lay, v); const bool map = l.map >> v & 1; Move* at = s_at[v]; Move big, beside;
@@ -94,9 +99,9 @@ void lay_out(const Look& l)
             beside = on_canvas({ s, m.messages.x0 - s * (W / 2 + .4 * H * l.arena[v] + 10), m.messages.y1 - s * low }, view); }
         else s_place[v] = hud_places(sc, set, v);
         const Places& p = s_place[v]; for (int g = 0; g < GROUPS; g++) at[g] = p.has[g] ? on_canvas(p.t[g], view) : Move{};
-        const bool side = l.lay == 2; const Move panel = side ? panel_places(set, v).t : Move{};      /* two players: the black panel beside the view */
+        const bool side = l.lay == 2; const Move panel = side ? panel_places(set, v, l.under).t : Move{};      /* two players: the black panel beside the view */
         at[RADAR_AT] = map ? big : side ? panel : at[TL]; at[TIMER_AT] = l.lay == 1 ? at[BL] : Move{}; at[LIST_AT] = side ? panel : at[LM]; at[SCORES_AT] = side ? panel : at[RM];
-        at[LEADERS_AT] = side ? panel : l.lay == 1 ? at[BL] : Move{}; at[RESPAWNS_AT] = side ? panel : l.lay == 1 ? at[BL] : at[LM];
+        at[LEADERS_AT] = side ? Move{ panel.s, panel.x, panel.y + panel.s * l.under } : l.lay == 1 ? at[BL] : Move{}; at[RESPAWNS_AT] = side ? panel : l.lay == 1 ? at[BL] : at[LM];
         lay_texts(v, map ? &beside : nullptr);
     }
 }
@@ -113,7 +118,7 @@ void tell()
 {
     TmHudNow n; const unsigned long long t = GetTickCount64(); n.scene = s_scene; n.set = { s_look.size, s_look.sides, s_look.tb }; n.gone = s_look.lay == 4 && s_look.players == 3 ? 3 : -1; n.map = s_look.map; n.board = s_board;
     for (int v = 0; v < 4; v++) { if (s_seen[v] && t - s_seen[v] < 120) n.shown |= 1u << v; n.shape[v] = s_look.arena[v] > 0 ? s_look.arena[v] : 1; n.window[v] = s_window[v]; }
-    const auto same = [](const TmHudNow& a, const TmHudNow& b) { return a.scene.lay == b.scene.lay && a.scene.parts == b.scene.parts && a.scene.wide == b.scene.wide && a.scene.high == b.scene.high && a.set.size == b.set.size && a.set.sides == b.set.sides && a.set.tb == b.set.tb
+    const auto same = [](const TmHudNow& a, const TmHudNow& b) { return a.scene.lay == b.scene.lay && a.scene.parts == b.scene.parts && a.scene.under == b.scene.under && a.scene.wide == b.scene.wide && a.scene.high == b.scene.high && a.set.size == b.set.size && a.set.sides == b.set.sides && a.set.tb == b.set.tb
         && a.shown == b.shown && a.gone == b.gone && a.map == b.map && a.board == b.board && !memcmp(a.shape, b.shape, sizeof a.shape) && !memcmp(a.window, b.window, sizeof a.window); };
     if (same(n, s_now_out)) return;      /* only this thread writes it */
     AcquireSRWLockExclusive(&s_lock); n.serial = s_now_out.serial + 1; s_now_out = n; ReleaseSRWLockExclusive(&s_lock); tm_perf_wake();
@@ -252,7 +257,7 @@ void tm_hud_now(TmHudNow& now) { AcquireSRWLockShared(&s_lock); now = s_now_out;
 void tm_hud_frame(ppu_context* ctx)
 {
     s_frame++; if (!paused()) s_ran = s_frame;
-    const bool act = s_want.load(std::memory_order_relaxed) || tm_perf_on() || s_board_want.load(std::memory_order_relaxed) || s_board || s_leaving;
+    const bool act = s_want.load(std::memory_order_relaxed) || tm_perf_on() || s_board_want.load(std::memory_order_relaxed) || s_board || s_leaving || cage_in_two();
     if (!act && !s_act) return;
     s_act = act; s_now.of = nullptr; s_view = -1; board(ctx); lay_out_if_new();
     for (int v = 0; v < s_look.lay; v++) { Box b; if (!(s_look.map >> v & 1) && tm_perf_plate(v, b) != s_plate[v]) lay_texts(v); }
@@ -287,6 +292,7 @@ TITLE(006C10B4)      /* (rectangle): the scissor alone. The radar cuts its map w
 TITLE(000C8520) { if (vm_read32((uint32_t)ctx->gpr[3] + 0x98u) == 0) s_parts = 0; func_000C8520_lifted(ctx); }      /* (hud): a match begins */
 TITLE(00137320)      /* (hud): the loop over the parts of one player's HUD */
 {
+    if (tm_watch_bare()) { const uint32_t hud = (uint32_t)ctx->gpr[3]; if (vm_read8(hud + 2u)) { Frame f(ctx); f.call(0x00137588u, hud, 0); } return; }      /* he only watches: the title's own switch for all parts, the ones that stand in front of the camera too */      /* who only watches has no car: the pictures of tm_watch_draw.cpp instead */
     const Signs signs(ctx, view_in((uint32_t)ctx->gpr[3])); if (!s_act) { run(ctx, func_00137320_lifted); return; }
     const uint32_t from = written(); s_view = view_in((uint32_t)ctx->gpr[3]); run(ctx, func_00137320_lifted); if (written() != from) s_seen[s_view] = GetTickCount64(); s_view = -1;
 }
@@ -350,6 +356,7 @@ TITLE(001393E0)      /* (message, x, y, ..): one message of the match. What kind
 {
     static const struct { uint32_t from, view; int slot; } k[] = { { 0x60, 0x358, TEXT_AT + MSG_MIDDLE }, { 0xDD0, 0x6B0, TEXT_AT + MSG_LEFT }, { 0x28A8, 0x10B8, -1 }, { 0x6B98, 0x504, -1 }, { 0x7FB8, 0x504, TEXT_AT + MSG_LEFT }, { 0x93D8, 0x504, TEXT_AT + MSG_RIGHT }, { 0xA7F8, 0x504, -1 }, { 0xBC18, 0x85C, TEXT_AT + MSG_BARS } };
     const uint32_t entry = (uint32_t)ctx->gpr[3], off = entry - vm_read32(MESSAGES); Move m; int view = -1;
+    if (!(off >= 0xA7F8u && off < 0xBC18u) && tm_watch_bare()) return;      /* who watches has a list of his own for who killed whom, wins no points and has no side: only the large words in the middle, for everybody */
     for (const auto& e : k) if (off >= e.from && off < e.from + 4u * e.view) { view = (int)((off - e.from) / e.view); const int slot = e.from == 0xDD0u && vm_read32(entry + 0x1A0u) == 1u ? (int)BC : e.slot; if (slot >= 0) m = s_at[(off - e.from) / e.view][slot]; }
     const Signs signs(ctx, view); if (!s_act) { run(ctx, func_001393E0_lifted); return; }
     In in(ctx, m); run(ctx, func_001393E0_lifted);
@@ -393,8 +400,9 @@ TITLE(0017CBC8)      /* (object, view, ..): the small camera pictures and the mi
 
 /* The page HUD over a match */
 void tm_pause_pointer(ppu_context* ctx);      /* tm_menu_pointer.cpp: the mouse in the pause menu */
+void tm_door_pause(ppu_context* ctx, uint32_t page);      /* tm_door.cpp: the host's KICK PLAYER in it */
 TITLE(00463038) { if (!board_drawn(ctx)) { tm_pause_pointer(ctx); func_00463038_lifted(ctx); } }      /* (page): draws the pause page */
-TITLE(00467988) { if (!board_drawn(ctx)) { tm_pause_pointer(ctx); func_00467988_lifted(ctx); } }      /* the same online */
+TITLE(00467988) { if (!board_drawn(ctx)) { const uint32_t page = (uint32_t)ctx->gpr[3]; tm_pause_pointer(ctx); func_00467988_lifted(ctx); tm_door_pause(ctx, page); } }      /* the same online */
 TITLE(0015682C) { if (s_board && s_view >= 0) { Unpaused now; run(ctx, func_0015682C_lifted); } else func_0015682C_lifted(ctx); }      /* is the timer drawn: not while paused */
 TITLE(0040A050) { if (s_board && s_view >= 0) ctx->gpr[3] = 0; else func_0040A050_lifted(ctx); }      /* is a page open */
 TITLE(000C27FC) { if (!s_board) func_000C27FC_lifted(ctx); }      /* next and previous weapon from the controller: in the loop too */

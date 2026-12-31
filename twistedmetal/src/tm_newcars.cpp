@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The added cars (tm_newcars_list.h): who they are, and their files (the idea stands in tm_newcars.h). BCUS98106 1.06.
  *
@@ -24,8 +25,10 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "tm_eighteen.h"
 #include "tm_newcars.h"
 #include "tm_fullcars.h"
+#include "tm_test_env.h"
 #include "tm_newcars_rows.inc"
 #if __has_include("tm_newcars_set.h")
 #include "tm_newcars_set.h"      /* TM_NEWCARS_SET: the set of files this program was made with */
@@ -42,7 +45,7 @@ float (*tm_newcar_balance)(const char* name, float own, bool whole);
 #define ORIGINAL(X) do { func_##X##_lifted(ctx); drain(ctx); } while (0)
 
 namespace {
-constexpr uint32_t CARS = 0x012BB0F0u /* the vehicle of each of the 16 places */, PLAYERS = 0x01695380u, HERE = 0x01695300u /* the players at this PC, 4 pointers */, HERE_N = 0x01220A94u, MODE = 0x016519D5u;
+constexpr uint32_t CARS = 0x012BB0F0u /* the vehicle of each place */, PLAYERS = 0x01695380u, HERE = 0x01695300u /* the players at this PC, 4 pointers */, HERE_N = 0x01220A94u, MODE = 0x016519D5u;
 constexpr uint32_t V_NUMBER = 0x68u, V_ROW = 0x6Cu, V_STATE = 0x8Cu /* 4: its files are in */, P_WANT = 0x124u /* the car he chose */, P_HAS = 0x138u /* the one that was made */;
 
 /* ---- the list ---- */
@@ -54,11 +57,13 @@ constexpr TmNewCarEntry UNKNOWN = { .number = 0, .show = 0, .lender = 910, .file
 TmNewCar s_cars[TM_NEWCARS_MOST]; uint8_t s_k_of[TM_ROWS]; char16_t s_test_names[TM_ROWS][10];
 void put_car(uint32_t k, uint32_t number, const TmNewCarEntry& e, uint32_t like)
 {
-    const TmNewCarRows& r = rows_of(like); s_cars[k] = { number, k, e.lender, &e, like, e.file, e.pre, 2, tm_is_number(r.size) ? r.size : 1.f, r.health, r.recharge, e.name, false, 0, 0, ~0u, false }; s_k_of[number - 900u] = (uint8_t)k;
+    const TmNewCarRows& r = rows_of(like); s_cars[k] = { number, k, e.lender, &e, like, e.file, e.pre, 2, tm_is_number(r.size) ? r.size : 1.f, r.health, r.recharge, e.name, false, 0, 0, false }; s_k_of[number - 900u] = (uint8_t)k;
 }
+bool s_all;      /* TM_NEWCARS_ALL=1, only in our own builds: cars that are not finished are in the list, too */
 uint32_t make_list()
 {
-    memset(s_k_of, 0xFF, sizeof s_k_of); uint32_t n = 0; for (uint32_t i = 0; i < TM_NEWCARS; i++) { s_rows[i] = rows_of(i); put_car(n++, k_newcar_list[i].number, k_newcar_list[i], i); }
+    if (const char* a = tm_test_env("TM_NEWCARS_ALL"); a && *a && *a != '0') s_all = true, fprintf(stderr, "[newcars] a test: cars that are not finished are in the list\n");
+    memset(s_k_of, 0xFF, sizeof s_k_of); uint32_t n = 0; for (uint32_t i = 0; i < TM_NEWCARS; i++) { s_rows[i] = rows_of(i); if (k_newcar_list[i].out && !s_all) continue; put_car(n++, k_newcar_list[i].number, k_newcar_list[i], i); }
     if (const char* s = getenv("TM_CAR_STANDINS")) for (uint32_t turn = 0; *s;) {
         char* e; const unsigned long row = strtoul(s, &e, 10); if (e == s) break; unsigned long like = turn++ % (TM_NEWCARS < 5u ? TM_NEWCARS : 5u); if (*e == ':') like = strtoul(e + 1, &e, 10); s = *e == ',' ? e + 1 : e;
         if (row < 25u || row >= TM_ROWS || like >= TM_NEWCARS) { fprintf(stderr, "[newcars] no stand-in under row %lu: rows 25..127, cars 0..%u\n", row, TM_NEWCARS - 1u); continue; }
@@ -72,8 +77,6 @@ uint32_t make_list()
 uint32_t tm_newcars_n = make_list();
 uint32_t tm_newcar_k(uint32_t type) { const uint32_t k = type - 900u < TM_ROWS ? s_k_of[type - 900u] : 0xFFu; return k == 0xFFu ? ~0u : k; }
 uint32_t tm_newcar_type(uint32_t k) { return k < TM_NEWCARS_MOST && s_cars[k].entry ? s_cars[k].type : 0; }
-uint32_t tm_newcar_show(uint32_t k) { return k < tm_newcars_n ? s_cars[k].show : ~0u; }
-uint32_t tm_newcar_menu_row(uint32_t k) { return tm_newcar_show(k) != ~0u ? s_cars[k].show : k < TM_NEWCARS_MOST ? s_cars[k].lender - 900u : 10u; }
 uint32_t tm_newcar_rows_end(void) { static const uint32_t end = [] { uint32_t e = 28u; for (uint32_t k = 0; k < tm_newcars_n; k++) e = std::max(e, s_cars[k].type - 900u + 1u); return e; }(); return end; }
 const TmNewCarRows& tm_newcar_rows(uint32_t k) { return k < TM_NEWCARS_MOST && s_cars[k].like < OWN_ROWS ? s_rows[s_cars[k].like] : NO_ROWS; }
 
@@ -123,7 +126,7 @@ void balance()
 }
 
 uint32_t player_at(uint32_t n) { return PLAYERS + 0x200u * n; }
-uint32_t vehicle_at(uint32_t place) { return place < 16u ? vm_read32(CARS + 4u * place) : 0; }
+uint32_t vehicle_at(uint32_t place) { return place < TM_DRIVERS ? vm_read32(CARS + 4u * place) : 0; }
 uint32_t r(const ppu_context* ctx, int i) { return (uint32_t)ctx->gpr[i]; }
 struct Lent {      /* bytes of the game's that say something else for the time of one call */
     uint32_t a, n; uint8_t was[8];
@@ -203,15 +206,14 @@ void find_files(bool test)
                 const uintmax_t n = fs::file_size(dir / car / path, ec); if (ec) got[k].why = std::string(path) + " is missing"; else if (n != len) got[k].why = std::string(path) + " has " + std::to_string(n) + " bytes, not " + std::to_string(len);
                 take(k, path, rest, large); } }
         if (!good || end != lines || set != TM_NEWCARS_SET) { fprintf(stderr, "[newcars] left out: %s (set %08X, this program's %08X)\n", good && end == lines ? "the files belong to another version" : "the list of the files is not whole", set, (unsigned)TM_NEWCARS_SET); return; } }
-    uint64_t ui[2] = {};
     for (uint32_t i = 0; i < TM_NEWCARS; i++) {
-        Got& g = got[i]; const TmNewCarEntry& e = k_newcar_list[i]; if (g.files.empty()) continue;
+        Got& g = got[i]; const TmNewCarEntry& e = k_newcar_list[i]; if (g.files.empty() || (e.out && !s_all)) continue;
         if (g.why.empty() && !(g.near_ && g.far_)) g.why = "a model is missing";
         if (!g.why.empty()) { fprintf(stderr, "[newcars] %s left out: %s\n", e.file, g.why.c_str()); continue; }
         for (uint32_t k = 0; k < tm_newcars_n; k++) if (TmNewCar& c = s_cars[k]; c.like == i) {
-            c.files = true; if (c.test || !e.show || !g.ui[0]) continue;      /* the menus show his lender's model */
-            if (ui[0] + g.ui[0] > 12000000u || ui[1] + g.ui[1] > 50000000u) { fprintf(stderr, "[newcars] %s: no room for his model in the menus, they show car %u's\n", e.file, c.lender); continue; }
-            ui[0] += g.ui[0]; ui[1] += g.ui[1]; c.ui_main = (uint32_t)g.ui[0]; c.ui_video = (uint32_t)g.ui[1]; c.show = e.show; }
+            c.files = true; if (!g.ui[0]) continue;
+            if (g.ui[0] > TM_NEWCAR_UI_MAIN || g.ui[1] > TM_NEWCAR_UI_VIDEO) { fprintf(stderr, "[newcars] %s: his model for the menus is too large (%llu + %llu bytes, %u + %u are allowed): his place stays empty\n", e.file, (unsigned long long)g.ui[0], (unsigned long long)g.ui[1], TM_NEWCAR_UI_MAIN, TM_NEWCAR_UI_VIDEO); continue; }
+            c.ui_main = (uint32_t)g.ui[0]; c.ui_video = (uint32_t)g.ui[1]; }
         bool large = false; for (auto& f : g.files) if (!f.first.compare(0, 3, "hd/")) large = true; else s_files.emplace(std::move(f.first), std::move(f.second));
         if (large) s_large.push_back(text_of(dir / e.file / "hd"));
         fprintf(stderr, "[newcars] %s: %zu files\n", e.file, g.files.size()); }
@@ -219,9 +221,10 @@ void find_files(bool test)
 
 }   // namespace
 bool tm_newcar_file(const std::string& key) { return s_files.count(key) != 0; }      /* the list is made once at the start */
+fs::path tm_newcars_folder(void) { return folder(false); }      /* tm_files.cpp */
 namespace {
 /* ---- tests: other cars than the chosen ones ---- */
-const char *s_me, *s_bots; struct { uint32_t was, now; } s_put[16];
+const char *s_me, *s_bots; struct { uint32_t was, now; } s_put[TM_DRIVERS];
 /* the letter for place i of a line of letters; @<file>: of what stands in the file at this moment (only letters count, so any editor will do) */
 char test_letter(const char* s, uint32_t i)
 {
@@ -243,15 +246,15 @@ uint32_t test_choice(uint32_t n, uint32_t want)
 }
 void test_note()      /* the caller of 1DAD9C has written the number it asked for: put right before anybody looks */
 {
-    for (uint32_t n = 0; n < 16; n++) if (const uint32_t p = player_at(n); s_put[n].now && vm_read32(p + P_WANT) == s_put[n].was && vm_read32(p + P_HAS) == s_put[n].was) { vm_write32(p + P_WANT, s_put[n].now); vm_write32(p + P_HAS, s_put[n].now); s_put[n].now = 0; }
+    for (uint32_t n = 0; n < TM_DRIVERS; n++) if (const uint32_t p = player_at(n); s_put[n].now && vm_read32(p + P_WANT) == s_put[n].was && vm_read32(p + P_HAS) == s_put[n].was) { vm_write32(p + P_WANT, s_put[n].now); vm_write32(p + P_HAS, s_put[n].now); s_put[n].now = 0; }
 }
 
-bool taken(uint32_t type) { for (uint32_t p = PLAYERS; p < player_at(16); p += 0x200u) if (vm_read32(p + 0x170u) && vm_read32(p + P_WANT) == type) return true; return false; }      /* somebody in the match has this car */
+bool taken(uint32_t type) { for (uint32_t p = PLAYERS; p < player_at(TM_DRIVERS); p += 0x200u) if (vm_read32(p + 0x170u) && vm_read32(p + P_WANT) == type) return true; return false; }      /* somebody in the match has this car */
 /* One of ours for a computer driver, as often as each of the game's own; 0: the game's draw stays. */
 uint32_t draw(uint32_t games)
 {
     static uint32_t x = (uint32_t)std::chrono::steady_clock::now().time_since_epoch().count() | 1u; uint32_t mine[TM_NEWCARS_MOST], n = 0;
-    for (uint32_t k = 0; k < tm_newcars_n; k++) if (const TmNewCar& c = s_cars[k]; c.files && !taken(c.type)) mine[n++] = c.type;
+    for (uint32_t k = 0; k < tm_newcars_n; k++) if (const TmNewCar& c = s_cars[k]; tm_newcar_may(c.type) && !taken(c.type)) mine[n++] = c.type;
     if (!n) return 0;
     x ^= x << 13; x ^= x >> 17; x ^= x << 5; const uint32_t i = x % (games + n); return i < n ? mine[i] : 0;
 }
@@ -263,11 +266,11 @@ void name_of(ppu_context* ctx, uint32_t vehicle) { if (const TmNewCar* c = tm_ne
 const TmNewCar* tm_newcar(uint32_t type) { const uint32_t k = tm_newcar_k(type); return k < TM_NEWCARS_MOST ? &s_cars[k] : nullptr; }
 const TmNewCar* tm_newcar_of(uint32_t v) { const uint32_t at = v ? vm_read32(v + V_ROW) - TM_NEWCAR_FAR : ~0u, k = at >> 3; return k < TM_NEWCARS_MOST && !(at & 7u) && s_cars[k].entry ? &s_cars[k] : nullptr; }
 bool tm_newcar_there(uint32_t type) { const TmNewCar* c = tm_newcar(type); return c && c->files; }
-void tm_newcar_no_model(uint32_t k, const char* why) { if (k < tm_newcars_n && s_cars[k].show != ~0u) { s_cars[k].show = ~0u; s_cars[k].ui_main = s_cars[k].ui_video = 0; fprintf(stderr, "[newcars] %s: the menus show car %u in his place: %s\n", s_cars[k].file, s_cars[k].lender, why); fflush(stderr); } }
+bool tm_newcar_may(uint32_t type) { const TmNewCar* c = tm_newcar(type); return c && (c->files || (s_all && c->entry->out)); }
 
 void tm_newcars_install(void)
 {
-    const char *me = getenv("TM_NEWCAR"), *bots = getenv("TM_NEWCAR_BOTS"); if (me && *me) s_me = me; if (bots && *bots) s_bots = bots;
+    const char *me = tm_test_env("TM_NEWCAR"), *bots = tm_test_env("TM_NEWCAR_BOTS"); if (me && *me) s_me = me; if (bots && *bots) s_bots = bots;
     find_files(s_me || s_bots);
     if (!s_files.empty()) { s_next = ppu_fs_path_hook; ppu_fs_path_hook = on_path; }
     tm_newcars_menu_start(); tm_newcars_paint_start(); tm_newcars_crew_start(); tm_newcars_sound_start(); tm_newcar_special_start();
@@ -295,7 +298,7 @@ LIFTED(001DAD9C);
 void func_001DAD9C(ppu_context* ctx)
 {
     const uint32_t mgr = r(ctx, 3), n = r(ctx, 5) & 0xFFu;
-    if (n > 15u) { static int said; if (said++ < 8) { fprintf(stderr, "[newcars] a car for place %u of 0..15: refused\n", n); fflush(stderr); } ctx->gpr[3] = 0; return; }      /* it would be built over other memory */
+    if (n >= TM_DRIVERS) { static int said; if (said++ < 8) { fprintf(stderr, "[newcars] a car for place %u of 0..%u: refused\n", n, TM_DRIVERS - 1); fflush(stderr); } ctx->gpr[3] = 0; return; }      /* it would be built over other memory */
     tm_fullcars_room();
     const uint32_t want = test_choice(n, r(ctx, 4)), v = vehicle_at(vm_read8(player_at(n) + 0x168u)); const TmNewCar *is = tm_newcar(want), *has = tm_newcar_of(v);
     if (has && vm_read32(v + V_NUMBER) == has->type) vm_write32(v + V_NUMBER, has->lender);      /* 4E9098, 59178 below */
@@ -341,16 +344,17 @@ LIFTED(001CA538);
 void func_001CA538(ppu_context* ctx)      /* a car is lost: the program counts them by number, for the limits of a room; ours would count for the lender */
 {
     const uint32_t v = r(ctx, 3); const TmNewCar* c = tm_newcar_of(v); if (!c) { ORIGINAL(001CA538); return; }
-    const uint32_t i = c->lender - 900u, place = vm_read8(v + 0x4F54u) & 15u, mode = vm_read8(MODE), team = mode >= 3u && mode <= 8u ? vm_read32(player_at(place) + 0x50u) & 1u : 0;
-    const uint32_t a = 0x0160915Bu + 16u * i + place, b = 0x016092EBu + 2u * i + team; const uint8_t was_a = vm_read8(a), was_b = vm_read8(b);
+    const uint32_t i = c->lender - 900u, place = vm_read8(v + 0x4F54u) & (TM_TAKEN_ROW - 1u), mode = vm_read8(MODE), team = mode >= 3u && mode <= 8u ? vm_read32(player_at(place) + 0x50u) & 1u : 0;
+    const uint32_t a = TM_AT_TAKEN + TM_TAKEN_ROW * i + place, b = 0x016092EBu + 2u * i + team; const uint8_t was_a = vm_read8(a), was_b = vm_read8(b);
     ORIGINAL(001CA538); vm_write8(a, was_a); vm_write8(b, was_b);
 }
-LIFTED(00295EB0);
+LIFTED(00295EB0); void tm_name_check(ppu_context* ctx);      /* tm_name.cpp */
 void func_00295EB0(ppu_context* ctx)      /* (player, name): a computer driver is called like his car. Three places ask for that, each with a table of its own that ends behind the game's cars: a guest's 0x04 (272688: F38074 + 16 x five bits), 2C3C60 (F47320 + 4 x number) and 2C766C (F48194 + 4 x row) */
 {
+    tm_name_check(ctx);
     if (const TmNewCar* c = tm_newcar(vm_read32(r(ctx, 3) + P_WANT))) {
         const uint32_t name = r(ctx, 4), from = (uint32_t)ctx->lr; bool car = from - 0x00272688u < 0x1520u || from - 0x002C3C60u < 0x254u || name - 0x00F38074u < 32u * 16u; for (uint32_t i = 0; i < 25 && !car; i++) car = name == vm_read32(0x00F48194u + 4u * i);
-        const uint32_t row = (name - 0x00F38074u) / 16u; if (from == 0x0005D988u && row < 32u && row != c->type - 900u && row != c->lender - 900u) { const uint32_t n = (r(ctx, 3) - PLAYERS) / 0x200u, v = n < 16u ? vm_read32(CARS + 4u * n) : 0; car = v && vm_read16(v + 4u) == 2u && tm_newcar_of(v) == c; }      /* an opponent of the story, named by his vehicle's row: the choice is still that of a computer driver of the last match (the Health Semi was called Mr. Slam). With 16 in a room the Semi shares the last one's record: while that one drives his car he keeps his name */
+        const uint32_t row = (name - 0x00F38074u) / 16u; if (from == 0x0005D988u && row < 32u && row != c->type - 900u && row != c->lender - 900u) { const uint32_t n = (r(ctx, 3) - PLAYERS) / 0x200u, v = n < TM_DRIVERS ? vm_read32(CARS + 4u * n) : 0; car = v && vm_read16(v + 4u) == 2u && tm_newcar_of(v) == c; }      /* an opponent of the story, named by his vehicle's row: the choice is still that of a computer driver of the last match (the Health Semi was called Mr. Slam). With 16 in a room the Semi shares the last one's record: while that one drives his car he keeps his name */
         if (car) ctx->gpr[4] = TM_NC_NAMES + 0x20u * c->k; }
     ORIGINAL(00295EB0);
 }
@@ -399,7 +403,7 @@ LIFTED(002B30FC); LIFTED(002AA680); LIFTED(00182A08);
 void func_002B30FC(ppu_context* ctx) { if (tm_newcar(r(ctx, 4))) ctx->gpr[3] = 0; else ORIGINAL(002B30FC); }                             /* (., number): is he limited in this room? no */
 void func_002AA680(ppu_context* ctx) { if (tm_newcar(900u + r(ctx, 5))) ctx->gpr[3] = 1; else ORIGINAL(002AA680); }                     /* (., place, number - 900, side): are there any left? always */
 bool tm_newcars_not_here = false;
-void func_00182A08(ppu_context* ctx) { if (const TmNewCar* c = tm_newcar(r(ctx, 3))) ctx->gpr[3] = c->files && !tm_newcars_not_here ? 0 : 1; else ORIGINAL(00182A08); }      /* (number, .): is he locked? without his files he is, and in no menu */
+void func_00182A08(ppu_context* ctx) { if (const TmNewCar* c = tm_newcar(r(ctx, 3))) ctx->gpr[3] = tm_newcar_may(c->type) && !tm_newcars_not_here ? 0 : 1; else ORIGINAL(00182A08); }      /* (number, .): is he locked? without his files he is, and in no menu */
 void tm_newcars_team(ppu_context* ctx) { if (const TmNewCar* c = tm_newcar(vm_read32(r(ctx, 30) + P_WANT))) ctx->gpr[4] = c->type - 900u; }      /* sides are changed: ours stays; the original takes Death Warrant for a car it does not find */
 
 /* The rules of a room by row: how many are left on each side, how many may have one, how many have one. The program counts for its own 25 rows; its pages read ours, 128 long, which are filled here right before each of the five readers
@@ -409,7 +413,7 @@ static void room_rules()
 {
     for (uint32_t i = 0; i < 50u; i++) { vm_write8(TM_ROW_FREE + i, vm_read8(0x01609110u + i)); vm_write8(TM_ROW_USED + i, vm_read8(0x0160931Du + i)); if (i < 25u) vm_write8(TM_ROW_MOST + i, vm_read8(0x01609142u + i)); }
     const auto set = [](uint32_t row, bool there) { for (uint32_t side = 0; side < 2u; side++) vm_write8(TM_ROW_FREE + 2u * row + side, there), vm_write8(TM_ROW_USED + 2u * row + side, 0); vm_write8(TM_ROW_MOST + row, there ? 16 : 0); };
-    for (uint32_t k = 0; k < TM_NEWCARS_MOST; k++) if (const uint32_t type = tm_newcar_type(k)) set(type - 900u, s_cars[k].files);
+    for (uint32_t k = 0; k < TM_NEWCARS_MOST; k++) if (const uint32_t type = tm_newcar_type(k)) set(type - 900u, tm_newcar_may(type));
 }
 LIFTED(002B211C);
 void func_002B211C(ppu_context* ctx) { ORIGINAL(002B211C); room_rules(); }      /* makes them anew; three of the pages call it first and read behind it. The others see what a frame began with */
@@ -417,7 +421,7 @@ void func_002B211C(ppu_context* ctx) { ORIGINAL(002B211C); room_rules(); }      
 void func_004448C8(ppu_context* ctx)
 {
     const uint32_t page = r(ctx, 3), i = r(ctx, 5);
-    if ((r(ctx, 4) & 0xFFu) && i < TM_ROWS && tm_newcar_there(900u + i) && vm_read32(HERE_N) <= 1u) {
+    if ((r(ctx, 4) & 0xFFu) && i < TM_ROWS && tm_newcar_may(900u + i) && vm_read32(HERE_N) <= 1u) {
         { Frame f(ctx); f.call(0x005F1DB8u, vm_read32(page + 0x810u), i); vm_write32(page + 0x1EE8u, i); f.call(0x004444ACu, page, i, ~0u); }
         if (const uint32_t p = vm_read32(HERE); p && vm_read32(p + P_WANT) == 900u + i) ctx->gpr[4] = 0; }
     ORIGINAL(004448C8);
@@ -425,7 +429,7 @@ void func_004448C8(ppu_context* ctx)
 void func_004BDBE4(ppu_context* ctx)
 {
     const uint32_t page = r(ctx, 3), i = r(ctx, 5);
-    if ((r(ctx, 4) & 0xFFu) && i < TM_ROWS && tm_newcar_there(900u + i)) {
+    if ((r(ctx, 4) & 0xFFu) && i < TM_ROWS && tm_newcar_may(900u + i)) {
         uint32_t here; { Frame f(ctx); here = f.call(vm_read32(vm_read32(vm_read32(page) + 0x60u)), page); f.call(0x005F1DB8u, vm_read32(page + 0x100u), i); f.call(0x004BD8B8u, page, i); }
         if (const uint32_t p = here < 4u ? vm_read32(HERE + 4u * here) : 0; p && vm_read32(p + P_WANT) == 900u + i) ctx->gpr[4] = 0; }
     ORIGINAL(004BDBE4);

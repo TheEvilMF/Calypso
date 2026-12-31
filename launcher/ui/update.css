@@ -1,3 +1,4 @@
+/* Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE. */
 /* a newer Calypso (update.js): where "New in this version" stands, no higher than that, the buttons beside it */
 .news.upd { width: 960px; display: flex; gap: 34px; align-items: flex-end; } .news.upd > div:first-child { width: 640px; } .news.upd h4 { font-size: 20px; } .news.upd ul { margin: 0; padding: 0; } .news.upd p { font-size: 17px; color: #ddd3c8; margin: 5px 0; line-height: 1.4; }
 .news.upd .pbar { position: relative; height: 8px; margin: 10px 0; } .news.upd .upd-btns { display: flex; gap: 18px; align-items: center; } .news.upd .btn { white-space: nowrap; }

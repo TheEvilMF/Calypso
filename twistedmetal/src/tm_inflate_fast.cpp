@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The quick way through tm_inflate (tm_inflate.cpp): the same result, by tables instead of bit by bit, about four times faster. The menus' archive alone is
  * 183 MB at every start.
  *

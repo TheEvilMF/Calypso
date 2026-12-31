@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * PC SETTINGS, the page GAME: LANGUAGE (the disc has all texts and voices in English, French and Spanish; until now the game took Windows' language and
  * nobody could choose), and QUIT THE GAME: the way out for a player with a controller, who had only Alt+F4 and the window's X. TM_ROWS_GAME=0: without the two.

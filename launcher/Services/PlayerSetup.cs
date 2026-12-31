@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -45,18 +46,39 @@ public static class PlayerSetup
     public static bool WasDone => File.Exists(DoneFile);
 
     /// <summary>What the setup reads: his disc, or, when all of it was copied long ago, the copy. After an update nobody has to look for his disc image or its key again.</summary>
-    static string Source(string path) => WasDone && File.Exists(Path.Combine(Paths.Root, "setup", "disc.done")) && Paths.DiscRoot != null ? Paths.VfsRoot : path;
+    static string Source(string path) => WasDone && File.Exists(DiscList) && Paths.DiscRoot != null && !NeedsDisc ? Paths.VfsRoot : path;
+
+    static string DiscList => Path.Combine(Paths.Root, "setup", "disc.done");
+    static string AgainFile => Path.Combine(Paths.Root, "setup", "disc.again");
+    static HashSet<string> Copied() { try { return File.ReadAllLines(DiscList).Where(l => l.Contains('\t')).Select(l => l[..l.IndexOf('\t')]).ToHashSet(StringComparer.Ordinal); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(); } }
+    /// <summary>A mod has changed files that came from the disc (Struck), and they are not copied again yet: our own copy is no source for them, his real disc is.</summary>
+    static bool NeedsDisc
+    {
+        get
+        {
+            try { if (!File.Exists(AgainFile)) return false; var have = Copied(); if (File.ReadAllLines(AgainFile).Any(n => n.Length > 0 && !have.Contains(n))) return true; File.Delete(AgainFile); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("setup: " + e.Message); }
+            return false;
+        }
+    }
+    /// <summary>These files below game\disc are not as they were (ModSafe.cs). Those from the disc are struck from the setup's list, so it copies them again from his disc; for those of the game's update it lays the whole update down once more. True: his disc is needed.</summary>
+    public static bool Struck(IReadOnlyCollection<string> names)
+    {
+        if (names.Any(n => n.StartsWith("game/", StringComparison.Ordinal))) foreach (var f in new[] { "update.done", "update.installed" }) File.Delete(Path.Combine(Paths.Root, "setup", f));
+        var have = Copied(); var gone = names.Where(have.Contains).ToHashSet(StringComparer.Ordinal); if (gone.Count == 0) return NeedsDisc;
+        var before = File.Exists(AgainFile) ? File.ReadAllLines(AgainFile) : []; SafeFile.Put(AgainFile, Encoding.UTF8.GetBytes(string.Concat(before.Concat(gone).Where(n => n.Length > 0).Distinct().Select(n => n + "\n"))));      // (first the note, then the list: cut off in between, nothing is struck and the note goes by itself)
+        SafeFile.Put(DiscList, Encoding.UTF8.GetBytes(string.Concat(File.ReadAllLines(DiscList).Where(l => l.Contains('\t') && !gone.Contains(l[..l.IndexOf('\t')])).Select(l => l + "\n")))); return true;
+    }
 
     /// <summary>The game file of the version before an update goes: hundreds of MB. Not while he may still go back to it (UpdateStep.cs).</summary>
     public static void ClearOld()
     {
-        if (Done) try { foreach (var f in Directory.GetFiles(Path.Combine(Paths.Root, "game", "code"), "*.dat")) if (!Path.GetFileNameWithoutExtension(f).Equals(Id, StringComparison.OrdinalIgnoreCase)) File.Delete(f); } catch (Exception e) { Log.Write("setup: " + e.Message); }
+        if (Done) try { foreach (var f in Directory.GetFiles(Path.Combine(Paths.Root, "game", "code"), "*.dat")) if (!Path.GetFileNameWithoutExtension(f).Equals(Id, StringComparison.OrdinalIgnoreCase) && !ModHouse.Takes(f)) File.Delete(f); } catch (Exception e) { Log.Write("setup: " + e.Message); }
     }
 
-    /// <summary>He goes back to the version before an update: the setup looks through everything once more (a few minutes, the old game file is still there).</summary>
-    public static void Anew()
+    /// <summary>He goes back to the version before an update: the setup looks through everything once more (a few minutes, the old game file is still there). mod: because a mod has changed files of the game; the page says so.</summary>
+    public static void Anew(bool mod = false)
     {
-        if (WasDone && JsonNode.Parse(File.ReadAllText(DoneFile)) is JsonObject o) { o["id"] = ""; SafeFile.Write(DoneFile, Encoding.UTF8.GetBytes(o.ToJsonString())); }
+        if (WasDone && JsonNode.Parse(File.ReadAllText(DoneFile)) is JsonObject o) { o["id"] = ""; if (mod) o["why"] = "mod"; SafeFile.Write(DoneFile, Encoding.UTF8.GetBytes(o.ToJsonString())); }
     }
 
     public static bool Running { get { lock (gate) return proc is { HasExited: false }; } }
@@ -115,7 +137,7 @@ public static class PlayerSetup
         lock (gate)
         {
             if (proc is { HasExited: false }) return null;
-            if (GameLauncher.Closed) return "One moment: Calypso is being updated.";
+            if (GameLauncher.Closed) return "One moment: Calypso is being updated."; if (ModProgram.Now is { } guest) return guest.Name + " runs. Close it first.";
             path ??= LastDisc;
             if (path == null) return "Show Calypso your disc first.";
             if (!File.Exists(Path.Combine(Kit, "python", "python.exe"))) return "Parts of Calypso are missing. Unzip it again over this folder.";
@@ -196,14 +218,14 @@ public static class PlayerSetup
         }
     }
 
-    /// <summary>For the page: {player, running, paused, done, again (the game of the Calypso before is here: no disc needed), cars (only its new cars are missing), disc, lanes{disc|update|build|last{done, total, text}}, left, note, stop{code, head, text}}</summary>
+    /// <summary>For the page: {player, running, paused, done, again (the game of the Calypso before is here: no disc needed), cars (only its new cars are missing), mod (a mod has changed files of the game), lost (some of them came from his disc: it is needed once more), here (the disc he showed last is still where it was), disc, lanes{disc|update|build|last{done, total, text}}, left, note, stop{code, head, text}}</summary>
     public static JsonObject Status()
     {
         bool done = Done, only = OnlyCars;
         lock (gate)
             return new JsonObject
             {
-                ["player"] = true, ["running"] = proc is { HasExited: false }, ["paused"] = paused, ["done"] = done, ["again"] = !done && LastDisc is { } d && Source(d) != d, ["cars"] = only, ["disc"] = LastDisc, ["lanes"] = lanes.DeepClone(), ["left"] = left, ["note"] = note,
+                ["player"] = true, ["running"] = proc is { HasExited: false }, ["paused"] = paused, ["done"] = done, ["again"] = !done && LastDisc is { } d && Source(d) != d, ["cars"] = only, ["mod"] = !done && Text(DoneFile, "why") == "mod", ["lost"] = !done && WasDone && NeedsDisc, ["here"] = LastDisc is { } l && (File.Exists(l) || Directory.Exists(l)), ["disc"] = LastDisc, ["lanes"] = lanes.DeepClone(), ["left"] = left, ["note"] = note,
                 ["stop"] = stop?.DeepClone(), ["failed"] = stop != null, ["lines"] = new JsonArray(),
             };
     }

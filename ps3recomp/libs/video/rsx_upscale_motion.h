@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_upscale_motion.h: where everything was in the frame before, for the temporal upscalers (rsx_upscale.c): the part without D3D.
  *
  * Every pixel of the depth buffer carries a number (stencil >> 1): 0 and 1 the world, from 2 up an object the title moves (a car, a
@@ -59,6 +60,9 @@ int  upm_seen(const upm_state* s);
 uint32_t upm_note(upm_state* s, uint64_t mesh, int view, uint32_t number, const uint32_t m[16]);
 /* How many numbers of ours the scene being drawn has (the last ones, up to 127), and which of the title's each stands for. */
 int upm_taken(const upm_state* s, uint8_t of[UPM_NUMBERS]);
+/* Which of them (bit n) stand for nothing of the title's (its number 0): the level, props, shots, debris. What asks the picture "is this a thing or the ground?" takes those for the world, as it does when no
+ * upscaler runs and they have no number at all. Every road and wall is drawn with one matrix and shares one of our numbers: what looks at whether that one moved is wrong for a frame now and then, for the whole street. */
+int  upm_world(const upm_state* s, uint32_t world[UPM_NUMBERS / 32]);
 /* The scene is complete. last: world -> clip of the last frame shown, by view. half_w, half_h: of a view, in pixels. reach: how far a
  * thing can have gone, in feet. Works out o, and which meshes get numbers in the next frame. */
 void upm_solve(upm_state* s, upm_motion* o, const upm_table* t, const double last[UPM_VIEWS][4][4], int rest, float reach,

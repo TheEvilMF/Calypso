@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 using System.Buffers.Binary;
 using System.IO.Compression;
 
@@ -34,6 +35,7 @@ public static class Png
             else if (id == "IEND") break;
         }
         int ch = type switch { 0 or 3 => 1, 4 => 2, 2 => 3, _ => 4 }, bpp = Math.Max(1, ch * bits / 8), row = (w * ch * bits + 7) / 8;
+        if (w == 0 || (long)(row + 1) * h > z.Length * 1040 + 4096) throw new InvalidDataException("a PNG that is cut off");      // (deflate packs 1032 to 1 at most: no memory for a size that is only claimed)
         z.Position = 0; using var inflate = new ZLibStream(z, CompressionMode.Decompress);
         byte[] cur = new byte[row], up = new byte[row], o = new byte[w * h * 4];
         for (int y = 0; y < h; y++)

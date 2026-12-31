@@ -30,6 +30,7 @@
  * command stream into; recorded by cellGcmSetupContext, drained by the RSX. */
 static u32 s_gcm_context_ea = 0;
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -5663,12 +5664,31 @@ CellGcmReportData* cellGcmGetReportDataAddressLocation(u32 index, u32 location)
 }
 
 /* Get report value at index with location */
+/* The count of a light's seen pixels says at once that a post hides it: a big flare goes on and off within two or three pictures. A title's program may ask that the answers of two places (written in turn) follow the count in time, and
+ * how much of it they give at most: cellGcmSoftReport. `seconds`: until about nine tenths are there; 0: the count itself. By time, not by picture; nothing asked for half a second: it swells from nothing. */
+static struct { u32 a, b; float seconds, most, first, is; u64 at; } s_soft[4];
+void cellGcmSoftReport(u32 n, u32 a, u32 b, float seconds, float most)
+{
+    if (n >= 4u) return;
+    if (s_soft[n].a != a || s_soft[n].b != b || seconds <= 0.0f) { s_soft[n].first = s_soft[n].is = 0.0f; s_soft[n].at = 0; }
+    s_soft[n].a = a; s_soft[n].b = b; s_soft[n].most = most; s_soft[n].seconds = seconds;
+}
+static u32 gcm_soft_report(u32 n, u32 value)
+{
+    const u64 now = get_timestamp_ns(); const float dt = s_soft[n].at && now > s_soft[n].at ? (float)((double)(now - s_soft[n].at) * 1e-9) : 0.0f; s_soft[n].at = now;
+    if (dt > 0.5f || dt == 0.0f) { if (dt > 0.5f) s_soft[n].first = s_soft[n].is = 0.0f; return (u32)(s_soft[n].is * s_soft[n].most + 0.5f); }
+    const float k = 1.0f - expf(-dt * 3.9f / s_soft[n].seconds);      /* twice in a row: it begins and ends softly */
+    s_soft[n].first += ((float)value - s_soft[n].first) * k; s_soft[n].is += (s_soft[n].first - s_soft[n].is) * k;
+    return (u32)(s_soft[n].is * s_soft[n].most + 0.5f);
+}
+
 u32 cellGcmGetReportDataLocation(u32 index, u32 location)
 {
     (void)location;
 
     if (index >= CELL_GCM_MAX_REPORT_COUNT)
         return 0;
+    for (u32 n = 0; n < 4u; n++) if (s_soft[n].seconds > 0.0f && (s_soft[n].a == index || s_soft[n].b == index)) return gcm_soft_report(n, s_report_data[index].value);
 
     return s_report_data[index].value;
 }

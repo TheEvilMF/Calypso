@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -70,7 +71,7 @@ public static class StartTrouble
     /// <summary>What a start can do without goes; nothing is saved. LD_CAREFUL: rsx_careful.h.</summary>
     public static void Careful(IDictionary<string, string> env)
     {
-        foreach (var k in env.Keys.Where(k => k is "PS3_FULLSCREEN" or "LD_ALLOW_TEARING" or "LD_EVIL_HD" or "LD_TEX_DUMP" or "LD_SHARPEN" or "LD_SHADOW_SCALE" or "LD_FSR" or "LD_UPSCALER" or "LD_UPSCALE_QUALITY" or "LD_REFLEX"
+        foreach (var k in env.Keys.Where(k => k is "PS3_FULLSCREEN" or "LD_ALLOW_TEARING" or "LD_EVIL_HD" or "LD_TEX_DUMP" or "LD_SHARPEN" or "LD_SHADOW_SCALE" or "LD_FSR" or "LD_DLSS" or "TM_DLSS5" or "LD_UPSCALER" or "LD_UPSCALE_QUALITY" or "LD_REFLEX"
             or "PS3_MONITOR" or "PS3_REFRESH" or "PS3_REFRESH_KEPT" or "TM_MODS" or "TM_MODS_DIR" || k.StartsWith("LD_HDR", StringComparison.Ordinal)).ToList()) env.Remove(k);
         env["PS3_WINDOW"] = "1280x800"; env["LD_SCALE"] = "1"; env["LD_CAREFUL"] = "all"; env["TM_START_SCREEN"] = "2"; env[Mark] = "1";
     }
@@ -81,14 +82,15 @@ public static class StartTrouble
     static string? report;
 
     /// <summary>Why a game ended that should not have. Null: all is well, or nobody knows more than that it ended.
-    /// {head, text, late (it was up before), careful (it was the careful way already), can (the careful way may help), deed ("folder", "anew" or none)}</summary>
-    public static JsonObject? Why(int code, TimeSpan ran, bool careful, bool byHim)
+    /// {head, text, late (it was up before), careful (it was the careful way already), can (the careful way may help), deed ("folder", "anew" or none),
+    /// mods (one was on, and the game never came to its first picture: a start without them is offered)}</summary>
+    public static JsonObject? Why(int code, TimeSpan ran, bool careful, bool byHim, bool mods = false)
     {
         Last = null; report = null; var s = Look(); if (byHim || s.ClosedByHim) return null;
         bool late = s.Picture || careful && s.Up && ran.TotalSeconds > 60;
         var out_ = stop.Matches(Read(Paths.OutLog, 8192, true)).LastOrDefault()?.Groups[1].Value ?? "";
         var (head, text, deed, can) = Find(unchecked((uint)code), s, late, out_); if (head == null) return null;
-        Last = new JsonObject { ["head"] = head, ["text"] = text, ["late"] = late, ["careful"] = careful, ["can"] = can && !careful, ["deed"] = deed };
+        Last = new JsonObject { ["head"] = head, ["text"] = text, ["late"] = late, ["careful"] = careful, ["can"] = can && !careful, ["deed"] = deed, ["mods"] = mods && !late };
         report = Report("ended with 0x" + unchecked((uint)code).ToString("X8") + " after " + Sec(ran) + (careful ? ", the careful way" : ""), s);
         Log.Write("trouble: " + head + (deed != "" ? " (" + deed + ")" : "")); return (JsonObject)Last.DeepClone();
     }
@@ -145,11 +147,13 @@ public static class StartTrouble
 #endif
 
     // ---------------- the report ----------------
+    /// <summary>His name now: the one he picked in the game may be another than the one it was started with (Bridge sets this).</summary>
+    public static Func<string?> Name { get; set; } = () => null;
     /// <summary>The game's lines about the network name him as a player, the others, and where they are: none of that goes along.</summary>
     static string Strangers(string s)
     {
-        if (GameLauncher.PlayedAs is { Length: > 2 } name) s = s.Replace(name, "<player>", StringComparison.OrdinalIgnoreCase);
-        s = Regex.Replace(s, "^(\\[(?:psnr|sceNp|vlan|online|lobby|voice|sys_net|design|cellHttp)\\][^\"\n]*)\"[^\n]*\"", "$1<name>", RegexOptions.Multiline);
+        foreach (var name in new[] { GameLauncher.PlayedAs, Name() }.OfType<string>().Where(n => n.Length > 2).Distinct().OrderByDescending(n => n.Length)) s = s.Replace(name, "<player>", StringComparison.OrdinalIgnoreCase);
+        s = Regex.Replace(s, "^(\\[(?:psnr|sceNp|vlan|online|lobby|name|join|door|watch|voice|sys_net|design|cellHttp)\\][^\"\n]*)\"[^\n]*\"", "$1<name>", RegexOptions.Multiline);
         return Regex.Replace(s, @"^\[[^\n]*", l => Regex.Replace(l.Value, @"(?<![\d.])\d{1,3}(\.\d{1,3}){3}(?![\d.])", "<address>"), RegexOptions.Multiline);      // (the game's own lines: a kernel is called 6.6.87.2 too)
     }
     /// <summary>For us, without his name and folders. After trouble the one that was made then; else of the game as it is now.</summary>

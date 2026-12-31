@@ -230,6 +230,8 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
     endif()
 
     file(GLOB TM_DESIGN_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_designs*.cpp")
+    file(GLOB TM_WATCH_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_watch*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_files*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_report*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_sky*.cpp")
+    file(GLOB TM_CAGE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_cage*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_lock.cpp")
     add_executable(twistedmetal
         "${CMAKE_CURRENT_SOURCE_DIR}/src/boot_main.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_gamefile.cpp"   # the game's code from a data file (TM_GAME_FILE, below)
@@ -238,6 +240,7 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_pc_options.cpp" # PC OPTIONS in the game's Options menu
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_pc_options_ui.cpp" # and its page
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mouse.cpp"      # keyboard and mouse
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_moves.cpp"      # one button for what takes two of them, or a flick, on the console
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_pad_feel.cpp"   # a DualSense feels the car: triggers, light bar, touch pad, battery
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mash.cpp" # a tap out of the ice or a magnet counts the same at every frame rate
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_talon.cpp" # the helicopter's turbo is as fast at every frame rate
@@ -256,10 +259,26 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         ${TM_DESIGN_SOURCES}                                # players' own paint jobs
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_balance.cpp"    # the tuning numbers Sony's servers sent, the same for a whole room
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_bots.cpp"       # computer drivers in online matches, and their rows in the match's settings
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_bots_director.cpp"   # .. who of them attacks whom, as offline
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_bots_head.cpp"       # .. and how well: flight, health, aim, driving, bots against bots
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_quit_row.cpp"   # QUIT GAME in the main menu, and its question
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_eighteen_net.cpp"   # 18 people in the session: its longer messages
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_eighteen_cars.cpp"   # 18 cars: what a longer count cannot do
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_eighteen_trap.cpp"  # .. a tool for tests: who uses a table that has moved
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_eighteen_pages.cpp"   # 18 people on the pages: rooms, results, end of a match
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_lobby.cpp"      # the list of online games: bars, order, joining, QUICK ONLINE ACTION
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_join.cpp"       # .. how a room is joined, and the line at its host
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_door.cpp"       # .. its password, and who was thrown out
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_door_word.cpp"  # .. the key made of it, and what the host answers
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_ask.cpp"        # a text field with letters for a controller, and a question
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_name.cpp"       # a player's name, the same for good
+        ${TM_WATCH_SOURCES}                                 # who only watches; what the program's files are
+        ${TM_CAGE_SOURCES}                                  # ELECTRIC CAGE online
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_send_rate.cpp"  # online: how often the cars' data goes out
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mods.cpp"       # mods: files, textures, balance
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mods_page.cpp"  # MODS in the main menu: the page
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mods_link.cpp"  # ... and its two files to the launcher, which does the work
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_wrapper.cpp"    # DLSS 5: loads ReShade out of Calypso's folder wrapper, when it is on
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_last_match.cpp" # what the launcher shows as "Your last match"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_polish.cpp"     # repairs of the game itself that belong to no other file
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_rate.cpp"       # what the game counts in pictures goes by time (tools/rate_places.txt)
@@ -268,6 +287,7 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_doors.cpp"          # doors into the game's code for later cars: each leads to the original until somebody needs it
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_hatch.cpp"   # Minion's driver in the menus: he stands in the open hatch
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_menu.cpp"   # their places in the menus
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_show.cpp"   # .. and their models there, read when somebody looks at one
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_movie.cpp"  # their names and pictures in the menus' movie
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_special.cpp" # their special attacks
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_loader.cpp"  # Mr. Slam's boom and bucket

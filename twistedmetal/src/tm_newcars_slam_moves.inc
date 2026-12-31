@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Written by a tool of ours: how boom and bucket of Mr. Slam go (hundredths of a degree, 60 a second), and which piece of which clip that is. Not to be changed here. */
 enum { P_LUNGE, P_UP_1, P_UP_2, P_UP_3, P_THROW, P_LOW_1, P_LOW_2, P_LOW_3, P_LOW_THROW, P_BEAT_1, P_BEAT_2, P_BEAT_3, P_HOME, P_FIST, P_MISS, PARTS };
 constexpr int MOVE_RATE = 60;

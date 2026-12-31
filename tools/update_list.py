@@ -13,6 +13,7 @@ name has its content's checksum in it: what has not changed keeps its name, and 
 The key: without it nobody can send the players a program, with it anybody can. It belongs on a stick or in a password safe, never in the project folder, never on the server.
 Lost: a new launcher has to be downloaded by hand once. The list: launcher/Services/UpdateList.cs."""
 import argparse, base64, getpass, hashlib, json, os, re, shutil, sys, time, zipfile
+from concurrent.futures import ThreadPoolExecutor
 from Crypto.Hash import SHA256
 from Crypto.PublicKey import ECC
 from Crypto.Signature import DSS
@@ -27,6 +28,11 @@ def ours(p):
     parts = p.split('/')
     if not p or len(p) > 200 or not NAME.match(p) or any(n[-1] in '. ' or n[0] == ' ' or DEVICE.match(n) for n in parts): return False
     return parts[0] in ('engine', 'ui', 'licenses', 'balance') or p == 'mods/README.txt' if len(parts) > 1 else p == 'Calypso.exe' or p.endswith(('.txt', '.example'))
+
+PRIVATE = re.compile(r'(?i)(^|/)(calypso[._-]?key\b[^/]*|[^/]*\.(pem|key|pfx|p12)|calypso\.json[^/]*|(setup|house)\.json|input\.cfg|update_key[^/]*)$|^(saves|designs|last_match|game|newcars|othercars|evilhd|cache)/')
+def private(names):
+    """what one PC has made for itself: the number a player's name hangs on (calypso.key), keys, settings, saves, designs. Never in a package, a pack or the AppImage, wherever it lies in there; every tool that puts one together asks this."""
+    return sorted(n for n in names if PRIVATE.search(n.replace('\\', '/')))
 
 def sha(p):
     with open(p, 'rb') as f: return hashlib.file_digest(f, 'sha256').hexdigest()
@@ -48,12 +54,12 @@ def pack_of(n, size):
     return 'engine' if n.startswith('engine/') and n.endswith(('.exe', '.dll')) else 'small'
 
 def packs(calypso, files, up):
-    """upload/update-<kind>-<checksum>.zip; {name: [bytes, sha256, [sha256 of each file in it]]}. The same files make the same pack."""
-    kinds = {}; done = {}; seen = set()
+    """upload/update-<kind>-<checksum>.zip; {name: [bytes, sha256, [sha256 of each file in it]]}. The same files make the same pack. Four are made at a time (packing is most of the work of a release)."""
+    kinds = {}; seen = set()
     for n, (size, h) in sorted(files.items()):
         if h not in seen: seen.add(h); kinds.setdefault(pack_of(n, size), []).append((h, n))
-    for kind, inside in kinds.items():
-        t = os.path.join(up, 'new.tmp')
+    def one(kind, inside):
+        t = os.path.join(up, 'new-%s.tmp' % kind)
         with zipfile.ZipFile(t, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for h, n in sorted(inside):
                 i = zipfile.ZipInfo(h); i.compress_type = zipfile.ZIP_DEFLATED; i._compresslevel = 9
@@ -61,8 +67,8 @@ def packs(calypso, files, up):
         s = sha(t); name = 'update-%s-%s.zip' % (kind, s[:16]); p = os.path.join(up, name)
         if os.path.isfile(p) and sha(p) == s: os.remove(t)      # the other half has made it: it stays as it is
         else: os.replace(t, p)
-        done[name] = [os.path.getsize(os.path.join(up, name)), s, [h for h, _ in sorted(inside)]]
-    return done
+        return name, [os.path.getsize(os.path.join(up, name)), s, [h for h, _ in sorted(inside)]]
+    with ThreadPoolExecutor(4) as x: return dict(x.map(lambda k: one(*k), kinds.items()))
 
 def site(calypso, out, news, appimage=None):
     """upload/ and list.json of the release in the folder `calypso`. appimage (Linux): the oldest AppImage that is still good; who has an older one is told to load a new one"""
@@ -78,6 +84,7 @@ def site(calypso, out, news, appimage=None):
     for d, _, names in os.walk(calypso):
         for f in names:
             p = os.path.join(d, f); n = os.path.relpath(p, calypso).replace('\\', '/')
+            if private([n]): sys.exit('update_list: %s belongs to one PC and goes to nobody' % n)
             if not ours(n): sys.exit('update_list: an update may not touch %s (UpdateList.Ours and ours() here)' % n)
             files[n] = [os.path.getsize(p), sha(p)]
     if len({n.lower() for n in files}) != len(files): sys.exit('update_list: two files with the same name')

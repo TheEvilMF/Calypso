@@ -1,10 +1,16 @@
 CALYPSO MODS
 
 To play one
-  Put the mod's folder, or its .zip, in this folder.
-  Open Calypso, go to Mods, turn it on.
-  Two mods that change the same thing: the one turned
-  on last wins. Your game files are never changed:
+  In the game's main menu, or in Calypso, choose Mods.
+  There are the mods from GameBanana. Choose one and
+  press Install. That is all: it is loaded, checked and
+  turned on. The game starts anew with it.
+
+  A mod from somewhere else: put its folder, or its
+  .zip, in this folder. Then turn it on under Mods.
+
+  Two mods that change the same thing: the first one in
+  the list wins. Your game files are never changed:
   turn a mod off and the game is as it was.
 
 To make one
@@ -42,6 +48,39 @@ To make one
       Crazy 8, Yellow Jacket, Twister, Dragula and Mr. Slam are in
       it, too:
       CRAZY8_INITIAL_HEALTH, crazy8 - SpecialRegenTime ..
+
+To put one on GameBanana
+  Pack the mod's folder as a .zip, made as above.
+  Several versions of one mod: a folder for each, or a
+  .zip for each. Players are asked which one.
+  A mod with a program of its own (.exe, .dll, .cmd) is
+  another thing. Players are asked once if they trust you,
+  then it is installed as you packed it, in a place of its
+  own beside a whole Calypso, and they start it with Play.
+  Calypso has to see how it starts:
+      a file named Play ... (.cmd, .bat or .exe), at the top
+      or in the one folder of the .zip, or
+      engine\winmm.dll (or version.dll, dxgi.dll), which the
+      game loads by itself, with mods\<your mod> beside it.
+  If it needs one version of Calypso, put the number in the
+  name of the .zip: my_mod_1.1.7.zip
+  A .zip with a program that lies in this folder is not
+  opened: those come from GameBanana, where it is checked
+  for viruses.
+
+The folders here that begin with _
+  _play     the mods with a program of their own. Each has
+            its own small Calypso in here, and its own save.
+            Take one away under Mods, with Remove.
+     _1.1.7 what they need of Calypso 1.1.7. Keep it: a
+            newer Calypso has to build it again, half an
+            hour.
+     _big   files that several of them share.
+     _make  left over when that building was broken off.
+  _by_hand  what you had put into Calypso by hand and let
+            the launcher take away. Yours: delete it when
+            you do not want it any more.
+  _hand     how the game and the launcher talk.
 
 Online
   Mods are for playing offline. While one is on, online

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // "Background away": without a network and without a model of the world. For what people really bring: logos, stickers, drawings and product pictures on ONE colour, on a soft gradient, or on the grey chequerboard that only looks transparent.
 //   1 what is the background? learned from the rim of the picture: one or two colours, or a smooth surface through the colours of the rim (studio light)
 //   2 flood fill from the rim: only what is connected to it goes, so white eyes in a skull stay white ("inside" also takes the closed holes)

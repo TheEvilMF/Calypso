@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_skull_test.h: for tests only (LD_SKULL_TEST=<file>): a skull and a jet before the camera instead of the title's, out of words. Included by rsx_skull.h.
  * Places are feet ahead, to the right and up from where the camera stands when the file is read, again whenever it has changed; with follow=1 they go along with it.
  *   skull=1 from=8,0,-3 to=60,0 car=52,14,-4 height=7 boom=5.7 flight=1.25 loop=9 times=1    car: the one who is caught, its middle; without the word nobody is

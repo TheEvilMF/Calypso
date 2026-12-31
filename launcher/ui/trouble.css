@@ -1,3 +1,4 @@
+/* Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE. */
 /* a start that did not come to a game (trouble.js): the look of the setup's page (install.css, which is always loaded, too) */
 #stage[data-route=trouble] .hero { display: block; opacity: .3; }
 #stage[data-route=trouble] .shade { background: linear-gradient(90deg, rgba(8, 3, 2, .95) 0%, rgba(8, 3, 2, .84) 60%, rgba(8, 3, 2, .4) 100%); }

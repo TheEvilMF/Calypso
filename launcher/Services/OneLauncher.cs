@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 namespace Calypso;
 
 /// <summary>One launcher at a time (and nobody puts files of Calypso in place beside it). Windows: a name. Linux: a lock on a file in the player's folder, because there such a name counts within one login session

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_upscale.c: see rsx_upscale.h. Everything here runs on the render thread, but rsx_upscale_set, rsx_upscale_state and the making of the
  * pipelines. */
 #ifndef _WIN32
@@ -28,8 +29,8 @@ uint32_t rsx_upscale_frame(void) { return 0; }
 
 enum { PH_BEFORE, PH_SCENE, PH_AFTER };                      /* of a frame: before the first draw with a depth test, the scene, effects and HUD */
 enum { ST_OFF, ST_MAKING, ST_MADE, ST_RUN, ST_FAILED };
-enum { P_NUMBER, P_MOTION, P_DEPTH, P_ADD, P_PLACE, P_TEST, P_VIEW, P_N };
-enum { T_NUM, T_MOT, T_COVER, T_OUT, T_PIC0, T_PIC1, T_Z0, T_Z1, T_SUM, T_ERR, T_LIB, T_EXPO, T_N };
+enum { P_NUMBER, P_MOTION, P_DEPTH, P_ADD, P_PLACE, P_TEST, P_VIEW, P_CLEAN, P_N };
+enum { T_NUM, T_MOT, T_COVER, T_OUT, T_PIC0, T_PIC1, T_Z0, T_Z1, T_SUM, T_ERR, T_LIB, T_EXPO, T_CLEAN, T_N };
 enum { IN_N = 8, RING = 1152, FRAMES = 8, CB_ONE = 8704, TOP_FRAMES = 60, PLACES = 32, TALLY = UPM_NUMBERS * PLACES * 64 };
 enum { V_NONE, V_MOTION, V_NUMBER, V_COVER, V_MOVED, V_DIFF, V_LAST };
 enum { G_LEVEL, G_OBJECT, G_OWN_ON, G_OWN, G_N };
@@ -37,7 +38,7 @@ static const char* const g_kind[] = { "off", "dlss", "fsr", "xess", "test" };
 static const char* const g_quality[] = { "native", "quality", "balanced", "performance" };
 static const char* const g_view[] = { "none", "motion", "number", "cover", "moved", "diff", "last" };
 
-int g_ups_on, g_ups_bias, g_ups_sun, g_ups_scene;
+int g_ups_on, g_ups_bias, g_ups_fade, g_ups_sun, g_ups_scene;
 volatile int g_ups_edge_q, g_ups_edge_phases;
 
 typedef struct { double n, hidden, e[4], over[4], len; } tally_t;
@@ -58,20 +59,62 @@ static struct {
     /* tests */
     int jitter; float fix[2]; int view, flat, own, test, mean; float gain; int pic, have_pic; uint32_t n_mean;
     ID3D12Resource *sums, *zero, *back[4]; struct { uint32_t frame; uint8_t of[UPM_NUMBERS]; } meta[4]; uint32_t n_back; tally_t sum[G_N]; int n_sum;
-    float bias[8]; int bias_at;                              /* 1 .. 4: of the quality steps; 5 .. 7: of the test key */
+    float bias[64]; int n_bias, bias_at;                     /* every mip bias used since the start: a sampler is kept by its place here (sampler_key), so a place never gets another value */
+    /* the switch DLSS, and what a test wants instead of its table (g_dlss) */
+    volatile LONG dlss; int dl_step, dl_model; float dl_sharpen, test_bias;      /* < 0 (bias: > 90): as the table says */
     /* the library */
     uint32_t ow, ohh, oq; int fresh, shown, smooth; float expo, expo_in; LARGE_INTEGER t_call; float gpu_ms; uint32_t called; int many, blind, full;       /* many: more than one player's view; full: so the scene has the picture's size, whatever step was chosen */
     /* the log */
     uint32_t scenes, ran, no_table, torn, cuts, resets, unknown, lost; int most_own, refused, clash; double us; LARGE_INTEGER hz;
-} U = { .jitter = 1, .own = 1, .gain = 4.0f, .bias = { 0.0f, -1.0f }, .bias_at = 1, .fresh = 1, .expo = 1.0f };
+} U = { .jitter = 1, .own = 1, .gain = 4.0f, .bias = { 0.0f, -1.0f }, .n_bias = 1, .bias_at = 1, .fresh = 1, .expo = 1.0f, .dl_step = -1, .dl_model = -1, .dl_sharpen = -1.0f, .test_bias = 99.0f };
 
-float ups_bias(int index) { return U.bias[index & 7]; }
+float ups_bias(int index) { return U.bias[index & 63]; }
+
+/* ---- DLSS for this game: the one place. The first line whose q is not under RESOLUTION x 4 counts.
+ *   step     how large the scene is drawn: UPS_NATIVE = as large as the picture (DLAA), UPS_QUALITY two thirds, UPS_BALANCED, UPS_PERFORMANCE half
+ *   model    11 K, 12 L, 13 M; 0 = by step and card (model_of in rsx_upscale_lib.c)
+ *   bias     of the textures' mip levels, on top of log2(drawn / finished) - 1; more = softer, calmer
+ *   sharpen  the finished picture is sharpened at least so much (0..1), whatever SHARPENING says
+ * In a running copy (the file of LD_EVIL_HD_SWITCH): dlss=1 quality=.. model=.. bias=.. dlsharpen=.., each also =auto (ups_live) */
+typedef struct { int q, step, model; float bias, sharpen; } dlss_set;
+/* Chosen 2026-12-30 beside OFF and beside the truth (64 pictures of the same stopped moment), Evil HD, field of view 120, at 2X and 3X (our notes, 5):
+ *   1X       has nothing to give away, so it is drawn whole
+ *   2X, 3X   two thirds. Half the size is seen while driving (window bars, small letters); between the two hardly saves anything, because much of a frame does not depend on the size
+ *   above    half: 4X is then drawn as large as 3X at two thirds. NOT looked at, by what 3X showed
+ *   bias, sharpen: with M the picture in motion is as sharp as the truth, .7 of a level more or less is not nearer to it */
+static const dlss_set g_dlss[] = {
+    {   4, UPS_NATIVE,      0, 0.0f, 0.0f },
+    {  12, UPS_QUALITY,     0, 0.0f, 0.0f },
+    { 255, UPS_PERFORMANCE, 0, 0.0f, 0.0f } };
+static const dlss_set* dlss_at(uint32_t q) { const dlss_set* s = g_dlss; while ((uint32_t)s->q < q && s->q < 255) s++; return s; }
+static int dlss_step(uint32_t q) { return U.dl_step >= 0 ? U.dl_step : dlss_at(q)->step; }
+static int model_for(int kind, uint32_t q) { return kind != UPS_DLSS ? 0 : U.dl_model >= 0 ? U.dl_model : dlss_at(q)->model; }
+/* What is to run at a picture of q quarters: DLSS while its switch is on and it can, else what UPSCALING says. */
+static int wanted(uint32_t q, int* quality)
+{
+    const LONG w = U.want; int kind = w & 0xFF; *quality = w >> 8;
+    if (U.dlss && upl_state(UPS_DLSS, NULL)) kind = UPS_DLSS;
+    if (kind == UPS_DLSS) *quality = dlss_step(q);
+    return kind;
+}
+float ups_sharpen(void) { return !U.smooth || U.kind != UPS_DLSS ? 0.0f : U.dl_sharpen >= 0.0f ? U.dl_sharpen : dlss_at(U.oq)->sharpen; }
+static int bias_place(float b)
+{
+    for (int i = 1; i <= U.n_bias; i++) if (fabsf(U.bias[i] - b) < 0.001f) return i;
+    if (U.n_bias >= 63) { fprintf(stderr, "[upscale] mip bias %g: no place left, start anew for more values\n", (double)b); return U.bias_at; }
+    U.bias[++U.n_bias] = b; return U.n_bias;
+}
 
 /* ---- settings ---- */
 void rsx_upscale_set(int kind, int quality)
 {
     if (U.looked && kind != (U.want & 0xFF)) upl_chosen(kind);
     InterlockedExchange(&U.want, (kind >= UPS_OFF && kind <= UPS_TEST ? kind : UPS_OFF) | (quality >= UPS_NATIVE && quality <= UPS_PERFORMANCE ? quality : UPS_NATIVE) << 8);
+}
+void rsx_upscale_dlss(int on)
+{
+    if (on && !U.dlss && U.looked) upl_chosen(UPS_DLSS);
+    if (InterlockedExchange(&U.dlss, on != 0) != (on != 0)) fprintf(stderr, "[upscale] DLSS switched %s\n", on ? "on" : "off");
 }
 int rsx_upscale_state(int kind, int quality, const char** why)
 {
@@ -81,8 +124,8 @@ int rsx_upscale_state(int kind, int quality, const char** why)
     if (kind == UPS_TEST) return U.state == ST_MAKING ? 2 : 1;
     if (U.oq && !rsx_upscale_step(quality, (int)U.oq)) { if (why) *why = "Not at this RESOLUTION."; return 0; }
     const char* w = ""; const int s = upl_state(kind, &w); if (why) *why = w;
-    if (s && U.many) { if (why) *why = "Not in split screen."; return 0; }
-    if (s == 1 && (U.want & 0xFF) == kind && U.kind != kind && U.state != ST_OFF && U.oq) { if (why) *why = "Starting ..."; return 2; }
+    if (s && U.many) { if (why) *why = kind == UPS_DLSS ? "DLSS rests in split screen." : "Not in split screen."; return 0; }
+    int of; if (s == 1 && wanted(U.oq, &of) == kind && U.kind != kind && U.state != ST_OFF && U.oq) { if (why) *why = "Starting ..."; return 2; }
     return s;
 }
 /* The scene smaller than the picture (QUALITY and below): rsx_live_draw.c draws it so (ld_step_phase). 1 = the steps are offered; LD_UPSCALE_STEPS=0: only
@@ -103,7 +146,8 @@ void rsx_upscale_now(char* text, int n, float* ms)
     if (ms) *ms = 0.0f;
     static const char* const name[] = { "", "DLSS", "FSR", "XESS", "TEST" }, * const step[] = { "NATIVE", "QUALITY", "BALANCED", "PERFORMANCE" };
     if (ms && g_ups_on && !U.many) *ms = upl_ms();
-    if (n > 0) { text[0] = 0; if (g_ups_on && !U.many) { if (U.q == U.oq) snprintf(text, (size_t)n, "%s NATIVE %ux%u", name[U.kind], U.ow, U.ohh); else snprintf(text, (size_t)n, "%s %s %ux%u > %ux%u", name[U.kind], step[U.quality], U.w, U.hh, U.ow, U.ohh); } }
+    if (n > 0) { text[0] = 0; if (g_ups_on && !U.many) { if (U.kind == UPS_DLSS && U.q == U.oq) snprintf(text, (size_t)n, "DLSS %ux%u", U.ow, U.ohh); else if (U.kind == UPS_DLSS) snprintf(text, (size_t)n, "DLSS %ux%u > %ux%u", U.w, U.hh, U.ow, U.ohh);
+        else if (U.q == U.oq) snprintf(text, (size_t)n, "%s NATIVE %ux%u", name[U.kind], U.ow, U.ohh); else snprintf(text, (size_t)n, "%s %s %ux%u > %ux%u", name[U.kind], step[U.quality], U.w, U.hh, U.ow, U.ohh); } }
 }
 void rsx_upscale_frame_number(uint32_t argument) { U.argument = argument; U.have_argument = 1; }
 uint32_t rsx_upscale_frame_argument(void) { return U.argument; }
@@ -121,8 +165,9 @@ static int word(const char* v, const char* const* list, int n, int before)
     return before;
 }
 /* Test keys (the live-settings file, or LD_UPSCALE_TEST at the start):
- *   upscaler=<off|dlss|fsr|xess|test> quality=<native|quality|balanced|performance> model=<11|13> (DLSS: K, M) mean=<0|1> (1: the mean of all frames of a standing view instead of each one)
- *   jitter=<1|0|x,y> (1 as the libraries want it, 0 none, x,y always the same, in the title's pixels)  bias=<levels>  own=<0|1> numbers of our own
+ *   dlss=<1|0> the switch     upscaler=<off|dlss|fsr|xess|test> quality=<native|quality|balanced|performance|auto> mean=<0|1> (1: the mean of all frames of a standing view instead of each one)
+ *   for DLSS, each also =auto (as its table g_dlss says): quality=  model=<11|12|13> (K, L, M)  dlsharpen=<0..1>  (sharpen= of the same file is the player's SHARPENING; the larger one counts)
+ *   jitter=<1|0|x,y> (1 as the libraries want it, 0 none, x,y always the same, in the title's pixels)  bias=<levels|auto> the whole mip bias (auto: log2(drawn / finished) - 1 and the table's)  own=<0|1> numbers of our own
  *   upview=<none|motion|number|cover|moved|diff|last> upgain=<n>  flat=<0|1> one grey instead of the scene behind the HUD
  *   uptest=<0|1|2|3> the motion as numbers: off, every 60 frames, every frame, every frame by number */
 void ups_live(const char* text)
@@ -132,18 +177,21 @@ void ups_live(const char* text)
     snprintf(before, sizeof before, "%s", text);
     const char* v; int kind = U.want & 0xFF, quality = U.want >> 8;
     if ((v = key(text, "upscaler"))) kind = word(v, g_kind, 5, kind);
-    if ((v = key(text, "quality"))) quality = word(v, g_quality, 4, quality);
+    if ((v = key(text, "dlss"))) rsx_upscale_dlss(v[0] == '1');
+    if ((v = key(text, "quality"))) { const int a = !strncmp(v, "auto", 4); if (kind == UPS_DLSS || U.dlss) U.dl_step = a ? -1 : word(v, g_quality, 4, U.dl_step); else quality = a ? UPS_NATIVE : word(v, g_quality, 4, quality); }
     if (kind != (U.want & 0xFF) || quality != U.want >> 8) rsx_upscale_set(kind, quality);
     if ((v = key(text, "jitter"))) { float x = 0, y = 0; U.jitter = sscanf(v, "%f,%f", &x, &y) == 2 ? 2 : v[0] != '0'; U.fix[0] = x; U.fix[1] = y; }
-    if ((v = key(text, "bias"))) { const float b = (float)atof(v); if (b != U.bias[U.bias_at]) { U.bias_at = U.bias_at < 5 || U.bias_at == 7 ? 5 : U.bias_at + 1; U.bias[U.bias_at] = b; } }
-    if ((v = key(text, "model"))) upl_model(atoi(v));
+    if ((v = key(text, "bias"))) U.test_bias = !strncmp(v, "auto", 4) ? 99.0f : (float)atof(v);
+    if ((v = key(text, "model"))) U.dl_model = !strncmp(v, "auto", 4) ? -1 : atoi(v);
+    if ((v = key(text, "dlsharpen"))) U.dl_sharpen = !strncmp(v, "auto", 4) ? -1.0f : (float)atof(v);
     if ((v = key(text, "upview"))) U.view = word(v, g_view, 7, U.view);
     if ((v = key(text, "upgain"))) U.gain = (float)atof(v);
     if ((v = key(text, "flat"))) U.flat = v[0] == '1';
     if ((v = key(text, "own"))) U.own = v[0] != '0';
     if ((v = key(text, "mean"))) U.mean = v[0] == '1';
     if ((v = key(text, "uptest"))) { U.test = atoi(v); memset(U.sum, 0, sizeof U.sum); U.n_sum = 0; }
-    fprintf(stderr, "[upscale] %s %s, jitter %d (%g,%g), mip bias %g, own numbers %d, view %s, test %d\n", g_kind[kind], g_quality[quality], U.jitter, (double)U.fix[0], (double)U.fix[1], (double)U.bias[U.bias_at], U.own, g_view[U.view], U.test);
+    fprintf(stderr, "[upscale] DLSS %s, else %s %s; DLSS by hand: step %d model %d sharpen %g, mip bias %g (-1 and 99: the table's); jitter %d (%g,%g), own numbers %d, view %s, test %d\n", U.dlss ? "on" : "off", g_kind[kind], g_quality[quality], U.dl_step, U.dl_model, (double)U.dl_sharpen, (double)U.test_bias,
+            U.jitter, (double)U.fix[0], (double)U.fix[1], U.own, g_view[U.view], U.test);
 }
 
 /* ---- the pipelines, on a thread of their own ---- */
@@ -185,7 +233,7 @@ static int make_all(void)
     if (err) ID3D10Blob_Release(err);
     if (FAILED(hr)) return 0;
     static const struct { const char* e; DXGI_FORMAT f; } list[P_N] = { { "ps_number", DXGI_FORMAT_R8_UINT }, { "ps_motion", DXGI_FORMAT_R16G16_FLOAT }, { "ps_depth", DXGI_FORMAT_R32_FLOAT },
-        { "ps_add", DXGI_FORMAT_R32G32B32A32_FLOAT }, { "ps_place", DXGI_FORMAT_R16G16B16A16_FLOAT }, { "ps_test", DXGI_FORMAT_R16G16B16A16_FLOAT }, { "ps_view", DXGI_FORMAT_R8G8B8A8_UNORM } };
+        { "ps_add", DXGI_FORMAT_R32G32B32A32_FLOAT }, { "ps_place", DXGI_FORMAT_R16G16B16A16_FLOAT }, { "ps_test", DXGI_FORMAT_R16G16B16A16_FLOAT }, { "ps_view", DXGI_FORMAT_R8G8B8A8_UNORM }, { "ps_clean", DXGI_FORMAT_R16G16B16A16_FLOAT } };
     for (int i = 0; i < P_N; i++) if (!(U.pso[i] = pipeline(list[i].e, list[i].f, i == P_ADD))) return 0;
     if (!(U.cover = U.h.cover())) return 0;
     D3D12_DESCRIPTOR_HEAP_DESC h = { D3D12_DESCRIPTOR_HEAP_TYPE_RTV, T_N, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
@@ -219,7 +267,7 @@ static D3D12_CPU_DESCRIPTOR_HANDLE rtv_of(int t)
 static ID3D12Resource* target(int t)
 {
     static const DXGI_FORMAT f[T_N] = { DXGI_FORMAT_R8_UINT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,
-                                        DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R32_FLOAT };
+                                        DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT };
     if (U.tex[t]) return U.tex[t];
     D3D12_HEAP_PROPERTIES hp = { 0 }; hp.Type = D3D12_HEAP_TYPE_DEFAULT; D3D12_CLEAR_VALUE cv = { 0 }; cv.Format = f[t];
     D3D12_RESOURCE_DESC d = { 0 }; d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; d.Width = U.w; d.Height = U.hh; d.DepthOrArraySize = 1; d.MipLevels = 1; d.Format = f[t]; d.SampleDesc.Count = 1; d.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -244,6 +292,7 @@ static void drop_pictures(void)
 }
 
 /* One pass over the part r of a picture. What in[] names is readable by a pixel shader; the scene's depth buffer gives its depth at 2, its stencil at 6. */
+static uint32_t g_sums = TALLY;                     /* bytes of the buffer a pass counts in: a view larger than it costs us the card */
 static void pass(ID3D12GraphicsCommandList* l, int p, D3D12_CPU_DESCRIPTOR_HANDLE rtv, const D3D12_RECT* r, uint32_t w, uint32_t h, ID3D12Resource* const in[IN_N], ID3D12Resource* sums, const float k[48], uint64_t cb)
 {
     const D3D12_GPU_VIRTUAL_ADDRESS told = U.h.numbers(k, 48); if (!told) return;
@@ -258,7 +307,7 @@ static void pass(ID3D12GraphicsCommandList* l, int p, D3D12_CPU_DESCRIPTOR_HANDL
         else { d.Format = i == 6 ? DXGI_FORMAT_X32_TYPELESS_G8X24_UINT : DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS; d.Texture2D.PlaneSlice = i == 6; }
         ID3D12Device_CreateShaderResourceView(U.h.dev, in[i], &d, c);
     }
-    D3D12_UNORDERED_ACCESS_VIEW_DESC u = { 0 }; u.Format = DXGI_FORMAT_R32_TYPELESS; u.ViewDimension = D3D12_UAV_DIMENSION_BUFFER; u.Buffer.NumElements = TALLY / 4; u.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
+    D3D12_UNORDERED_ACCESS_VIEW_DESC u = { 0 }; u.Format = DXGI_FORMAT_R32_TYPELESS; u.ViewDimension = D3D12_UAV_DIMENSION_BUFFER; u.Buffer.NumElements = g_sums / 4; u.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
     ID3D12Device_CreateUnorderedAccessView(U.h.dev, sums, NULL, &u, c);
     const D3D12_VIEWPORT vp = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
     ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, NULL);
@@ -307,26 +356,27 @@ void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready)
     uint32_t w, height;
     if (!U.looked) {
         U.looked = 1; QueryPerformanceFrequency(&U.hz);
-        const char* e = getenv("LD_UPSCALER"), *t = getenv("LD_UPSCALE_TEST");
-        if (e) { const char* s = getenv("LD_UPSCALE_QUALITY"); rsx_upscale_set(word(e, g_kind, 5, UPS_OFF), s ? word(s, g_quality, 4, UPS_NATIVE) : UPS_NATIVE); }
+        const char* e = getenv("LD_UPSCALER"), *t = getenv("LD_UPSCALE_TEST"), *d = getenv("LD_DLSS");
+        if (e) { const char* s = getenv("LD_UPSCALE_QUALITY"); const int k = word(e, g_kind, 5, UPS_OFF), p = s ? word(s, g_quality, 4, UPS_NATIVE) : UPS_NATIVE; rsx_upscale_set(k, p); if (k == UPS_DLSS && s) U.dl_step = p; }
+        if (d) rsx_upscale_dlss(d[0] == '1');
         if (t) ups_live(t);
     }
     U.smooth = U.shown; U.shown = 0; g_ups_scene = 0; if (q) g_across = q >> 8 ? q >> 8 : 160u; q &= 255u;
     if (g_ups_on) {
         U.lost += U.phase == PH_SCENE;                                     /* a scene whose picture was never asked for */
-        U.phase = PH_BEFORE; g_ups_bias = 0; g_ups_sun = 0;
+        U.phase = PH_BEFORE; g_ups_bias = 0; g_ups_fade = 0; g_ups_sun = 0;
         if (U.scenes >= 1200u) {
             fprintf(stderr, "[upscale] frame %u: %u scenes, %u with motion, %u without a table (%u torn), %u without an end; %u cuts, %u resets; numbers of ours: %d at most, %d draws got none, %d clashes; %u draws at an unknown place; processor %.1f us a frame\n",
                     frame, U.scenes, U.ran, U.no_table, U.torn, U.lost, U.cuts, U.resets, U.most_own, U.refused, U.clash, U.unknown, U.us / U.scenes);
             U.scenes = U.ran = U.no_table = U.torn = U.lost = U.cuts = U.resets = U.unknown = 0; U.most_own = U.refused = U.clash = 0; U.us = 0;
         }
     }
-    const LONG want = U.want; int kind = want & 0xFF, quality = want >> 8; const uint32_t oq = q;
+    int quality, kind = wanted(q, &quality); const uint32_t oq = q;
     if (q && !ready) {                                                                         /* no scene yet (logos, films, the first loading): the library opens now, so that it is there when the first one comes */
         if (kind && kind != UPS_TEST) {
             if (!rsx_upscale_step(quality, (int)q)) quality = UPS_NATIVE;
             const upl_host lh = { h->dev, h->queue, h->drain, h->call }; const uint32_t s = (uint32_t)rsx_upscale_step(quality, (int)q);
-            const upl_set w0s = { kind, quality, w0(s), h0(s), w0(q), h0(q) }; U.called = 1; upl_frame(&lh, frame, &w0s);
+            const upl_set w0s = { kind, quality, model_for(kind, q), w0(s), h0(s), w0(q), h0(q) }; U.called = 1; upl_frame(&lh, frame, &w0s);
         }
         q = 0;
     }
@@ -334,7 +384,7 @@ void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready)
     if (kind && (!q || U.state == ST_FAILED)) kind = UPS_OFF;                                  /* the row says why */
     if (kind != UPS_OFF && kind != UPS_TEST && !rsx_upscale_step(quality, (int)q)) quality = UPS_NATIVE;      /* no such step at this RESOLUTION */
     if ((kind && kind != UPS_TEST) || U.called) {                                                      /* what is wanted, and what is there already */
-        const upl_host lh = { h->dev, h->queue, h->drain, h->call }; upl_set w = { kind == UPS_TEST ? UPS_OFF : kind, quality, 0, 0, w0(q), h0(q) };
+        const upl_host lh = { h->dev, h->queue, h->drain, h->call }; upl_set w = { kind == UPS_TEST ? UPS_OFF : kind, quality, model_for(kind, q), 0, 0, w0(q), h0(q) };
         const uint32_t s = (uint32_t)rsx_upscale_step(quality, (int)q); w.rw = w0(s); w.rh = h0(s); U.called = 1;
         const upl_set* r = upl_frame(&lh, frame, &w); const int make = kind;
         if (kind != UPS_TEST) { kind = r->kind; quality = r->quality; q = (uint32_t)rsx_upscale_step(quality, (int)q); } else if (s) q = s; else quality = UPS_NATIVE;
@@ -356,10 +406,10 @@ void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready)
     }
     if (U.w != w || U.hh != height || U.q != q || U.ow != w0(oq)) { drop_pictures(); U.fresh = 1; U.w = w; U.hh = height; U.q = q; U.ow = w0(oq); U.ohh = h0(oq); }
     if (U.kind != kind || U.quality != quality) {
-        if (U.bias_at < 5) { U.bias_at = 1 + quality; U.bias[U.bias_at] = log2f((float)rsx_upscale_step(quality, (int)oq) / (float)oq) - 1.0f; }
         U.fresh = 1; U.index = 0; U.kind = kind; U.quality = quality; g_ups_on = 1; U.phase = PH_BEFORE; U.have_table = 0;                     /* the first frame has no jitter: ups_picture finds the table */
         fprintf(stderr, "[upscale] %s %s at frame %u: scene %ux%u, picture %ux%u\n", g_kind[kind], g_quality[quality], frame, w, height, U.ow, U.ohh);
     }
+    U.bias_at = bias_place(U.test_bias < 90.0f ? U.test_bias : log2f((float)q / (float)oq) - 1.0f + (kind == UPS_DLSS ? dlss_at(oq)->bias : 0.0f));
     g_ups_edge_q = (int)q; g_ups_edge_phases = U.jitter == 1 ? phases() : 0;
 }
 
@@ -383,7 +433,7 @@ static void scene_begins(void)
 /* A draw begins, before its pictures and samplers are looked up: which part of the frame is it, and how much of the jitter does it take? */
 void ups_draw_begins(const rsx_dispatch* r)
 {
-    g_ups_bias = 0; g_ups_sun = 0; U.f = 0.0f; U.at = -1;
+    g_ups_bias = 0; g_ups_sun = 0; g_ups_fade = 0; U.f = 0.0f; U.at = -1;
     if (U.phase == PH_AFTER) return;
     const u32 z = rsx_dsp_reg(r, 0x0214), test = rsx_dsp_reg(r, 0x0A74) & 1u;
     if (U.phase == PH_BEFORE) { if (!test || z != TM_SCENE_Z) return; scene_begins(); }
@@ -405,6 +455,10 @@ void ups_draw_begins(const rsx_dispatch* r)
         }
     }
     g_ups_bias = U.jitter ? U.bias_at : 0;
+    /* What fades in or out leaves out one, two or three pixels of every 2x2, always the same ones (ld_fade_mask). A pattern that stands still is detail to model M: the steel frame on the
+     * stadium's roof was dots for as long as its fade took (2026-12-30). So the pattern goes round, one step a picture; the depth and the colours of a thing, and the other level of detail
+     * that fills its gaps, are of one picture and take the same step. n / phases: no place of the jitter always meets the same step. */
+    if (U.jitter == 1) { static const int step[4] = { 0, 3, 1, 2 }; g_ups_fade = step[(U.index + U.index / (uint32_t)phases()) & 3u]; }
     /* The sun disc writes over the whole stencil byte to count its pixels (both draws: no colour, no depth written, stencil always, all bits). */
     g_ups_sun = U.at >= 0 && !U.numbered[U.at] && test && z == TM_SCENE_Z && !(rsx_dsp_reg(r, 0x0324) & 0x01010101u) && !(rsx_dsp_reg(r, 0x0A70) & 1u) &&
                 (rsx_dsp_reg(r, 0x0328) & 1u) && (rsx_dsp_reg(r, 0x032C) & 0xFFu) == 0xFFu && rsx_dsp_reg(r, 0x0330) == 0x0207u;
@@ -442,6 +496,8 @@ uint32_t ups_number(const rsx_dispatch* r, uint32_t ref, uint64_t program, const
     if (at < 0) return ref;
     return upm_note(U.m, program ^ (((uint64_t)stream + rsx_dsp_reg(r, 0x1738)) * 0xC2B2AE3D27D4EB4Full), U.at, ref >> 1, r->constants[at]) << 1 | (ref & 1u);
 }
+
+int ups_world(uint32_t world[4]) { world[0] = world[1] = world[2] = world[3] = 0; return g_ups_on && U.asks && U.own && U.m && U.phase == PH_SCENE ? upm_world(U.m, world) : 0; }
 
 /* The numbers out of the stencil: of the view of the draw in hand, before the sun disc writes over them. */
 static void keep_numbers(ID3D12GraphicsCommandList* l, ID3D12Resource* depth, int v)
@@ -558,6 +614,35 @@ static int tally_ready(ID3D12GraphicsCommandList* l)
     return 1;
 }
 
+/* What a library gets has to be light: a value that is no number, one without end, one below 0 or one thousands of times brighter than white stays in its memory of the last pictures and grows to a patch there, and whatever works
+ * on its picture afterwards (it may measure the whole picture's brightness) makes a flash of it. So the scene is copied with those put right (ps_clean); CLEAN_MOST: after the exposure; the title's tone curve is white from there on, so nobody sees it on the screen.
+ * LD_UPS_METER_TEST=1: how many there were, and where, a line whenever there are some; and which places of 64 pixels were white for one or two pictures only. */
+#define CLEAN_MOST 16.0f
+enum { METER_X = 64, METER_Y = 36, METER = 64 + METER_X * METER_Y * 4 };
+static struct { int on; ID3D12Resource *sum, *zero, *back[4]; uint32_t n, no[4]; uint32_t w[5][METER_X * METER_Y], f[5]; } g_meter = { .on = -1 };
+static int meter_begin(ID3D12GraphicsCommandList* l)
+{
+    if (g_meter.on < 0) { const char* e = getenv("LD_UPS_METER_TEST"); g_meter.on = e && atoi(e); } if (!g_meter.on) return 0;
+    if (!g_meter.sum) {
+        g_meter.sum = buffer(METER, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS); g_meter.zero = buffer(METER, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE);
+        int ok = g_meter.sum && g_meter.zero; for (int i = 0; i < 4; i++) ok = (g_meter.back[i] = buffer(METER, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE)) && ok;
+        void* m = NULL; const D3D12_RANGE none = { 0, 0 }; if (!ok || FAILED(ID3D12Resource_Map(g_meter.zero, 0, &none, &m)) || !m) { g_meter.on = 0; return 0; } memset(m, 0, METER); ID3D12Resource_Unmap(g_meter.zero, 0, NULL);
+    }
+    ID3D12GraphicsCommandList_CopyResource(l, g_meter.sum, g_meter.zero); barrier(l, g_meter.sum, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS); return 1;
+}
+static void meter_end(ID3D12GraphicsCommandList* l, uint32_t frame)
+{
+    const uint32_t i = g_meter.n & 3u, r = (g_meter.n + 1u) & 3u; barrier(l, g_meter.sum, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE); ID3D12GraphicsCommandList_CopyResource(l, g_meter.back[i], g_meter.sum);
+    barrier(l, g_meter.sum, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST); g_meter.no[i] = frame; if (++g_meter.n < 4u) return;
+    const uint32_t* s = NULL; const D3D12_RANGE all = { 0, METER }, none = { 0, 0 }; if (FAILED(ID3D12Resource_Map(g_meter.back[r], 0, &all, (void**)&s)) || !s) return; const uint32_t no = g_meter.no[r]; float top; memcpy(&top, &s[6], 4);
+    static uint32_t said; static uint64_t sum[6]; static float most; static uint32_t frames; for (int k = 0; k < 6; k++) sum[k] += s[k]; if (top > most) most = top; frames++;
+    if ((s[0] || s[1] > 200u || s[5]) && said < 4000u) { said++; fprintf(stderr, "[meter] %u: no number %u (%u,%u), below 0 %u (%u,%u), over 16 %u, 64 %u, 256 %u, 1000 %u (%u,%u), most %.1f, exposure %.2f\n", no, s[0], s[7] & 0xFFFFu, s[7] >> 16, s[1], s[8] & 0xFFFFu, s[8] >> 16, s[2], s[3], s[4], s[5], s[9] & 0xFFFFu, s[9] >> 16, top, U.expo); }
+    if (frames == 300u) { fprintf(stderr, "[meter] 300 frames to %u: no number %llu, below 0 %llu, over 16 %llu, 64 %llu, 256 %llu, 1000 %llu, most %.1f, exposure %.2f\n", no, sum[0], sum[1], sum[2], sum[3], sum[4], sum[5], most, U.expo); memset(sum, 0, sizeof sum); most = 0; frames = 0; }
+    memmove(g_meter.w[0], g_meter.w[1], sizeof g_meter.w - sizeof g_meter.w[0]); memmove(g_meter.f, g_meter.f + 1, sizeof g_meter.f - sizeof g_meter.f[0]); memcpy(g_meter.w[4], s + 16, sizeof g_meter.w[4]); g_meter.f[4] = no; ID3D12Resource_Unmap(g_meter.back[r], 0, &none);
+    int n = 0, at = 0; uint32_t best = 0; for (int k = 0; k < METER_X * METER_Y; k++) { const uint32_t v = g_meter.w[2][k], a = g_meter.w[1][k], b = g_meter.w[3][k], c = g_meter.w[0][k], d = g_meter.w[4][k]; const uint32_t o = a > b ? a : b, p = c > d ? c : d, q = o < p ? o : p; if (v > q + 400u) { n++; if (v - q > best) { best = v - q; at = k; } } }
+    if (n >= 3) fprintf(stderr, "[meter-flash] %u: %d places white for one or two pictures, most at %d,%d: %u %u %u %u %u\n", g_meter.f[2], n, at % METER_X * 64, at / METER_X * 64, g_meter.w[0][at], g_meter.w[1][at], g_meter.w[2][at], g_meter.w[3][at], g_meter.w[4][at]);
+}
+
 void ups_exposure(float e) { U.expo = e > 0.0f ? e : 1.0f; }
 int ups_smooth(void) { return U.smooth; }
 
@@ -567,6 +652,10 @@ static ID3D12Resource* library(ID3D12GraphicsCommandList* l, ID3D12Resource* lig
     enum { PS = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, CS = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE };
     if (U.expo_in != U.expo) {
         const float e[4] = { U.expo, 0, 0, 0 }; turn(l, T_EXPO, D3D12_RESOURCE_STATE_RENDER_TARGET); ID3D12GraphicsCommandList_ClearRenderTargetView(l, rtv_of(T_EXPO), e, 0, NULL); U.expo_in = U.expo;
+    }
+    if (target(T_CLEAN)) {
+        const D3D12_RECT whole = { 0, 0, (LONG)U.w, (LONG)U.hh }; ID3D12Resource* const in[IN_N] = { [0] = light }; float k[48]; constants(k, &whole); const int meter = meter_begin(l); k[16] = CLEAN_MOST / U.expo; k[17] = (float)meter; k[18] = U.expo;
+        U.h.mark(0xE0000025u); g_sums = meter ? METER : TALLY; onto(l, P_CLEAN, T_CLEAN, &whole, in, meter ? g_meter.sum : NULL, k, 0); g_sums = TALLY; if (meter) meter_end(l, U.table[U.t].frame); light = U.tex[T_CLEAN];
     }
     LARGE_INTEGER now; QueryPerformanceCounter(&now); float ms = U.t_call.QuadPart ? (float)((double)(now.QuadPart - U.t_call.QuadPart) * 1e3 / (double)U.hz.QuadPart) : 16.7f; U.t_call = now;
     up_frame f; memset(&f, 0, sizeof f);

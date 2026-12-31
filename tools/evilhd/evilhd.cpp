@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // evilhd: builds Calypso's "Evil HD" texture pack on the player's own PC, from the textures the game itself loaded
 // (the renderer's LD_TEX_DUMP files: DXT1/3/5 level 0, named <content hash>_<w>x<h>.dds).
 //

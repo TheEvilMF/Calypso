@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Bake: document -> what the game loads. Two slices (UV handedness) of colour (BC7: rgb + gloss for the game's own shader in alpha) and finish (BC7: rough, metal, coat, effect), all mips.
 // One slice is composed at a time (memory), BC7 blocks (mode 6) are made by the graphics card, the page never waits for it (fences).
 import * as G from './gl.js'; import { SEEN } from './shaders.js';

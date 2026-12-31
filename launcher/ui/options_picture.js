@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* How the picture is made: the four cards of the Display page and the pages HDR, Graphics and Effects, named and divided as
    in the game's own PC SETTINGS. Loaded before app.js, which puts PicturePages into its PAGES; what this file uses of app.js
    (S, res, onOff ...) is looked up when a page is drawn. */
@@ -87,20 +88,54 @@ const hdrRowHelp = (t, p, note) => () => ({ t, p: [p, hdrWhy()].filter(Boolean),
 /* Upscaling: the same choices and texts as in the game (tm_rows_picture.cpp). What a library answered on this PC stands in cache\\upscaler\\status.txt
    (Bridge: state.upscalers); before the first answer only the card's name is known. */
 const UPSCALERS = [['off', 'Off', 'The scene is drawn at your Resolution. Anti-aliasing smooths the edges.'],
-  ['dlss', 'DLSS', 'NVIDIA DLSS: calm edges, fine detail. It is for the look, hardly for more frames. Needs a GeForce RTX card.'],
   ['fsr', 'AMD FSR', 'AMD FSR: calm edges on every graphics card. More frames only for a slow card at Resolution 3x, not at 2x.'],
   ['xess', 'Intel XeSS', 'Intel XeSS: calm edges, not more frames at Resolution 2x. Best on Intel cards.'],
   ['fsr1', 'AMD FSR 1 (fast)', 'Costs almost nothing. For weak graphics cards: set Resolution below your screen\u2019s.']];
 const UPSCALE_STEPS = true;       // rsx_upscale_step (rsx_upscale.c) offers more than native
-const upscales = () => ['dlss', 'fsr', 'xess'].includes(S.settings.upscaler);
-const upscalersHere = () => UPSCALERS.filter(u => !['dlss', 'fsr', 'xess'].includes(u[0]) || !S.state.ships || S.state.ships.includes(u[0]));      // a maker's file may not have come along (Bridge.cs, Ships)
+const upscales = () => ['fsr', 'xess'].includes(S.settings.upscaler);
+const upscalersHere = () => UPSCALERS.filter(u => !['fsr', 'xess'].includes(u[0]) || !S.state.ships || S.state.ships.includes(u[0]));      // a maker's file may not have come along (Bridge.cs, Ships)
 const upscalerSaid = () => S.state.upscalers || {};
 function upscalerWhy(v) {
   if (v === 'off' || v === 'fsr1') return '';
-  const said = upscalerSaid()[v], card = ((S.state.pc || {}).card || {}).name;
-  if (said) return said === 'yes' ? '' : said.replace(/^no\s+/, '').replace(/\.$/, '').toLowerCase().replace(/nvidia rtx/g, 'NVIDIA RTX').replace(/nvidia driver/g, 'NVIDIA driver').replace(/dlss/g, 'DLSS').replace(/fsr/g, 'FSR').replace(/xess/g, 'XeSS').replace(/windows/g, 'Windows');
-  return v === 'dlss' && card && !/RTX/.test(card) ? 'needs an NVIDIA RTX card' : '';
+  const said = upscalerSaid()[v];
+  if (said) return said === 'yes' ? '' : said.replace(/^no\s+/, '').replace(/\.$/, '').toLowerCase().replace(/fsr/g, 'FSR').replace(/xess/g, 'XeSS').replace(/windows/g, 'Windows');
+  return '';
 }
+/* The switch DLSS on the page Evil HD, under Evil HD (in the game: PC SETTINGS, GRAPHICS, under EVIL HD). While it is on, Upscaling, its quality and Anti-aliasing rest;
+   where it cannot run it says why, and they count. */
+function dlssWhy() {      // '' = it runs, or nobody knows better yet
+  const said = upscalerSaid().dlss, card = ((S.state.pc || {}).card || {}).name;
+  if (S.state.ships && !S.state.ships.includes('dlss')) return 'The DLSS file is missing.';
+  if (card && !/RTX/.test(card)) return 'DLSS needs an NVIDIA GeForce RTX card.';
+  return said && said !== 'yes' ? said.replace(/^no\s+/, '').replace(/^Needs /, 'DLSS needs ') : '';
+}
+const dlssHere = () => !!(S.state || {}).dlss;      // (the page is drawn once before the launcher has said anything)
+const dlssDoes = () => !!S.settings.dlss && dlssHere() && !dlssWhy();
+const dlssRows = () => !dlssHere() ? [] : [
+  { type: 'choice', key: 'dlss', label: 'DLSS', own: true, options: onOff, dim: () => !!dlssWhy(), note: () => dlssWhy() ? 'not on this PC' : '',
+    help: () => ({ t: 'NVIDIA DLSS', p: ['Calm edges and fine detail while you drive, with Evil HD and without it. Needs a GeForce RTX card.', dlssWhy() || 'Upscaling and Anti-aliasing rest while it is on.', 'In the game: PC Settings, Graphics. There it changes at once.'],
+      note: 'NVIDIA\u2019s part may report to NVIDIA by itself: name of the program, graphics card, driver and Windows version.' }) },
+  { type: 'text', warn: true, hidden: () => !S.settings.dlss || !dlssWhy(), html: () => dlssWhy() + ' The picture is the one without DLSS.' },
+  ...dlss5Rows(),
+];
+/* DLSS 5, under DLSS: works from Calypso's folder wrapper with a file that every player brings himself (Services\Wrapper.cs). Without the file it cannot be switched on. */
+const dlss5 = () => (S.state || {}).dlss5 || {};
+const DLSS5_FILE = 'nvngx_dlssnr.dll';
+function dlss5Why() {      // '' = it can be on
+  const d = dlss5(), from = d.at ? `Calypso\u2019s folder ${d.at}` : 'Calypso\u2019s main folder';
+  const gone = d.gone || [], lost = gone.length === 1 ? `${gone[0]} is gone or damaged. A virus scanner may have taken it away.` : `${gone.length} files of DLSS 5 are gone or damaged. A virus scanner may have taken them away.`;
+  return dlssWhy() || (gone.length ? lost + ' Start Calypso-Setup.exe once more, or unzip Calypso again over this folder.' : d.file === 'missing' ? `${DLSS5_FILE} is missing. Put it into Calypso\u2019s folder wrapper.` : d.file === 'elsewhere' ? `${DLSS5_FILE} is in the wrong folder (${from}). Move it into the folder wrapper.` :
+    d.other ? 'The ReShade64.dll in the folder wrapper is not Calypso\u2019s. Delete it, then Calypso puts its own there.' : '');
+}
+const dlss5Rows = () => !dlss5().here ? [] : [
+  { type: 'choice', key: 'dlss5', label: 'DLSS 5', own: true, options: onOff, dim: () => !!dlss5Why(), note: () => dlssWhy() ? 'not on this PC' : '',
+    set: v => { if (v && dlss5Why()) { toast(dlss5Why(), true); refreshState(); } else setSetting('dlss5', v); },
+    help: () => ({ t: 'DLSS 5', p: ['More lifelike light and materials. DLSS goes on with it.', `You need the file ${DLSS5_FILE}. It does not come with Calypso.`, 'It counts from the next start of the game. There, Alt + F11 opens its own menu.'],
+      note: 'The online server sees it as a changed file.' }) },
+  { type: 'act', label: 'DLSS 5 file', button: 'Open folder', own: true, note: () => ({ found: 'found', elsewhere: 'in the wrong folder' })[dlss5().file] || 'missing', run: () => openFolder('wrapper'),
+    help: () => ({ t: 'DLSS 5 file', p: [dlss5().file === 'found' ? `${DLSS5_FILE} is where it belongs.` : `Put ${DLSS5_FILE} into the folder that opens. Then come back here: Calypso looks again by itself.`], note: 'Updates and repairs leave your file and your settings there alone.' }) },
+  { type: 'text', warn: true, hidden: () => !!dlssWhy() || !dlss5Why(), html: () => dlss5Why() + (S.settings.dlss5 ? ' Until then the game starts without it.' : '') },
+];
 function upscaleSteps() {      // rsx_upscale_step (rsx_upscale.c); q: quarters of 1280 x 720
   const q = Math.round(+S.settings.scale * 4), a = Math.floor((q * 2 + 2) / 3), c = Math.floor((q + 1) / 2), b = Math.floor((q * 20 + 17) / 34);
   const l = [['native', 'Native', q]];
@@ -134,13 +169,13 @@ const PicturePages = {
     presetRow(),
     { type: 'choice', key: 'scale', label: 'Resolution', options: () => [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, ...(bigCard() || +S.settings.scale === 6 ? [6] : [])].map(k => [k, `${k}x \u00b7 ${res(k)}`]),
       help: () => ({ t: 'Resolution', p: ['The 3D scene is drawn at this multiple of the game\u2019s own 720 lines, as wide as the picture\u2019s shape needs. 1.5x is the full picture of a screen with 1080 lines, 2x with 1440, 3x with 2160 (4K). Ultrawide screens are the same.', +S.settings.scale === 6 ? '8K: for pictures and the fastest cards.' : 'Below 1x is for weak graphics cards.'], note: 'Each step up costs frame rate.' }) },
-    { type: 'choice', key: 'upscaler', label: 'Upscaling', options: () => upscalersHere().filter(([v]) => v !== 'xess' || upscalerSaid().xess || S.settings.upscaler === 'xess').map(([v, n]) => [v, n]), note: () => upscalerWhy(S.settings.upscaler),
-      help: () => ({ t: 'Upscaling', p: [UPSCALERS.find(([v]) => v === S.settings.upscaler)?.[2]].filter(Boolean),
-        note: S.settings.upscaler === 'dlss' ? 'NVIDIA\u2019s part may report to NVIDIA by itself: name of the program, graphics card, driver and Windows version.' : 'Also in the game: PC SETTINGS, GRAPHICS. There it changes at once.' }) },
-    ...(!UPSCALE_STEPS ? [] : [{ type: 'choice', key: 'upscaleQuality', label: 'Upscaling quality', get: upscaleStep, set: v => setSetting('upscaleQuality', v), options: () => upscaleSteps().map(([v, n, q]) => [v, `${v === 'native' && S.settings.upscaler === 'dlss' ? 'Native (DLAA)' : n} \u00b7 ${picAcross() / 4 * q} \u00d7 ${180 * q}`]), dim: () => !upscales(),
-      help: () => ({ t: 'Upscaling quality', p: [upscales() ? 'How large the scene is drawn before the upscaling brings it to your Resolution.' : 'Needs Upscaling: ' + upscalersHere().filter(([v]) => v !== 'off' && v !== 'fsr1').map(u => u[1]).join(' or ') + '.', 'Native looks best. The others are softer in driving. They help a slow card at Resolution 3x (AMD FSR most), not at 2x.'] }) }]),
-    { type: 'choice', key: 'aa', label: 'Anti-aliasing', options: [['auto', 'Automatic'], ['off', 'Off'], ['fxaa', 'FXAA']], note: aaInfo, dim: upscales,
-      help: () => ({ t: 'Anti-aliasing', p: ['Smooths jagged edges. Automatic: whenever the picture is not much finer than your screen. The lettering stays sharp.'] }) },
+    { type: 'choice', key: 'upscaler', label: 'Upscaling', options: () => upscalersHere().filter(([v]) => v !== 'xess' || upscalerSaid().xess || S.settings.upscaler === 'xess').map(([v, n]) => [v, n]), note: () => dlssDoes() ? 'DLSS does this' : upscalerWhy(S.settings.upscaler), dim: dlssDoes,
+      help: () => ({ t: 'Upscaling', p: [dlssDoes() ? 'DLSS does this while it is on (page Evil HD).' : UPSCALERS.find(([v]) => v === S.settings.upscaler)?.[2]].filter(Boolean),
+        note: 'Also in the game: PC SETTINGS, GRAPHICS. There it changes at once.' }) },
+    ...(!UPSCALE_STEPS ? [] : [{ type: 'choice', key: 'upscaleQuality', label: 'Upscaling quality', get: upscaleStep, set: v => setSetting('upscaleQuality', v), options: () => upscaleSteps().map(([v, n, q]) => [v, `${n} \u00b7 ${picAcross() / 4 * q} \u00d7 ${180 * q}`]), dim: () => dlssDoes() || !upscales(), note: () => dlssDoes() ? 'DLSS does this' : '',
+      help: () => ({ t: 'Upscaling quality', p: dlssDoes() ? ['DLSS picks the best quality by itself.'] : [upscales() ? 'How large the scene is drawn before the upscaling brings it to your Resolution.' : 'Needs Upscaling: ' + upscalersHere().filter(([v]) => v !== 'off' && v !== 'fsr1').map(u => u[1]).join(' or ') + '.', 'Native looks best. The others are softer in driving. They help a slow card at Resolution 3x (AMD FSR most), not at 2x.'] }) }]),
+    { type: 'choice', key: 'aa', label: 'Anti-aliasing', options: [['auto', 'Automatic'], ['off', 'Off'], ['fxaa', 'FXAA']], note: aaInfo, dim: () => dlssDoes() || upscales(),
+      help: () => ({ t: 'Anti-aliasing', p: [dlssDoes() ? 'DLSS smooths the edges.' : 'Smooths jagged edges. Automatic: whenever the picture is not much finer than your screen. The lettering stays sharp.'] }) },
     { type: 'range', key: 'sharpen', label: 'Sharpening', min: 0, max: 1, step: 0.05, fmt: v => v <= 0 ? 'Off' : pct(v),
       help: () => ({ t: 'Sharpening', p: ['Brings out the grain of roads, walls and cars. Strong edges are left alone, so no bright outlines.'], note: '50% is a good start.' }) },
     { type: 'choice', key: 'aniso', label: 'Texture filtering', options: [0, 2, 4, 8, 16].map(n => [n, filterText(n)]),

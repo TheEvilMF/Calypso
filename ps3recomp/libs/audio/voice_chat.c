@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* See voice_chat.h. */
 #include "voice_chat.h"
 #include "voice_in.h"
@@ -38,7 +39,7 @@ static HANDLE s_wake_mic, s_wake_play;
 typedef struct { uint8_t id, len, d[VL_HEAD + VC_BYTES]; double ms; } packet;
 static packet s_came[64]; static unsigned s_put, s_take; static double s_may[VOICE_PLAYERS], s_may_at[VOICE_PLAYERS]; static unsigned s_dropped;
 /* Whoever does not want to hear somebody tells him so, once a second while he speaks: then nothing goes there for three seconds, and he sees that nobody hears him. A packet of ours with 2 (I do not hear you) or 3 (I do again) in its second byte. */
-enum { DEAF_MS = 3000 }; static double s_deaf[VOICE_PLAYERS] /* until when he hears nothing */, s_told[VOICE_PLAYERS]; static volatile LONG s_tell /* whom we have to tell: a bit for each id, 16 higher the good news */;
+enum { DEAF_MS = 3000 }; static double s_deaf[VOICE_PLAYERS] /* until when he hears nothing */, s_told[VOICE_PLAYERS]; static volatile LONG s_tell, s_tell_good /* whom we have to tell: a bit for each id; the good news */;
 
 static DWORD WINAPI mic_thread(LPVOID);
 static DWORD WINAPI play_thread(LPVOID);
@@ -49,7 +50,7 @@ static void came(const uint8_t ip[4], const void* data, uint32_t len)      /* th
     for (int i = 0; i < s_players; i++) if (!memcmp(s_player[i].ip, ip, 4)) {
         const int k = s_player[i].id; const uint8_t kind = ((const uint8_t*)data)[1];
         if (kind > 1) { const double till = kind == 2 ? ms + DEAF_MS : 0; if ((till > 0) != (s_deaf[k] > 0)) InterlockedIncrement(&s_room_no); s_deaf[k] = till; break; }
-        if (!s_player[i].hear) { if (ms > s_told[k] + 1000) { s_told[k] = ms; InterlockedOr(&s_tell, 1 << k); tell = 1; } break; }
+        if (!s_player[i].hear) { if (ms > s_told[k] + 1000) { s_told[k] = ms; InterlockedOr(&s_tell, (LONG)(1u << k)); tell = 1; } break; }
         s_may[k] += (ms - s_may_at[k]) * 0.06; if (s_may[k] > 40) s_may[k] = 40; s_may_at[k] = ms;      /* 60 packets a second are enough for anybody */
         if (s_may[k] < 1 || s_put - s_take >= 64) { s_dropped++; break; } s_may[k] -= 1;
         packet* const p = &s_came[s_put++ & 63]; p->id = s_player[i].id; p->len = (uint8_t)(len > 255 ? 255 : len); p->ms = ms; memcpy(p->d, data, len); took = 1; break; }
@@ -76,10 +77,10 @@ void voice_chat_room(const voice_player* p, int n)
     if (n != s_players || (n && memcmp(s_player, p, (size_t)n * sizeof *p))) {
         for (int i = 0; i < n; i++) {
             const voice_player* was = NULL; for (int k = 0; k < s_players; k++) if (s_player[k].id == p[i].id && !memcmp(s_player[k].ip, p[i].ip, 4)) was = &s_player[k];
-            if (!was) s_deaf[p[i].id & 15] = s_told[p[i].id & 15] = 0; else if (p[i].hear && !was->hear) { InterlockedOr(&s_tell, 0x10000 << (p[i].id & 15)); tell = 1; } }
+            if (!was) s_deaf[p[i].id & 31] = s_told[p[i].id & 31] = 0; else if (p[i].hear && !was->hear) { InterlockedOr(&s_tell_good, (LONG)(1u << (p[i].id & 31))); tell = 1; } }
         s_players = n; if (n) memcpy(s_player, p, (size_t)n * sizeof *p); InterlockedIncrement(&s_room_no); }
     ReleaseSRWLockExclusive(&s_mx); if (tell) SetEvent(s_wake_mic);
-    if (InterlockedExchange(&s_room, n) != n) { np_vlan_voice_handler(n ? came : NULL); SetEvent(s_wake_mic); SetEvent(s_wake_play); }
+    if (InterlockedExchange(&s_room, n) != n) { np_vlan_side_to(NP_VLAN_VOICE, n ? came : NULL); SetEvent(s_wake_mic); SetEvent(s_wake_play); }
 }
 void voice_chat_state(voice_state* s) { s->mic = s_mic; s->held = s_held; s->says = s_says; s->to = s_to; s->heard = (uint32_t)s_heard; s->level = s_level; }
 
@@ -191,19 +192,19 @@ static int s_poor[VOICE_PLAYERS];
 static int who(voice_player good[VOICE_PLAYERS], int* ngood, voice_player poor[VOICE_PLAYERS], int* npoor)      /* how many hear it, as far as we know */
 {
     voice_player p[VOICE_PLAYERS]; double deaf[VOICE_PLAYERS]; AcquireSRWLockShared(&s_mx); const int n = s_players; memcpy(p, s_player, sizeof p); memcpy(deaf, s_deaf, sizeof deaf); ReleaseSRWLockShared(&s_mx); int all = 0, hear = 0; const double t = now_ms(); *ngood = *npoor = 0;
-    for (int i = 0; i < n; i++) { if (t < deaf[p[i].id & 15]) p[i].say = 0; all += p[i].say; }
+    for (int i = 0; i < n; i++) { if (t < deaf[p[i].id & 31]) p[i].say = 0; all += p[i].say; }
     for (int i = 0; i < n; i++) if (p[i].say) {
         np_vlan_quality_t q; if (!np_vlan_quality(p[i].ip, &q) || (q.state != 2 && q.state != 3)) continue;
-        int* const bad = &s_poor[p[i].id & 15]; *bad = q.loss_pm > (*bad == 2 ? 80 : 150) ? 2 : q.state == 3 || q.loss_pm > (*bad ? 15 : 30) || all > 4; if (*bad == 2) continue;
+        int* const bad = &s_poor[p[i].id & 31]; *bad = q.loss_pm > (*bad == 2 ? 80 : 150) ? 2 : q.state == 3 || q.loss_pm > (*bad ? 15 : 30) || all > 4; if (*bad == 2) continue;
         if (*bad) poor[(*npoor)++] = p[i]; else good[(*ngood)++] = p[i];
-        hear += t >= deaf[p[i].id & 15] + 1000; }      /* asked again just now: his answer is on its way */
+        hear += t >= deaf[p[i].id & 31] + 1000; }      /* asked again just now: his answer is on its way */
     return hear;
 }
 static void tell_them(void)
 {
-    const LONG w = InterlockedExchange(&s_tell, 0); if (!w) return;
+    const uint32_t w = (uint32_t)InterlockedExchange(&s_tell, 0) | (uint32_t)InterlockedExchange(&s_tell_good, 0); if (!w) return;
     voice_player p[VOICE_PLAYERS]; AcquireSRWLockShared(&s_mx); const int n = s_players; memcpy(p, s_player, sizeof p); ReleaseSRWLockShared(&s_mx);
-    for (int i = 0; i < n; i++) if ((w >> (p[i].id & 15)) & 0x10001) { const uint8_t b[6] = { 'V', (uint8_t)(p[i].hear ? 3 : 2) }; np_vlan_side(p[i].ip, b, sizeof b); }
+    for (int i = 0; i < n; i++) if (w >> (p[i].id & 31) & 1) { const uint8_t b[6] = { 'V', (uint8_t)(p[i].hear ? 3 : 2) }; np_vlan_side(p[i].ip, b, sizeof b); }
 }
 
 static DWORD WINAPI mic_thread(LPVOID unused)
@@ -301,7 +302,7 @@ static DWORD WINAPI play_thread(LPVOID unused)
         WaitForSingleObject(s_wake_play, on ? 10 : INFINITE); const int room = s_room; const double t = now_ms(); if (!began) began = t;
         for (;;) {
             packet p; AcquireSRWLockExclusive(&s_mx); const int is = s_take != s_put; if (is) p = s_came[s_take++ & 63]; ReleaseSRWLockExclusive(&s_mx); if (!is) break;
-            const int k = p.id & 15; if (!line[k]) { if (!(line[k] = (voice_line*)malloc(sizeof **line))) continue; voice_line_start(line[k]); }
+            const int k = p.id & 31; if (!line[k]) { if (!(line[k] = (voice_line*)malloc(sizeof **line))) continue; voice_line_start(line[k]); }
             got++; int talk = 0; for (int i = 0; i < VOICE_PLAYERS; i++) talk += line[i] && line[i]->on && i != k; if (talk < 6) voice_line_packet(line[k], p.ms, p.d, p.len); }      /* six at once: nobody understands more */
         uint32_t bits = 0; int speaks = 0; for (int i = 0; i < VOICE_PLAYERS; i++) speaks += line[i] && line[i]->on;
         uint32_t take = (uint32_t)s_out_take, put = (uint32_t)s_out_put; if (take != was_take || put == take) { was_take = take; stuck = t; }

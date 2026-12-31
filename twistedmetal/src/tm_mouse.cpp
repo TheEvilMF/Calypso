@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * Keyboard and mouse: tells cellPad when the player drives or flies (the keys mean other things in menus: W drives, or
  * moves up) and which button does what in the control layout picked in the game's options, and takes the mouse's moves and
@@ -5,20 +6,26 @@
  */
 #include <windows.h>
 #include <windowsx.h>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "tm_eighteen.h"
 #include "ppu_recomp.h"
+#include "tm_watch.h"
 #include "tm_display.h"
 #include "tm_pc_options.h"
 #include "tm_perf.h"
 #include "tm_music.h"
 #include "tm_pointer.h"
+#include "tm_moves.h"
+#include "tm_test_env.h"
 #include "../../ps3recomp/libs/input/cellPad.h"
 #include "ps3emu/ps3_notice.h"
 extern "C" int rsx_live_draw_in_match(void);
 
+extern "C" { volatile int g_tm_saw_stick = 1; }      /* 0 = the stick as it is for Reaper too (TM_SAW_STICK, tests) */
 extern "C" volatile long g_tm_players_upd;      /* hle_extra.cpp: the game's per-frame update of the players, which a pause or a menu stops */
 extern "C" {
 extern LRESULT (*rsx_d3d12_msg_hook)(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, int* done);
@@ -36,8 +43,10 @@ constexpr uint32_t LAYOUT = 0x00FCAC40, VEHICLES = 0x012BB0F0, V_KIND = 0x94, V_
 constexpr uint32_t AIMER = 0x00F49624, AIMER_ON = 0x18, V_LIFTS = 0x3D08 /* the coffin's aim is on */;
 /* The two turrets on the trailer of the truck (type 909): the player who sits there, one of the 16 (or 0); a player's +0x104 is what V_PLAYER is for a vehicle. */
 constexpr uint32_t TRUCK = 909, TURRET[2] = { 0xDD80, 0xEA60 }, PLAYERS = 0x01695380, PLAYER_SIZE = 0x200, PLAYER_PLAYS = 0x104;
-volatile bool s_flies, s_heli, s_cockpit, s_rides, s_aims, s_turret, s_lifts /* the coffin is aimed: up and down is for it */;
+volatile bool s_flies, s_cockpit, s_rides, s_aims, s_turret, s_lifts /* the coffin is aimed: up and down is for it */;
 volatile unsigned s_views;      /* the controllers whose right stick turns a view now: in the air, in a turret (bit = port) */
+
+struct Seat { volatile bool here, heli, flies, cockpit, rides, aims, turret; volatile uint8_t saw; } s_seat[4];      /* the same for every controller here (split screen): what an action is depends on it */
 
 /* The training's own words for the three layouts: classic, right stick gas, race. Bits 16-23 = LS up down left right, RS up down left right. */
 constexpr uint32_t LS_UP = 1u << 16, LS_DOWN = 1u << 17, RS_UP = 1u << 20, RS_DOWN = 1u << 21, L1 = CELL_PAD_CTRL_L1, R1 = CELL_PAD_CTRL_R1, L2 = CELL_PAD_CTRL_L2, R2 = CELL_PAD_CTRL_R2, L3 = CELL_PAD_CTRL_L3, R3 = CELL_PAD_CTRL_R3,
@@ -45,27 +54,34 @@ constexpr uint32_t LS_UP = 1u << 16, LS_DOWN = 1u << 17, RS_UP = 1u << 20, RS_DO
 constexpr uint32_t k_act[13][3] = {      /* the gas also tilts the left stick forward: the robot takes off with it, the sniper's sight zooms */
     { SQ | LS_UP, RS_UP | LS_UP, R2 | LS_UP }, { RS_DOWN, RS_DOWN, L2 }, { O, O, R1 }, { X, L3, L1 },                    /* gas, reverse, brake, tight turn */
     { SQ | LS_UP, RS_UP | LS_UP | R3, R2 | LS_UP }, { L1 | R1, L1 | R1, L1 | R1 }, { R2, R2, X }, { L2, L2, SQ },        /* turbo, jump, main weapon, sidearm */
-    { L1, L1, TRI }, { R1, R1, O }, { TRI, TRI, R3 }, { R3, L3, L3 },                            /* weapon before, after, alternate special, target */
+    { L1, L1, TRI }, { R1, R1, O }, { TRI, TRI, R3 }, { R3, R3, L3 },                            /* weapon before, after, alternate special, target */
     { LS_DOWN | L3 | R3, LS_DOWN | L3 | R3, LS_DOWN | L3 | R3 } };                                    /* set off the bomb, wheelie */
 }
 uint32_t tm_mouse_act(int a, int layout) { return a < 0 || a > 12 || layout < 0 || layout > 2 ? 0 : k_act[a][layout]; }      /* for the page CONTROLS (tm_prompts.cpp) */
 namespace {
-int layout() { const uint32_t v = vm_read32(LAYOUT); return s_heli || v > 2 ? 0 : (int)v; }      /* the helicopter has the classic weapons in all three */
-unsigned long long action(int a, unsigned held)
+int layout_next(u32 port) { return port ? tm_mouse_layout(port) : s_seat[0].heli ? 0 : tm_prompts_layout_next(); }      /* player 1 may have changed from the controller to the keyboard with this very press */
+unsigned long long action(int a, unsigned held, u32 port)
 {
-    if (a == PAD_ACT_FLYUP || a == PAD_ACT_FLYDOWN) return held == PAD_ACT_ASK ? 0 : (a == PAD_ACT_FLYUP ? RS_UP : RS_DOWN) | (s_cockpit ? L2 : 0u);
+    const Seat& s = s_seat[port & 3]; const bool asked = held == PAD_ACT_ASK;
+    if (a == PAD_ACT_FLYUP || a == PAD_ACT_FLYDOWN) return asked || !s.flies ? 0 : (a == PAD_ACT_FLYUP ? RS_UP : RS_DOWN) | (s.cockpit ? L2 : 0u);
+    const int l = layout_next(port); if (a == PAD_ACT_TARGET && l == 1 && !asked && held > 50) return 0;      /* dual stick: R3 is the turbo as well, so only the press itself */
+    if (a == PAD_ACT_DROP) return k_act[PAD_ACT_SPECIAL][l] | CELL_PAD_CTRL_DOWN;
+    if (a == PAD_ACT_REVTURBO) return s.rides ? RS_DOWN : asked || s.aims || s.flies ? 0 : l == 2 ? L2 : RS_DOWN | R3;
     if (a < 0 || a > 12) return 0;
-    const int l = layout(); uint32_t b = k_act[a][l]; if (held == PAD_ACT_ASK) return a == PAD_ACT_TURBO ? 0 : b;
-    if (s_rides) { if (a == PAD_ACT_GAS || a == PAD_ACT_TURBO) return RS_UP; if (a == PAD_ACT_REVERSE || a == PAD_ACT_BRAKE) return RS_DOWN; }      /* faster, slower; the mouse steers */
-    if (s_aims) { if (a == PAD_ACT_GAS) return LS_UP; if (a == PAD_ACT_REVERSE) return LS_DOWN; }      /* it stands still while it aims, and the left stick zooms */
-    if (s_aims || s_rides) b &= ~(LS_UP | LS_DOWN);      /* here the left stick zooms, or steers */
-    static ULONGLONG back; const ULONGLONG now = GetTickCount64(); if (a == PAD_ACT_REVERSE) back = now;
-    if (a == PAD_ACT_TURBO && now - back < 60) {      /* turbo while reversing: the reverse turbo */
-        if (l != 2) return R3;
-        const unsigned t = held / 60; return t == 0 || t == 2 ? (unsigned long long)L2 << 32 : L2; }
-    if (a == PAD_ACT_TURBO && l != 1) {      /* twice on the gas, then held: also when the gas is down already */
-        const unsigned t = held / 60; if (t == 0 || t == 2) return (unsigned long long)(uint16_t)b << 32; }
+    uint32_t b = k_act[a][l]; if (asked) return a == PAD_ACT_TURBO ? 0 : b;
+    if (s.rides) { if (a == PAD_ACT_GAS || a == PAD_ACT_TURBO) return RS_UP; if (a == PAD_ACT_REVERSE || a == PAD_ACT_BRAKE) return RS_DOWN; }      /* faster, slower; the mouse steers */
+    if (s.aims) { if (a == PAD_ACT_GAS) return LS_UP; if (a == PAD_ACT_REVERSE) return LS_DOWN; }      /* it stands still while it aims, and the left stick zooms */
+    if (s.aims || s.rides) b &= ~(LS_UP | LS_DOWN);      /* here the left stick zooms, or steers */
+    if (a == PAD_ACT_TURBO && s.flies) return L3;      /* in the air one button is the turbo */
+    if (a == PAD_ACT_TURBO && tm_moves_back(port)) return l == 2 ? 0 : R3;      /* turbo while reversing: the reverse turbo; race: his own L2 counts as tapped twice (tm_moves_twice) */
     return b;
+}
+bool in_a_car(const Seat& s) { return s.here && !s.heli && !s.flies && !s.rides && !s.aims && !s.turret; }
+/* L3 alone (rear_view): classic has nothing on it, race changes the target, with the gas on the right stick it is the tight turn. In the air it is the turbo, and there is no view from a car to turn. */
+int rear(u32 port)
+{
+    if (!in_a_car(s_seat[port & 3])) return 0;
+    const int l = layout_next(port); return l == 0 ? 1 : l == 2 ? 2 : 0;
 }
 /* A player has a page with buttons before him while the match goes on: the menu of an online match with what opens from it, or RESPAWN.
  * The match's pages stand in a stack for each player, the top one counts. The page, 0 = none. */
@@ -92,6 +108,7 @@ int driving(void)
 {
     const int d = runs() && !tm_pc_options_is_open() && !page_open();
     static int said = -1; if (said != d) { said = d; static int c; if (c++ < 40) { fprintf(stderr, "[keys] %s\n", d ? "driving" : "menus"); fflush(stderr); } }
+    if (d && tm_watch_view()) return PAD_DRIVE_WATCH;      /* no car: the keys of one who watches (tm_watch_keys.cpp) */
     const uint32_t v = vm_read32(LAYOUT);
     const int direct = tm_aim_on() ? PAD_DRIVE_DIRECT : 0;
     return !d ? 0 : s_flies ? PAD_DRIVE_FLIES | PAD_DRIVE_MOUSE_Y | (s_cockpit ? direct : 0) : s_rides ? PAD_DRIVE_CAR | PAD_DRIVE_RIDES | direct : s_aims ? PAD_DRIVE_CAR | PAD_DRIVE_MOUSE_Y | PAD_DRIVE_AIMS | direct : s_turret ? PAD_DRIVE_CAR | PAD_DRIVE_MOUSE_Y | direct
@@ -114,11 +131,34 @@ int a_match(void) { return rsx_live_draw_in_match(); }
 /* The player's own layout of the controller (input.cfg pad.*) counts for this one: he drives or flies, and no page takes his buttons (a page's +54: a bit for each controller), no scene waits for CROSS. */
 int port_drives(u32 port)
 {
-    if (!runs() || tm_pc_options_is_open() || skips()) return 0; if (!port) return !page_open();
+    if (!runs() || tm_pc_options_is_open() || skips()) return 0; if (!port) return !page_open() && !tm_watch_view();
     for (uint32_t k = 0; k < 4; k++) if (const uint32_t page = page_of(k); page && (vm_read8(page + 0x54u) >> port & 1)) return 0;
     return 1;
 }
 int a_view(u32 port) { return (s_views >> port) & 1; }
+
+/* Reaper steers while his chainsaw is on the road. The title lights it by a wheelie: the left stick at least .86 of its way back (0.8 behind the dead zone of .289), and it steers with what the same stick has
+ * to the side, dead zone off and squared twice. A round stick has .51 left to the side then, which is 1 % of the steering: he could drag the saw or steer (measured: our notes; the
+ * original's code does the same). With the wheelie key and A or D both are all the way, and he does steer. So here the direction of the stick says which part of the steering
+ * he gets: none up to 10 degrees beside straight back, all from 30 on, and "all" is what the same stick gives when it is pushed just as far straight to the side. Never less than the stick itself. And a saw that is on the road stays there while he steers, up to 50 degrees: his stick's way out counts as its
+ * way back. To set it down he pulls back as ever. Only in a wheelie, only with the chainsaw in hand: the RPG, every other weapon and every other car have the stick as it is. */
+enum : uint8_t { SAW_WHEELIE = 1, SAW_ROAD = 2 };
+constexpr uint32_t REAPER = 902, V_STATE = 0x8C /* 4: alive */, V_WEAPON = 0x170 /* the one in hand, a place in: */, V_WEAPONS = 0x188, V_WHEELIE = 0x6A2C /* 0 to 1 */, W_WHICH = 0xD0 /* 0 chainsaw */, W_ROAD = 0x178;
+float number(uint32_t at) { const uint32_t u = vm_read32(at); float f; memcpy(&f, &u, 4); return f; }
+uint8_t saw_of(uint32_t v)
+{
+    if (vm_read32(v + V_TYPE) != REAPER || vm_read32(v + V_STATE) != 4) return 0; const uint32_t n = vm_read32(v + V_WEAPON), w = v + V_SPECIAL;
+    if (n > 63 || vm_read32(v + V_WEAPONS + 4u * n) != w || vm_read32(w + W_WHICH)) return 0;
+    return !(number(v + V_WHEELIE) >= .1f) ? 0 : vm_read8(w + W_ROAD) ? SAW_ROAD : SAW_WHEELIE;
+}
+void a_left_stick(u32 port, u8* lx, u8* ly)
+{
+    const uint8_t saw = port < 4 && g_tm_saw_stick ? s_seat[port].saw : 0; if (!saw || *ly < 150 || !port_drives(port)) return;      /* (150: a wheelie of .1 needs .36 of the way back, 173) */
+    constexpr float DEAD = .2890625f; const auto part = [](float f) { return f < 0 ? 0.f : f > 1 ? 1.f : f; };
+    const float x = (*lx - 128) / 127.f, back = part((*ly - 128) / 127.f), side = part(fabsf(x)), out = part(hypotf(side, back)), off = atan2f(side, back) * 57.29578f;
+    const float s = DEAD + (1 - DEAD) * sqrtf(part((off - 10) / 20)) * part((out - DEAD) / (1 - DEAD)); if (s > DEAD && s > side) *lx = (u8)lroundf(128 + (x < 0 ? -127.f : 127.f) * s);
+    if (saw == SAW_ROAD) *ly = (u8)lroundf(128 + 127 * (back + (out - back) * part((55 - off) / 5)));
+}
 int a_lost(u32 port)
 {
     constexpr uint32_t TYPE = 0x0156CF08, STATE = 0x015F8208;      /* 1 LAN, 2 internet; 0: the title's network is shut down (tm_online.cpp) */
@@ -252,7 +292,9 @@ LRESULT on_msg(HWND w, UINT msg, WPARAM wp, LPARAM lp, int* done)
 }
 }   // namespace
 
+int tm_mouse_layout(uint32_t port) { const uint32_t v = port < 4 ? vm_read32(LAYOUT + 4 * port) : 0; return v > 2 || (port < 4 && s_seat[port].heli) ? 0 : (int)v; }
 bool tm_mouse_drives(void) { return !(s_flies || s_rides || s_aims || s_turret); }      /* player 1 sits in a plain car: the mouse turns the view (tm_look.cpp) */
+bool tm_mouse_car(uint32_t port) { return port < 4 && in_a_car(s_seat[port]); }      /* there he can look back (tm_look.cpp) */
 bool tm_mouse_page(void) { return tm_pc_options_is_open() || page_open(); }      /* a page is before him while the match may go on: there the mouse turns nothing */
 
 /* From the options page (any thread). */
@@ -265,9 +307,9 @@ void tm_window_size(int w, int h) { if (s_window) PostMessageA(s_window, SCREEN_
 void tm_mouse_players(void)      /* with every update of the players, on the game's thread: does player 1 drive or fly? */
 {
     unsigned views = 0;
-    static int at; bool flies = false, heli = false, cockpit = false, rides = false, aims = false, lifts = false; static const bool log_pos = getenv("TM_POS_LOG") != nullptr;
-    for (int i = 0; i < 16; i++) {
-        const int k = (at + i) & 15; const uint32_t v = vm_read32(VEHICLES + 4u * (uint32_t)k); if (v < 0x10000u || v >= 0xC0000000u) continue;
+    static int at; bool flies = false, heli = false, cockpit = false, rides = false, aims = false, lifts = false; static const bool log_pos = tm_test_env("TM_POS_LOG") != nullptr;      /* (never in a player's program: with 2 it says where everybody is) */
+    for (int i = 0; i < (int)TM_DRIVERS; i++) {
+        const int k = (at + i) % (int)TM_DRIVERS; const uint32_t v = vm_read32(VEHICLES + 4u * (uint32_t)k); if (v < 0x10000u || v >= 0xC0000000u) continue;
         const uint32_t p = vm_read32(v + V_PLAYER); if (p < 0x10000u || p >= 0xC0000000u || vm_read32(p + P_PAD) != 0) continue;
         const uint32_t type = vm_read32(v + V_TYPE); heli = vm_read8(v + V_KIND) == 2; flies = heli || ((type == 905 || type == 922) && vm_read8(v + V_ROBOT_FLIES)); at = k;
         cockpit = heli && vm_read32(v + V_SPECIAL + 0x170) == 3; rides = (type == 918 && vm_read32(v + V_SPECIAL + 0x150) == 5) || (type == 917 && vm_read32(v + V_SPECIAL + 0x148) == 6);
@@ -281,31 +323,38 @@ void tm_mouse_players(void)      /* with every update of the players, on the gam
         break;
     }
     bool turret = false;      /* in somebody's truck he aims with the right stick, up and down too */
-    for (uint32_t i = 0; i < 16; i++) {
+    struct { bool here, heli, flies, cockpit, rides, aims, turret; uint8_t saw; } seat[4] = {}; const uint32_t sights = vm_read32(AIMER); static const bool log_moves = log_pos && getenv("TM_POS_LOG")[0] == '3';
+    for (uint32_t i = 0; i < TM_DRIVERS; i++) {
         const uint32_t v = vm_read32(VEHICLES + 4u * i); if (v < 0x10000u || v >= 0xC0000000u) continue;
         const uint32_t type = vm_read32(v + V_TYPE), by = vm_read32(v + V_PLAYER);
         if ((vm_read8(v + V_KIND) == 2 || ((type == 905 || type == 922) && vm_read8(v + V_ROBOT_FLIES))) && by >= 0x10000u && by < 0xC0000000u && vm_read32(by + P_PAD) < 4u) views |= 1u << vm_read32(by + P_PAD);
+        if (const uint32_t pad = by >= 0x10000u && by < 0xC0000000u ? vm_read32(by + P_PAD) : ~0u; pad < 4u) {
+            auto& s = seat[pad]; s.here = true; s.heli = vm_read8(v + V_KIND) == 2; s.flies = s.heli || ((type == 905 || type == 922) && vm_read8(v + V_ROBOT_FLIES)); s.cockpit = s.heli && vm_read32(v + V_SPECIAL + 0x170) == 3;
+            s.aims = sights >= 0x10000u && sights < 0xC0000000u && vm_read8(sights + AIMER_ON + pad); s.rides = !s.aims && ((type == 918 && vm_read32(v + V_SPECIAL + 0x150) == 5) || (type == 917 && vm_read32(v + V_SPECIAL + 0x148) == 6));
+            s.saw = saw_of(v); if (log_moves) tm_moves_log(pad, v); }
         if (type != TRUCK) continue;
-        for (const uint32_t seat : TURRET) { const uint32_t who = vm_read32(v + seat); if (who - PLAYERS >= 16 * PLAYER_SIZE) continue;
+        for (const uint32_t place : TURRET) { const uint32_t who = vm_read32(v + place); if (who - PLAYERS >= TM_DRIVERS * PLAYER_SIZE) continue;
             const uint32_t p = vm_read32(who + PLAYER_PLAYS); if (p < 0x10000u || p >= 0xC0000000u) continue;
-            const uint32_t pad = vm_read32(p + P_PAD); turret |= pad == 0; if (pad < 4u) views |= 1u << pad; } }
-    s_views = views;
+            const uint32_t pad = vm_read32(p + P_PAD); turret |= pad == 0; if (pad < 4u) { views |= 1u << pad; seat[pad].turret = true; } } }
+    s_views = views; if (rides) seat[0].rides = true;      /* what the mouse steers, too */
+    for (int i = 0; i < 4; i++) { Seat& s = s_seat[i]; const auto& n = seat[i]; s.here = n.here; s.heli = n.heli; s.flies = n.flies; s.cockpit = n.cockpit; s.rides = n.rides; s.aims = n.aims; s.turret = n.turret; s.saw = n.saw; }
     static const bool log_all = log_pos && getenv("TM_POS_LOG")[0] == '2';
     if (log_all) {      /* testing, online play: every car, ten times a second (the clock is the same in both copies on one PC) */
         static ULONGLONG said; const ULONGLONG t = GetTickCount64();
         if (t - said >= 100) { said = t;
-            for (int k = 0; k < 16; k++) { const uint32_t v = vm_read32(VEHICLES + 4u * (uint32_t)k); if (v < 0x10000u || v >= 0xC0000000u) continue;
+            for (int k = 0; k < (int)TM_DRIVERS; k++) { const uint32_t v = vm_read32(VEHICLES + 4u * (uint32_t)k); if (v < 0x10000u || v >= 0xC0000000u) continue;
                 const uint32_t p = vm_read32(v + V_PLAYER); float f[3]; for (int j = 0; j < 3; j++) { const uint32_t u = vm_read32(v + V_PLACE + 48u + 4u * (uint32_t)j); memcpy(&f[j], &u, 4); }
                 fprintf(stderr, "[car] %llu %d pad %d type %u at %.2f %.2f %.2f\n", t, k, p < 0x10000u || p >= 0xC0000000u ? -9 : (int)vm_read32(p + P_PAD), vm_read32(v + V_TYPE), f[0], f[1], f[2]); }
             fflush(stderr); } }
     if (flies != s_flies) { static int c; if (c++ < 40) { fprintf(stderr, "[keys] %s\n", flies ? "flying" : "on the ground"); fflush(stderr); } }
     if (rides != s_rides || aims != s_aims || turret != s_turret) { static int c; if (c++ < 40) { fprintf(stderr, "[keys] %s\n", rides ? "riding" : aims ? "aiming" : turret ? "in a turret" : "driving again"); fflush(stderr); } }
-    s_lifts = lifts; s_rides = rides; s_aims = aims; s_turret = turret; s_heli = heli; s_flies = flies; s_cockpit = cockpit;
+    s_lifts = lifts; s_rides = rides; s_aims = aims; s_turret = turret; s_flies = flies; s_cockpit = cockpit;
 }
 
 void tm_mouse_install(void)
 {
     const char* e = getenv("TM_KEYS"); if (e && e[0] == '0') return;      /* 0 = the plain keyboard map of before, Esc ends the program */
-    cellPad_driving_hook = driving; cellPad_skip_hook = skips; cellPad_action_hook = action; rsx_d3d12_msg_hook = on_msg;
+    cellPad_driving_hook = driving; cellPad_skip_hook = skips; cellPad_action_hook = action; cellPad_rear_hook = rear; rsx_d3d12_msg_hook = on_msg;
     cellPad_port_drives_hook = port_drives; cellPad_match_hook = a_match; cellPad_view_hook = a_view; cellPad_lost_hook = a_lost;
+    if (const char* s = tm_test_env("TM_SAW_STICK")) g_tm_saw_stick = atoi(s); cellPad_left_stick_hook = a_left_stick;
 }

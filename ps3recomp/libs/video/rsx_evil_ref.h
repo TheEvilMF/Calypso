@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_evil_ref.h: contact and reflections, a part of Evil HD (rsx_evil.h). The shaders: rsx_evil_ref.hlsl.
  * Contact: what stands on something darkens it and is lit by it, wide (a car over a road) and narrow (the tyre on it) together; it makes the title's own ambient shadow (640x352) deeper and never lighter: under a car it is never brighter than without Evil HD.
  * Reflections: what is smooth shows what is around it, by the title's own gloss: the picture itself (with fire and smoke), and where that has nothing the title's reflection picture of the level.
@@ -5,6 +6,7 @@
 #ifndef RSX_EVIL_REF_H
 #define RSX_EVIL_REF_H
 #include "rsx_evil_ref_hlsl.h"
+static ev_tex* snowfall_cover(void);                     /* rsx_snowfall.h: how thick snow lies in the picture in hand */
 enum { EVR_PREP, EVR_PLANE, EVR_COLOUR, EVR_SMALLER, EVR_CONTACT, EVR_MIRROR, EVR_SMOOTH, EVR_SMOOTH2, EVR_OVER, EVR_FOG, EVR_EVEN, EVR_N, EVR_U = 48 };
 static ev_pass g_evr[EVR_N] = {
 #define EVR(entry, cs, fmt) { "ref", g_evil_ref_text, sizeof g_evil_ref_text - 1, entry, cs, fmt, 0 }
@@ -36,7 +38,7 @@ static void evr_run(int stage)
         ev_live("ref.car", 0.5f), ev_live("ref.open", 0.16f), ev_live("ref.bump", 25.0f), ev_live("ref.lack", 0.15f), ev_live("ref.sky", 2.0f), 0, ev_live("ref.lamps", 7.0f), ev_live("ref.pale", 1.1f),
         ev_live("ref.wet", 0.6f), ev_live("ref.most", 0.06f), ev_live("ref.fade", 60.0f), ev_live("ref.glow", 0.4f),
         ev_live("ref.even", 0.45f), ev_live("ref.own", 1.0f), ev_live("ref.even.to", 0.035f), ev_live("ref.hold", 1.0f), 1.0f - expf(-evr_ms() / ev_live("ref.hold.ms", 1000.0f)), ev_live("ref.hold.least", 0.75f), ev_live("ref.dark.least", 0.4f), g_evr_ao ? 1.0f : 0.0f,
-        ev_live("ref.dark.added", 0.85f), ev_live("ref.day.grey", 0.92f), ev_live("ref.shade", 0.05f), ev_live("ref.night", 1.6f), ev_live("ref.paint", 1.6f), 0, 0, 0 };
+        ev_live("ref.dark.added", 0.85f), ev_live("ref.day.grey", 0.92f), ev_live("ref.shade", 0.05f), ev_live("ref.night", 1.6f), ev_live("ref.paint", 1.6f), 0 /* SNOW, below */, wx_wet() ? ev_live("ref.rain", 1.0f) : 0.0f, g_wx.kind || g_wx.hour ? ev_live("ref.flat", 1.0f) : 0.0f };
     if (!g_evr_contact) u[5] = u[7] = u[17] = 0.0f;
     ev_tex* fog = ev_get("ref fog", w, h, DXGI_FORMAT_R8_UNORM); if (!fog) return;
     if (stage == EV_RESOLVE) { if (g_ev.src[EV_T_P] && ev_run(&g_evr[EVR_FOG], &fog, 1, NULL, 0, u, EVR_U)) g_evr_fogged = g_ld_frames; return; }
@@ -53,8 +55,9 @@ static void evr_run(int stage)
     { ev_tex* x[3] = { p[0], pl, s[1] }; ok = ok && ev_run(&g_evr[EVR_SMOOTH2], &mi, 1, x, 3, u, EVR_U); }
     static int flip; ev_tex *old = ev_get(flip ? "ref even 0" : "ref even 1", 8, 8, F), *now = ev_get(flip ? "ref even 1" : "ref even 0", 8, 8, F); if (!old || !now) return;
     ID3D12Resource *const particles = g_ev.src[EV_T_P], *const shadow = g_ev.src[EV_T_SHADOW]; g_ev.src[EV_T_P] = g_ev.own; g_ev.src[EV_T_SHADOW] = g_evr_ao;      /* in ps_over: the title's own picture, and its contact shadow (640x352) */
+    ID3D12Resource* const motion = g_ev.src[EV_T_MOTION]; ev_tex* const lies = snowfall_cover(); if (lies) { ev_turn(lies, EV_READ); g_ev.src[EV_T_MOTION] = lies->r; u[41] = ev_live("ref.snow", 1.0f); }      /* ... and in the place of the motion how thick snow lies: it mirrors nothing */
     { ev_tex* x[6] = { p[0], pl, s[0], mi, fog, old }; if (ok && ev_run(&g_evr[EVR_OVER], &l, 1, x, 6, u, EVR_U)) { ev_take_light(l); if (ev_run(&g_evr[EVR_EVEN], &now, 1, &old, 1, u, EVR_U)) flip ^= 1; } }
-    g_ev.src[EV_T_P] = particles; g_ev.src[EV_T_SHADOW] = shadow;
+    g_ev.src[EV_T_P] = particles; g_ev.src[EV_T_SHADOW] = shadow; g_ev.src[EV_T_MOTION] = motion;
     g_ev.src[EV_T_CUBE] = NULL;
 }
 #endif

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The car in 3D for the Paint Shop. WebGL2, no third-party code.   See our notes section 5 for the interface.
 import { parseCvm, uploadTexture, uploadLevel, parseLight, Picker } from './cvm.js';
 import * as S from './shaders.js';

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The new cars in the menus' movie (ui/gfx/ui.gfx): name, ratings and small picture of each, all drawn by us (tm_newcars_art.h).
  *
@@ -98,7 +99,7 @@ bool edit(const Clip& c, const uint8_t* d, size_t size, Bytes& o)
 /* movie: the whole file, unpacked. It stays as it is when no new car is there or when it is not the game's own. */
 void tm_newcars_movie(Bytes& movie)
 {
-    bool any = false; for (uint32_t k = 0; k < tm_newcars_n; k++) any |= tm_newcar_there(tm_newcar_type(k));
+    bool any = false; for (uint32_t k = 0; k < tm_newcars_n; k++) any |= tm_newcar_may(tm_newcar_type(k));
     if (!any || movie.size() < 32) return;
     const uint8_t* d = movie.data(); size_t p = 8 + (size_t)((5 + 4 * (d[8] >> 3) + 7) >> 3) + 4;
     Bytes o; o.reserve(movie.size() + 200000); o.assign(d, d + p);
@@ -109,7 +110,7 @@ void tm_newcars_movie(Bytes& movie)
         if (t.n >= 2 && id >= FIRST && id <= LAST && (t.code == 2 || t.code == 22 || t.code == 32 || t.code == 83 || t.code == SPRITE)) wrong = "our numbers are taken";
         if (t.code == SPRITE) for (const Clip& x : k_clip) if (x.id == id) c = &x;
         if (!c) { o.insert(o.end(), d + t.at, d + t.body + t.n); continue; }
-        if (!drawn) for (const TmNewCarArt& a : k_newcar_art) o.insert(o.end(), a.tags, a.tags + a.n);      /* a drawing has to come before the clip that shows it */
+        if (!drawn) for (uint32_t i = 0; i < DRAWN; i++) if ([&] { for (uint32_t k = 0; k < tm_newcars_n; k++) if (tm_newcar(tm_newcar_type(k))->like == i) return true; return false; }()) o.insert(o.end(), k_newcar_art[i].tags, k_newcar_art[i].tags + k_newcar_art[i].n);      /* a drawing has to come before the clip that shows it */
         drawn = true;
         Bytes b; if (!edit(*c, d + t.body, t.n, b)) { wrong = "a clip is not built as expected"; break; }
         put16(o, SPRITE << 6 | 63); put16(o, (uint32_t)b.size()); put16(o, (uint32_t)(b.size() >> 16)); o.insert(o.end(), b.begin(), b.end()); done++;

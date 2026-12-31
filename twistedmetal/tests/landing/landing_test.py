@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """The landing pad of the five sound programs, without the game: python -I tests/landing/landing_test.py [folder with spu_gen] [folder with the .elf] [folder for the objects]   (three minutes)
 
 Builds landing_test.c with each program's lifted code and the runtime of this tree and runs it with the pad, without it, and with
@@ -26,6 +27,7 @@ STUB = '''#include "spu_context.h"
 int tm_audio_regions_on(const char* img, unsigned addr) { (void)img; (void)addr; return 1; }
 volatile uint32_t g_barrier_sync_watch; uint32_t g_spu_image_ls_start[256], g_spu_image_span[256], g_spu_image_src_ea[256], g_ydkj_last_taskset_ea;
 int spurs_ef_set_from_spu(uint32_t a, uint32_t b) { (void)a; (void)b; return 0; }
+unsigned short ps3_backtrace(unsigned long skip, unsigned long count, void** frames, unsigned long* hash) { (void)skip; (void)count; (void)frames; (void)hash; return 0; }
 '''
 bad = 0
 

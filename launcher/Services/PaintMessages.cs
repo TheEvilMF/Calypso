@@ -1,15 +1,18 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 using System.Text.Json.Nodes;
 
 namespace Calypso;
 
 /// <summary>The Paint Shop's messages (the page's side of them: ui\paint\io.js; what they do to the files: PaintStore.cs):
 ///   paint.cars     [{name, type, title, there, isNew}]   in the order of the page's strip; there: its files are on this PC
-///   paint.list     {designs:[{id, name, car, type, changed, number, pads, stale}], playing, last}   newest first. number: what the game knows it by, 0 = never put on; pads: who wears it; stale: changed since it was
-///                  put on; last: the car of the last match, 0 = none yet
+///   paint.list     {designs:[{id, name, car, type, changed, number, pads, stale, share, from}], playing, last}   newest first. number: what the game knows it by, 0 = never put on; pads: who wears it; stale: changed since it was
+///                  put on; share: may it go to the Showcase: yes, put = put it on first, stale = put it on again first, show = it is from there; from: {item, creator, wheel} or null: a paint job out of the Showcase (PaintShow.cs), not to be opened;
+///                  last: the car of the last match, 0 = none yet
 ///   paint.buffer   {bytes} -> {buffer:n}: memory both sides see, for what is too large for a message. It comes as the event sharedbufferreceived with {"buffer":n}, before or after the answer, and goes with the next
 ///                  command that names it (or after a minute). Such a command has buffer:n and parts:[[name, at, length], ..]
 ///   paint.save     {id, parts: file undo? preview} -> null
 ///   paint.put      {doc, name, type, words:{k1:[r,g,b], skin, k2:[r,g,b], wheel:[r,g,b]}, pads:[0..3], parts: colour finish cdz} -> {number}
+///   paint.wear     {id, pads} -> {number}: one out of the Showcase that is here already, on the car again
 ///   paint.off      {type, pads} -> null: factory paint        paint.remove  {id} -> null
 ///   paint.thumb    {name, parts: jpeg} -> null                 paint.clip    {name, parts: png} -> null: the file and the picture onto the clipboard
 ///   paint.saveAs   {name, parts: bytes} -> {path} | null       paint.pick    -> {token, name} | null: a picture that is watched from now on       (both wait for the player: not in the row of the others)
@@ -62,7 +65,8 @@ public sealed partial class Bridge
                         ["designs"] = new JsonArray(PaintStore.List().Select(d => (JsonNode)new JsonObject
                         {
                             ["id"] = d.Id, ["name"] = d.Name, ["car"] = d.Car, ["type"] = d.Type, ["changed"] = d.Changed.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture), ["number"] = d.Number,
-                            ["pads"] = new JsonArray(d.Pads.Select(p => (JsonNode)p).ToArray()), ["stale"] = d.Stale,
+                            ["pads"] = new JsonArray(d.Pads.Select(p => (JsonNode)p).ToArray()), ["stale"] = d.Stale, ["share"] = d.Share,
+                            ["from"] = d.From is { } f ? new JsonObject { ["item"] = f.Item, ["creator"] = f.Creator, ["wheel"] = f.Wheel } : null,
                         }).ToArray()),
                         ["playing"] = Playing(), ["last"] = PaintStore.LastCar(),
                     };
@@ -80,6 +84,7 @@ public sealed partial class Bridge
                     string words = Rgb(w["k1"]) + " " + Whole(w["skin"], 0, 11, "the factory skin") + " " + Rgb(w["k2"]) + " " + Rgb(w["wheel"]);
                     return new JsonObject { ["number"] = PaintStore.PutOnCar(Design(args, "doc"), Str(args, "name") ?? "", Type(args), words, Pads(args), p["colour"], p["finish"], p["cdz"]) };
                 }
+                case "paint.wear": return new JsonObject { ["number"] = PaintStore.WearAgain(Design(args, "id"), Pads(args)) };
                 case "paint.off": PaintStore.TakeOff(Type(args), Pads(args)); return null;
                 case "paint.remove": PaintStore.Remove(Design(args, "id"), Playing()); return null;
                 case "paint.thumb": { var p = Parts(args, "jpeg"); PaintStore.KeepPicture((PaintFiles.Named(Str(args, "name")) ?? throw Odd("the car")).Name, p["jpeg"]); return null; }

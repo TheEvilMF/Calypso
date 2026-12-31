@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The controller's own layout (input.cfg pad.*) belongs to driving: in menus every controller has its usual buttons. With the layout of the player who could no longer reach the tab CREATE GAME: what the
  * title reads (cellPadGetData) from an Xbox controller and from a PlayStation one, a button held across the change, triggers as buttons, two players of whom one has a page, and no pad line at all.
  *

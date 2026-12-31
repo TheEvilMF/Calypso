@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * Doors into the game's code: functions of the program (BCUS98106 1.06) that a later car, mode or repair may want to change. post_lift.py calls ours instead of the original; here every one only leads to the original.
  * To use one: take its line out of DOORS and write void func_X(ppu_context* ctx) in your own file, with func_X_lifted(ctx) for the original. That needs no new game code: no player has to build anything again.
@@ -42,11 +43,8 @@
     X(0026D980) /* message 46, a kill: written */ \
     X(002800F8) /* the same: read */ \
     X(00545E9C) /* start places: big car or not, by the number */ \
-    X(005460B0) /* the same, respawn */ \
-    X(005462B0) /* the same */ \
     X(00218574) /* places in the race, by the number */ \
     X(00153F50) /* the last opponents, by the number */ \
-    X(00455450) /* game room: the list of people */ \
     X(001D6C10) /* own weapons, turret, trailer */ \
     X(00332BA8) /* the same */ \
     X(00329300) /* the same */ \

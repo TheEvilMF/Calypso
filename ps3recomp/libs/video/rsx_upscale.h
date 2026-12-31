@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_upscale.h: temporal upscaling for Twisted Metal: what the libraries need from the renderer, and the tests that say whether it is right.
  *
  *   jitter   the whole scene (not the shadow maps, not the HUD) is drawn a part of a pixel aside, another one each frame, with finer textures
@@ -8,7 +9,10 @@
  * Off: one test of g_ups_on for each draw, no picture, no pipeline. The libraries: rsx_upscale_lib.h (NVIDIA DLSS, AMD FSR, Intel XeSS). UPS_TEST
  * is the way through without one: the picture is put back in its place (or the mean of all frames of a standing view is shown).
  *
- * RESOLUTION (LD_SCALE) stays the size of the finished picture. With a smaller quality step the scene alone is drawn smaller (ups_scene_q). */
+ * RESOLUTION (LD_SCALE) stays the size of the finished picture. With a smaller quality step the scene alone is drawn smaller (ups_scene_q).
+ *
+ * DLSS is a switch of its own (rsx_upscale_dlss) and no choice of UPSCALING: ON is the best picture, what it takes for that stands in ONE table
+ * (g_dlss in rsx_upscale.c). While it is off nothing of NVIDIA is loaded; where it cannot run, UPSCALING's choice goes on as if it were not there. */
 #ifndef RSX_UPSCALE_H
 #define RSX_UPSCALE_H
 #include <stdint.h>
@@ -21,6 +25,8 @@ enum { UPS_NATIVE, UPS_QUALITY, UPS_BALANCED, UPS_PERFORMANCE };
 
 /* Any thread; taken up at the next frame border. LD_UPSCALER=<off|dlss|fsr|xess|test> at the start. */
 void rsx_upscale_set(int kind, int quality);
+/* The switch DLSS. Any thread; LD_DLSS=1 at the start. */
+void rsx_upscale_dlss(int on);
 /* 1 can, 2 starting, 0 cannot: *why = the reason, for the menu's row: one sentence. */
 int  rsx_upscale_state(int kind, int quality, const char** why);
 /* The size of the scene in quarters of the title's 1280x704, for a finished picture of q quarters; 0: there is no such step at this size. */
@@ -52,8 +58,10 @@ typedef struct {
 
 extern int g_ups_on;                                        /* 0: nothing below is called, but ups_present */
 extern int g_ups_bias;                                      /* of the draw in hand: which mip bias its samplers take (0: none) */
+extern int g_ups_fade;                                      /* of the draw in hand: which way round the 2x2 pixels of a thing that fades are counted (bit 0: x, bit 1: y), 0: as the title says */
 extern int g_ups_sun;                                       /* the draw in hand overwrites the stencil: ups_numbers first */
 float ups_bias(int index);
+float ups_sharpen(void);                                    /* a library has made the picture that is being presented: SHARPENING is at least this (0..1) */
 void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready);       /* the frame border. q: of the finished picture, quarters of the title's (above bit 8 what a wide picture has more across: LD_SA in rsx_live_draw.c), 0: there is no place for a library now; ready: the finishing chain is there (until then a library is only opened) */
 uint32_t ups_scene_q(void);                                 /* the size of the next frame's scene in quarters, 0: the same as the picture's */
 extern int g_ups_scene;                                     /* the scene is being drawn: from its first draw with a depth test to ups_picture */
@@ -64,6 +72,7 @@ void ups_offset(float* x, float* y);                        /* the jitter of thi
 void ups_shift(float* x, float* y);                         /* the same, in pixels of the scene: how far to the right and down */
 /* The stencil value of the draw in hand. reads: the constants its vertex program reads (512 bits), NULL if that is not known. */
 uint32_t ups_number(const rsx_dispatch* r, uint32_t ref, uint64_t program, const uint64_t* reads);
+int ups_world(uint32_t world[4]);                                                          /* which of our numbers are the world's (upm_world); 0: none, or no upscaler */
 void ups_numbers(ID3D12GraphicsCommandList* l, ID3D12Resource* depth);                 /* keeps the numbers of the stencil; depth in DEPTH_WRITE */
 void ups_blur_matrices(uint8_t* table, const uint8_t* titles);                         /* the title's motion blur (a matrix by number; titles: its own table, big-endian): a number of ours blurs like the object it was taken from */
 ID3D12PipelineState* ups_cover(ID3D12GraphicsCommandList* l, D3D12_CPU_DESCRIPTOR_HANDLE* second);      /* the pass that also gives out the cover, and where to; NULL: the usual one */

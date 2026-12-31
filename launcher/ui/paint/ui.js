@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Small pieces that all drawers and pages use, in the look of the drawings (classes in paint.css, all under .ps = the page's root). names, arguments and results stay as they are.
 // Every widget is a DOM node. node.set(v) shows another value and calls nobody. change(v) comes at every step of a pull; when it is let go the node sends 'settled' (bubbles): the page closes the step of undo (P.done()).
 import { turned } from './engine/hands.js'; import { filmNow, filmWear, first, isFilm, near, filmOf } from './engine/film.js'; import { dot, filmBox } from './filmbox.js';

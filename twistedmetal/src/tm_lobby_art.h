@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The bars of the list of online games as Flash tags (tm_lobby.cpp). Our own drawing, made by Appendix A of our notes. */
 static const unsigned char k_bars[1034] = {
 63,8,95,0,0,0,72,238,85,40,182,89,137,160,2,0,170,167,158,255,0,170,167,158,56,2,28,0,0,0,0,255,28,0,0,0,0,191,34,53,

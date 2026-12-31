@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Page 09, "Twist it": a whole paint job with every press (roll.js throws the dice). The real car wears it at once, but nothing is changed until it is taken: whoever leaves has his own paint back.
 import { button, chips, el, head, put, say, slider } from './ui.js'; import { MOODS, roll } from './roll.js'; import { Pictures, calm, dress, legend, take, tile, wearing } from './tw.js';
 const MOST = 8, STAND = [850, 433, 1040, 540], LOOK = [-.86, .16], S = { mood: 'Anything', crazy: .6, keep: [] }, CARS = new Map();      // the rolls of every car stay as long as the launcher runs

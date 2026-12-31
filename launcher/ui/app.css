@@ -1,3 +1,4 @@
+/* Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE. */
 /* Calypso launcher, Design A .
    Drawn on a 1600 x 1000 stage that app.js scales to the window (#fit).
    Game art comes from the player's disc at run time, never from this folder: app.js loads it from https://disc.calypso/art/
@@ -132,7 +133,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .screen { position: absolute; inset: 0; z-index: 3; display: none; } .screen.on { display: block; }
 .stage[data-route=home] #s-home, .stage[data-route=setup] #s-setup, .stage[data-route=controls] #s-controls,
 .stage[data-route=display] #s-settings, .stage[data-route=graphics] #s-settings, .stage[data-route=evilhd] #s-settings,
-.stage[data-route=hud] #s-settings, .stage[data-route=audio] #s-settings, .stage[data-route=music] #s-settings, .stage[data-route=online] #s-settings, .stage[data-route=mods] #s-settings { display: block; }
+.stage[data-route=hud] #s-settings, .stage[data-route=audio] #s-settings, .stage[data-route=music] #s-settings, .stage[data-route=online] #s-settings { display: block; }
 .stage[data-route=paint] #s-paint { display: block; } .stage[data-route=paint] .legend { display: none; }   /* paint shop: ui/paint/paint.css */
 
 /* the red brush plate (ui_i4bb), stretched to its box; plain CSS stand-in without the disc */
@@ -156,12 +157,12 @@ html.art-ic5 .shot { display: block; background: var(--art-ic5) 0.4673% 0.11641%
 .legend .lg:hover { color: #fff; }
 .legend .xb { display: inline-block; min-width: 24px; height: 24px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 16px; text-align: center; line-height: 24px; margin-right: 8px; padding: 0 2px; }
 .xb.a { background: #3f9b2f; } .xb.b { background: #c8312a; } .xb.x { background: #2f63c8; } .xb.y { background: #c9a227; color: #1a1408; }
-.legend .xb.rb, .legend .xb.lb { min-width: 34px; border-radius: 6px; background: #4a4642; font-size: 16px; }
+.legend .xb.rb, .legend .xb.lb, .legend .xb.rt { min-width: 34px; border-radius: 6px; background: #4a4642; font-size: 16px; }
 /* PlayStation prompts */
 .legend .xb.ps { background: #1d1b1a; border: 2px solid #8f8780; line-height: 20px; font-size: 16px; }
 .xb.ps.a { color: #7aa7e8; } .xb.ps.b { color: #e7605a; } .xb.ps.x { color: #d77fc0; } .xb.ps.y { color: #45b39c; }
 .xb.ps.nsw { color: #f1ece6; }
-.legend .xb.ps.rb, .legend .xb.ps.lb { border-radius: 6px; color: #fff; font-size: 16px; }
+.legend .xb.ps.rb, .legend .xb.ps.lb, .legend .xb.ps.rt { border-radius: 6px; color: #fff; font-size: 16px; }
 /* keyboard key caps */
 .legend .kc { display: inline-block; min-width: 26px; height: 24px; padding: 0 7px; margin-right: 8px; border-radius: 4px; background: #2a2624;
   border: 1px solid #5a534e; border-bottom-width: 3px; color: #fff; font-weight: 700; font-size: 16px; text-align: center; line-height: 20px; }
@@ -184,7 +185,7 @@ html.art-ic5 .logo .logo-txt { display: none; }
 .logo-txt b:last-child { padding-left: 58px; }
 
 .menu { position: absolute; left: 70px; top: 370px; z-index: 3; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
-#homeMenu { gap: 9px; }   /* six lines under Play since the paint shop is one of them */
+#homeMenu { gap: 4px; top: 354px; } #homeMenu .item:not(.play) { line-height: 35px; }   /* seven lines under Play since the showcase is one of them */
 .menu .item { position: relative; isolation: isolate; font-size: 30px; line-height: 36px; font-weight: 700; text-transform: uppercase; color: #d9cfc4; padding: 0 26px; letter-spacing: .03em;
   transition: color .12s; }
 .menu .item:hover, .menu .item.focus { color: #fff; }
@@ -295,6 +296,7 @@ body.kb .cats.zone .c.on { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35);
 .map .kt div { flex: 1; text-align: center; padding: 6px 0; font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; border-bottom: 2px solid rgba(255, 255, 255, .12); }
 .map .kt div:hover { color: #fff; } .map .kt div.on { color: #fff; border-color: var(--red2); }
 .map.keys .m { height: 29px; font-size: 17px; } .map.keys .dev { font-size: 16px; }
+.map .m span.no { color: var(--red2); } .map .m span.free { color: var(--muted); font-weight: 400; }
 /* the Buttons box rows can be picked (mouse, or the controller: Change a button / right) */
 .map .m.pick { cursor: pointer; padding: 0 8px; margin: 0 -8px; transition: background .12s; }
 .map .m.pick:hover { background: rgba(210, 38, 28, .22); }

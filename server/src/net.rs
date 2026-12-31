@@ -1,7 +1,10 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! The sockets: one thread, one loop. It waits for whatever comes first, reads what is there, lets `Players` decide and sends what comes of it. Nothing in here ever waits for one single player.
 
 use crate::log::log;
 use crate::players::{house, houses, Do, Id, Line, Players, PER_HOUSE};
+use crate::shelf::CLOSED;
+use crate::showcase::{Door, Guest};
 use crate::sys::{self, Bucket, PollFd, IN, OUT};
 use crate::wire::*;
 use std::collections::hash_map::RandomState;
@@ -16,8 +19,8 @@ use std::time::{Duration, Instant};
 /// And how many connections may be there that have not said who they are: when more come, who has waited longest makes room (in a flood of 4000 a second everybody still has half a second to say it).
 pub struct Limits { pub hello: Duration, pub silent: Duration, pub unread: Duration, pub waiting: usize }
 const LIMITS: Limits = Limits { hello: Duration::from_secs(8), silent: Duration::from_secs(45), unread: Duration::from_secs(20), waiting: 2048 };
-/// So many bytes are kept for one who does not read: 320 may want to meet him at once (`Player::asked`), and each LAN_PEER has at most 184 bytes. That much must fit, or the crowd would put him out.
-const MAX_OUT: usize = 64 * 1024;
+/// So many bytes are kept for one who does not read: 320 may want to meet him at once (`Player::asked`), and each LAN_PEER has at most 200 bytes. That much must fit, or the crowd would put him out.
+const MAX_OUT: usize = 80 * 1024;
 /// So many datagrams are read in one go. The system keeps only some hundred of them: when somebody floods us with rubbish, reading must not stop for even a millisecond,
 /// or the players' ones are lost with it. A flood is when more than `FLOOD` come in one round (2000 players who do what they should: one or two).
 const GULP: usize = 4096;
@@ -91,6 +94,8 @@ pub struct Net {
     ticked: Instant,
     told: (Instant, String),
     grumbles: (Bucket, u32),
+    door: Option<Door>,         // to the Showcase
+    guest: Option<Guest>,       // somebody on his way through it
 }
 
 impl Net {
@@ -99,7 +104,7 @@ impl Net {
         let now = Instant::now();
         let mut n = Self {
             tcp: vec![], udp: vec![], conns: vec![], free: vec![], of: HashMap::new(), players: Players::new(now)?, version, limits: LIMITS, burst: 0,
-            doors: Doors::new(now), full: None, busy: None, came: 0, polled: now, shown: now, ticked: now, told: (now, String::new()), grumbles: (Bucket::new(now, 20.0, 0.5), 0),
+            doors: Doors::new(now), full: None, busy: None, came: 0, polled: now, shown: now, ticked: now, told: (now, String::new()), grumbles: (Bucket::new(now, 20.0, 0.5), 0), door: None, guest: None,
         };
         for a in bind { n.listen(*a, port)?; }
         if bind.is_empty() {
@@ -114,6 +119,17 @@ impl Net {
     }
     /// The file with the names of those who are kept out, and the folder for what is known of them: nobody comes in before both were read.
     pub fn ban(&mut self, file: Option<PathBuf>, keep: Option<PathBuf>) { let b = &mut self.players.banned; (b.file, b.keep) = (file, keep); b.look(Instant::now()); }
+    /// The file that says whether everybody needs a name of his own (names.rs), and the folder for the register.
+    pub fn names(&mut self, file: Option<PathBuf>, keep: Option<PathBuf>) { let n = &mut self.players.names; (n.file, n.keep) = (file, keep); self.players.tick(Instant::now()); }
+    /// The file with what the games' files should be (files.rs).
+    pub fn files(&mut self, file: Option<PathBuf>) { self.players.files.file = file; self.players.tick(Instant::now()); }
+    /// The file that says whether the games are to send what they saw in a match (reports.rs), and the folder for it.
+    pub fn reports(&mut self, file: Option<PathBuf>, keep: Option<PathBuf>) { let r = &mut self.players.reports; (r.file, r.keep) = (file, keep); self.players.tick(Instant::now()); }
+    /// The file that opens and closes the Showcase (showcase.rs), and the folder it is in. If that does not work there is none, and everything else goes on.
+    pub fn showcase(&mut self, file: Option<PathBuf>, keep: Option<PathBuf>) {
+        let (Some(file), Some(keep)) = (file, keep) else { return };
+        match Door::new(file, keep) { Ok(d) => self.door = Some(d), Err(e) => log(&format!("there is no showcase: {e}")) }
+    }
     fn listen(&mut self, a: IpAddr, port: u16) -> io::Result<bool> {
         let (t, u) = (TcpListener::bind((a, port))?, UdpSocket::bind((a, port))?);
         t.set_nonblocking(true)?;
@@ -163,7 +179,7 @@ impl Net {
     fn tick(&mut self, now: Instant) {
         self.ticked = now;
         self.players.tick(now);
-        if self.players.banned.look(now) { for id in self.players.unwanted(now) { if let Some(&i) = self.of.get(&id) { self.close(now, i, "is put out"); } } }
+        if self.players.banned.look(now) { if let Some(d) = &mut self.door { d.look(now, &mut self.players.banned); } for id in self.players.unwanted(now) { if let Some(&i) = self.of.get(&id) { self.close(now, i, "is put out"); } } }
         if now.saturating_duration_since(self.shown) >= Duration::from_secs(2) { self.shown = now; let l = self.players.here(); self.players.banned.tell(l); }
         self.carry_out(now);
         for i in 0..self.conns.len() {
@@ -177,6 +193,7 @@ impl Net {
             let c = &self.players.count;
             let s = format!("{} here (at most {}), {} came so far, {} meetings, {} lobby lists, {} refused, {} strange datagrams", self.players.len(), c.most, c.joined, c.meetings, c.lists, c.refused, c.odd);
             if s != self.told.1 { log(&s); }
+            for s in self.players.files_say() { log(&s); }
             self.told = (now, s);
         }
     }
@@ -255,6 +272,7 @@ impl Net {
             }
         }
         if let Some(c) = &mut self.conns[i] { c.inb = all[at..].to_vec(); }
+        if let (Some(mut g), Some(d)) = (self.guest.take(), &mut self.door) { g.inb = all[at..].to_vec(); d.enter(g); }
     }
 
     fn frame(&mut self, now: Instant, i: usize, kind: u8, body: &[u8]) {
@@ -264,14 +282,14 @@ impl Net {
         let Some(id) = c.who else {
             let r = if kind == HELLO { self.players.hello(now, c.from, &mut b, self.version.wanted(now)) } else { Err(E_NO_HELLO.into()) };
             return match r {
-                Ok((id, ack)) => { (c.who, c.heard) = (Some(id), now); self.of.insert(id, i); self.put(now, i, &reply(HELLO_ACK, req, &ack)); }
+                Ok((id, ack)) => { (c.who, c.heard) = (Some(id), now); self.of.insert(id, i); self.put(now, i, &reply(HELLO_ACK, req, &ack)); self.carry_out(now); }
                 Err(no) if no.0 == E_BANNED => {        // banned.rs says it once: his game tries again and again
                     self.players.count.refused += 1;
                     self.put(now, i, &refusal(req, &no));
                     self.close(now, i, "refused");
                 }
                 Err(no) => {
-                    let why = match no.0 { E_VERSION => "another version", E_NAME_TAKEN => "the name is taken", E_LIMIT => "no room", _ => "not our protocol" };
+                    let why = match no.0 { E_VERSION => "another version", E_NAME_TAKEN => "the name is taken", E_ELSEWHERE => "his name is playing on another PC", E_LIMIT => "no room", _ => "not our protocol" };
                     let name: String = In(body).take(32).map_or(String::new(), |b| b[16..].iter().take_while(|&&c| c != 0).flat_map(|c| c.escape_ascii()).map(char::from).collect());
                     self.grumble(now, &format!("refused {name}: {why}"));
                     self.put(now, i, &refusal(req, &no));
@@ -281,6 +299,7 @@ impl Net {
         };
         if !c.frames.take(now, 1.0) { return self.close(now, i, "talks too much"); }
         c.heard = now;
+        if kind == SHOW_OPEN { return self.to_showcase(now, i, id, req, b.u8() == Some(1)); }
         if kind == HEARTBEAT || kind == LOBBY_LIST && !c.out.is_empty() { return; }      // the last list is still on its way to him: he asks again in 3 s
         let new = self.players.get(id).is_some_and(|p| p.lan.is_none());        // he may ask for his address as often as he likes, but he comes only once
         let r = self.players.request(now, id, kind, &mut b);
@@ -293,6 +312,17 @@ impl Net {
             Ok(None) => {}
             Err(code) => self.put(now, i, &refusal(req, &code.into())),
         }
+    }
+
+    /// He is let through the door, or hears why not. He is no player any more then: nobody in here counts him, and his place is free.
+    fn to_showcase(&mut self, now: Instant, i: usize, id: Id, req: u32, asked: bool) {
+        let Some(from) = self.conns[i].as_ref().map(|c| c.from) else { return };
+        if !asked || self.players.get(id).is_none_or(|p| p.lan.is_some()) { return self.put(now, i, &refusal(req, &E_BAD_REQUEST.into())); }
+        if let Some(why) = self.door.as_mut().map_or(Some(CLOSED), |d| d.no(from)) { return self.put(now, i, &refusal(req, &No(why, Out::default().u32(0)))); }
+        let (Some(c), Some((name, pcs))) = (self.conns[i].take(), self.players.visitor(now, id)) else { return };
+        self.free.push(i);
+        self.of.remove(&id);
+        self.guest = Some(Guest { s: c.s, from, name, pcs, req, inb: vec![], out: c.out });
     }
 
     /// Bytes for him: into his socket, and what does not fit is kept until he has read some of it.
@@ -313,10 +343,12 @@ impl Net {
     }
 
     pub fn carry_out(&mut self, now: Instant) {
+        for s in std::mem::take(&mut self.players.grumbles) { self.grumble(now, &s); }
         for d in std::mem::take(&mut self.players.out) {
             match d {
                 Do::Tell(id, f) => if let Some(&i) = self.of.get(&id) { self.put(now, i, &f); },
                 Do::Drop(id) => if let Some(&i) = self.of.get(&id) { self.close(now, i, "is back on another connection"); },
+                Do::Close(id, why) => if let Some(&i) = self.of.get(&id) { self.close(now, i, why); },
                 Do::Send(l, b) => { let _ = self.udp[l.via as usize].send_to(&b, l.at); }
             }
         }

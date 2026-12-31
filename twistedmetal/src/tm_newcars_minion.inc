@@ -1,10 +1,12 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* ---- Minion (part of tm_newcars_special.cpp): his turret. our notes 4 and 8 ----
  * Three clips of his file, each only its own joints: 24 the turret, place 0..1 = -RANGE..RANGE degrees (+ = left), 227 the barrels, -5..25 degrees up, 228 their recoil, first half the upper barrel, second half the lower one
  * (the numbers stand in a tool of ours, too: RANGE, TILT, RECOIL). It looks at the nearest enemy he can see, on every PC for itself: nothing is sent. The exhausts stand behind it, so it never goes through the rear: who is there
  * finds it at the edge, and only when he is MORE than 20 degrees past straight back on the other side it goes there, the long way over the front.
  * Shots leave from the muzzles because their locators hang on these joints; nothing else has to know where it stands. */
 constexpr float T_RANGE = 146, T_LOW = -5, T_HIGH = 25, T_SPEED = 180, T_SWAP = 340 /* the long way to the other side */, T_PUSH = 900 /* degrees a second, for each second */, T_LIFT = 45, T_OVER = 20, T_KICK = 13.f / 30, T_REACH = 280;
-constexpr V3 T_PIN = { 0, 3.87f, 4.68f };      /* the barrels' pin with the turret ahead, .05 behind the middle of the ring */
+constexpr V3 mn_big(float x, float y, float z) { return { x * MINION_BIG, y * MINION_BIG, mn_height(z) }; }      /* a place on the tank as it was drawn once -> where it is now (tm_newcars_hatch.h) */
+constexpr V3 T_PIN = mn_big(0, 3.87f, 4.68f);      /* the barrels' pin with the turret ahead, .05 behind the middle of the ring */
 struct Turret { uint32_t v, asked, prey; float yaw, turns, up, side, look, alone, kick, sweep; int barrel; } s_turret[SLOTS];
 Turret& turret_of(uint32_t v) { static uint32_t n; Turret* t = &s_turret[0]; for (auto& q : s_turret) if (q.v == v) { t = &q; break; } else if (q.asked < t->asked) t = &q; if (t->v != v) { *t = Turret{}; t->v = v; t->side = 1; t->kick = 9; } t->asked = ++n; return *t; }
 /* 0 the upper, 1 the lower barrel kicks back now. For whoever builds the Four Horsemen. */
@@ -13,14 +15,15 @@ void barrel_shot(uint32_t v, int barrel) { Turret& t = turret_of(v); t.barrel = 
 struct TurretTest { bool on, still /* the word "still": a test has the camera, the specials leave it alone */; float yaw, up, kick, sweep; };
 const TurretTest& turret_test(float d)
 {
-    static TurretTest t{}; static const char* const env = getenv("TM_MINION_TEST"); static float wait; if (!env || *env != '@' || (wait -= d) > 0) return t;
+    static TurretTest t{}; static const char* const env = tm_test_env("TM_MINION_TEST"); static float wait; if (!env || *env != '@' || (wait -= d) > 0) return t;
     char s[64] = {}; wait = .5f; if (FILE* f = fopen(env + 1, "rb")) { fread(s, 1, sizeof s - 1, f); fclose(f); }
     TurretTest n{}; n.on = sscanf(s, "%f %f %f %f", &n.yaw, &n.up, &n.kick, &n.sweep) >= 1; n.still = strstr(s, "still"); t = n; return t;
 }
+void mn_squeeze(Game& f, Special& s, float d);      /* tm_newcars_minion_semi.inc: he is too wide for the trailer of the Health Semi */
 bool mn_aim(Game& f, Special& s, Turret& t, float d);      /* tm_newcars_minion_special.inc: a special has the turret */
 void turret(ppu_context* ctx, Game& f, Special& s, float d)
 {
-    const TurretTest& z = turret_test(d); tm_newcar_middle(ctx, s.veh); Turret& t = turret_of(s.veh); if (!alive(s.veh)) return;
+    const TurretTest& z = turret_test(d); tm_newcar_middle(ctx, s.veh); Turret& t = turret_of(s.veh); mn_squeeze(f, s, d); if (!alive(s.veh)) return;
     if ((t.look -= d) <= 0) { t.look = .15f; const uint32_t e = nearest(f, s.veh, T_REACH); if (e) t.prey = handle(f, e), t.alone = 0; }
     float yaw = 0, up = 0; bool swap = false; t.alone += d; const uint32_t e = t.prey && t.alone < 1.2f ? object(f, t.prey) : 0;      /* whom he has lost he still looks at for a second */
     if (e && alive(e)) {

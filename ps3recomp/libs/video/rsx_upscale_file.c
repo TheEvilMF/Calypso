@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Is a library's file whole? AMD's loader and Windows itself load a DLL whose bytes were changed (tried here), only NVIDIA checks its own.
  * Windows can check the maker's signature over every byte. No network: no revocation lists, only certificates that are on the PC. */
 #ifdef _WIN32

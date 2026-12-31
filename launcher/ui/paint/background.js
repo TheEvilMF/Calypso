@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The small box beside a picture that was just dropped: BACKGROUND, before and after, Auto | By colour | Keep it, how much, soft edge (drawing 03). The work is done in bgworker.js, the car keeps turning.
 //   work(q) -> what the worker gives      first(P, p) -> { bmp, box, info } | null quickly, then .full      show(P)  the box for the picture in hand      hide()      known(l) = can its background still be changed?
 import { V } from './engine/gl.js'; import { el, put, seg, slider, head, say } from './ui.js'; import { where } from './hold.js'; import * as mine from './mine.js';

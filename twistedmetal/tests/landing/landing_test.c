@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* An assertion in one of the five sound programs ends one packet of sound and not the sound (landing_test.py builds and
  * runs this). The jobs are called as the title's job manager calls them (policy module LS 0x3210: bisle with link 0x3218),
  * through the table in src/gen/spu_workloads.c, with the program's own lifted code:
@@ -48,7 +49,7 @@ static void deep3(spu_context* x)
         spu_wrch(x, MFC_Size, spu_splat_u32(384)); spu_wrch(x, MFC_TagID, spu_splat_u32(1)); spu_wrch(x, MFC_Cmd, spu_splat_u32(0x40));
         return;                                                   /* without a pad it goes on */
     }
-    if (!strcmp(s_what, "halt")) { x->pc = 0x3A000; g_spu_trampoline_fn = spu_indirect_branch; return; }   /* zeros: `stop 0` */
+    if (!strcmp(s_what, "halt")) { x->pc = 0x3A000; SPU_XFER(x, trampoline_fn) = spu_indirect_branch; return; }   /* zeros: `stop 0` */
     x->gpr[3] = spu_splat_u32(0); x->gpr[4] = spu_splat_u32(0x39000); x->gpr[5] = spu_splat_u32(0x39040); x->gpr[6] = spu_splat_u32(538);
     call(x, s_assert, 0x3F120);
 }
@@ -73,7 +74,7 @@ static void manager(spu_context* x)
         call(x, x->gpr[5]._u32[0], 0x3218);
         s_jobs++;
         if ((x->pc & SPU_LS_MASK) != 0x3218 || memcmp(before + 80, x->gpr + 80, 48 * 16) || before[1]._u32[0] != x->gpr[1]._u32[0] || x->host_depth ||
-            _mm_getcsr() != csr || x->int_enable || x->status != SPU_STATUS_RUNNING || g_spu_trampoline_fn || x->stop_request || x->ch_in_mbox.count) s_bad++;
+            _mm_getcsr() != csr || x->int_enable || x->status != SPU_STATUS_RUNNING || SPU_XFER(x, trampoline_fn) || x->stop_request || x->ch_in_mbox.count) s_bad++;
         s_same += x->gpr[3]._u32[0] == 0;
         if (s_done) return;
     }

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* tm_mixer.c: the title's sound mixer on several threads (12-23).
  *
  * The mixer is a list of jobs for a SPURS job manager (policy module B3523C4B17650EF8): two blocks of 5.33 ms in each list, and in each block

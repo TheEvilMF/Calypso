@@ -27,9 +27,12 @@
 #include <stdlib.h>
 #include "tm_addr.h"
 #include "tm_gamefile.h"
+#include "tm_files.h"
+#include "tm_test_env.h"
 #include "tm_pc_options.h"
 #include "tm_prepare.h"
 #include "tm_start_screen.h"
+#include "tm_wrapper.h"
 #define TM_WINDOW_TITLE "Calypso - Twisted Metal"
 #include "audio_trace.h"
 
@@ -1193,7 +1196,7 @@ static DWORD WINAPI vblank_ticker(LPVOID)
      * 60 is its console pace and 120 or 240 lift that cap -- its simulation
      * runs on the system clock, not on the beat count. */
     double tick_period_ms = 16.0;
-    if (const char* e = getenv("TM_VBLANK_HZ")) {
+    if (const char* e = tm_test_env("TM_VBLANK_HZ")) {
         const double hz = atof(e);
         if (hz >= 10.0 && hz <= 1000.0) tick_period_ms = 1000.0 / hz;
         fprintf(stderr, "[rsx] vertical-blank beat every %.3f ms (TM_VBLANK_HZ=%s)\n", tick_period_ms, e);
@@ -1206,7 +1209,7 @@ static DWORD WINAPI vblank_ticker(LPVOID)
      * and a finished frame no longer waits for the next one. 0 = flips complete
      * on the beat only, as on the console. */
     double flip_period_ms = 2.0;               /* 0.2 ms froze the match load (main stuck in its flush wait): not understood yet */
-    if (const char* e = getenv("TM_FLIP_HZ")) {
+    if (const char* e = tm_test_env("TM_FLIP_HZ")) {
         const double hz = atof(e);
         flip_period_ms = hz >= 10.0 && hz <= 20000.0 ? 1000.0 / hz : 0.0;
         fprintf(stderr, "[rsx] flips complete between beats every %.3f ms (TM_FLIP_HZ=%s)\n", flip_period_ms, e);
@@ -1745,7 +1748,7 @@ static const uint32_t s_given[][2] = {
     { 0x0F000000u, 0x0FF10000u },   /* main stack (STACK_TOP) */
     { 0x10000000u, 0x20200000u },   /* sys_memory, the RSX control words, the decoder */
     { 0x2F000000u, 0x2F100000u },   /* our ring for HLE answers */
-    { 0x40000000u, 0x60400000u },   /* the title's heaps, ours, audio, the rings of extra Edge workers, the others' cars (tm_fullcars.cpp) */
+    { 0x40000000u, 0x61200000u },   /* the title's heaps, ours, audio, the rings of extra Edge workers, the others' cars (tm_fullcars.cpp) */
     { 0xC0000000u, 0xE0000000u } }; /* video memory, thread stacks */
 struct TmStray { std::atomic<uintptr_t> rip; std::atomic<uint32_t> n; std::atomic<bool> ready; uint32_t ea, tid, write, frames; void* fr[24]; };
 static TmStray s_stray[64];
@@ -1878,6 +1881,7 @@ static void say_switches()
 #endif
 int main(int argc, char** argv)
 {
+    tm_test_env_shut();
     { const int r = tm_prepare_instead(argc > 1 ? argv[1] : nullptr); if (r >= 0) return r; }      /* TM_PREPARE, TM_PC_CHECK: no game */
     if (argc < 2) {
 #ifdef _WIN32
@@ -1941,6 +1945,7 @@ int main(int argc, char** argv)
     if (const auto wine = (const char*(__cdecl*)(void))(void*)GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version")) fprintf(stderr, "[calypso] on Linux, Wine %s\n", wine());
     ps3_session_end_watch("Twisted Metal");
     setvbuf(stdout, NULL, _IONBF, 0);   /* unbuffered: don't lose prints on kill */
+    tm_wrapper_load();                  /* DLSS 5, when it is on: before anything of the renderer calls DXGI or Direct3D 12 */
     /* The render thread first: window, graphics device and shaders come up while the game is loaded below. */
     tm_mouse_install();                 /* the window's first message goes to it */
     tm_cpu_init();                      /* once, before two threads ask */
@@ -1953,7 +1958,7 @@ int main(int argc, char** argv)
 #endif
 
     {   const char *head = "", *line = ""; if (!tm_gamefile_load(argv[1], &head, &line)) { tm_start_fail(head, line, 7); return 7; }
-        tm_game_register_spu(); }
+        tm_files_start(argv[1]); tm_game_register_spu(); }
 
     /* Flat VM: one host buffer, guest addr -> vm_base + addr. This maps the
      * FULL 32-bit guest space uniformly (page 0, the 0x60000000..0xD0000000

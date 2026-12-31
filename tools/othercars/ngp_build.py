@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 # Changing and building car archives (pure Python, on top of ngp.py).   Notes: our notes section 14.   Self test: ngp_build.py test ["cars/*cars_*"]
 #   import ngp, ngp_build as B
 #   c=ngp.load('cars/cars_classic'); e=c.entry(914); B.remember(c)               # remember = keeps the start values of the instance data, call it before the tree is changed

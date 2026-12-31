@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* try.exe <calypso_designs.dll> <file.cdz>: as tm_designs.cpp will use it, and what a damaged file does */
 #include <windows.h>
 #include <stdio.h>

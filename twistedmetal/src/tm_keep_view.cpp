@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The view a player has chosen (near, middle, far) stays his.
  *
  * The title starts every car with the middle one: after a wreck, with another vehicle, in the next match. Here the last press of the view button counts, for each player at this PC (by his controller's
@@ -17,6 +18,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include "tm_eighteen.h"
 #include "tm_guest.h"
 
 std::string tm_setting(const char* key); bool tm_setting_set(const char* key, const std::string& val);      /* tm_pc_options_ui.cpp */
@@ -48,7 +50,7 @@ struct At { uint32_t c, car; int pad; };
 bool find(uint32_t i, At& a)      /* the view of a player here with a car */
 {
     const uint32_t base = VIEWS + VIEW_SIZE * i; if (vm_read32(base + VIEW_KIND) != 1) return false;
-    a.c = base + VIEW_CAR_CAMERA; const uint32_t own = vm_read8(a.c + C_CAR); if (own > 15) return false;
+    a.c = base + VIEW_CAR_CAMERA; const uint32_t own = vm_read8(a.c + C_CAR); if (own >= TM_DRIVERS) return false;
     a.car = vm_read32(VEHICLES + 4 * own); if (!ok(a.car) || vm_read8(a.car + V_KIND) != 1) return false;
     const uint32_t p = vm_read32(a.car + V_PLAYER); if (!ok(p)) return false;
     const uint32_t pad = vm_read32(p + P_PAD); if (pad > 3) return false; a.pad = (int)pad; return true;

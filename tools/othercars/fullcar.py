@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """The full model of a car (cars/) in the form in which the game loads the cars of everybody else (rcars/): near the camera the model its owner sees, far away the light one of the disc.
   python -I fullcar.py <folder of cars/<name>> <folder of rcars/<name>> <folder for the result>        (unpacked archives; the engine gives such a car a larger place in memory: src/tm_fullcars.cpp)
 What is done: the whole tree of cars/ becomes the first level of detail; behind it stands the light body of rcars/ with the big body picture of cars/ in it (so paint and designs land on both alike).

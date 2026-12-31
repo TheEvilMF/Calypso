@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """The places of rate_places.txt in the lifted code; post_lift.py uses this.
 
 The game was written for 30 pictures a second, and in some hundred places it counts pictures where it means time. The list
@@ -24,12 +25,17 @@ BLINK = HOOK + 'ui_blink_clock'         # and this one to the line before it
 TARGET = re.compile(r'\b(?:loc|func)_([0-9A-F]{8})\b')
 NUMBER = re.compile(r'(?<![\w.\[-])-?(?:0x[0-9A-Fa-f]+|\d+)\b')
 LIVE = re.compile(r'\(int32_t\)vm_read32\(0x7F2[0-9A-F]{5}u\)')       # post_lift's numbers that are read while the game runs
+ADDED = re.compile(r' \+ \(int64_t\)\(-?0x[0-9A-F]{8}\)')             # post_lift's `shift`: an address with a table moved elsewhere
 KEPT = re.compile(r'ctx->gpr\[(\d+)\] = _cs_\1;')
 FUSED = '/* CR fusion: '
 
 
 class Odd(Exception):
     pass
+
+
+def added(d):
+    return ' + (int64_t)(%s0x%08X)' % ('-' if d < 0 else '', abs(d))
 
 
 def ours(s):
@@ -50,7 +56,7 @@ class Places:
     """The list, checked against the game's program (elf). lowered: what post_lift itself makes of single lines."""
 
     def __init__(self, path, elf, lifter, code_end, toc, lowered=lambda s: s):
-        self.name, self.bad, self.at, self.known, self.lowered = os.path.basename(path), [], {}, {}, lowered
+        self.name, self.bad, self.at, self.known, self.lowered = os.path.basename(path), [], {}, {}, lowered; self.put = {}      # put: numbers that post_lift's `at` changes, {address: (what, was, now)}
         with open(elf, 'rb') as f:
             d = f.read()
         phoff, (phsz, phnum) = struct.unpack('>Q', d[0x20:0x28])[0], struct.unpack('>HH', d[0x36:0x3A])
@@ -161,6 +167,7 @@ class Places:
     def fits(self, s, i, code):
         """Is s the line of this instruction? A number in it may be another one (post_lift's `numbers`), a register the function
         restores comes from the lifter's copy, and whether a branch is a goto or leaves the body depends on the body."""
+        s = ADDED.sub('', s)
         return s == code or NUMBER.sub('#', self.lowered(LIVE.sub('0', s))) == NUMBER.sub('#', code) or \
             bool(KEPT.fullmatch(s)) and code.startswith(s.split(' = ')[0] + ' = vm_read64(ctx->gpr[1] + ') or \
             i.mnemonic.startswith('b') and (TARGET.findall(s) == TARGET.findall(code) or i.mnemonic == 'bctr' and s.startswith('switch '))
@@ -189,7 +196,7 @@ class Places:
                 if 'uint32_t cr_val = ' not in code or TARGET.findall(self.lifted(a + 4)[1]) != TARGET.findall(s):
                     raise Odd(f'line {k} is not the comparison at {a:X} and its branch: {s[:120]}')
                 out[a] = out[a + 4] = k; a += 8
-            elif self.fits(s, i, code):
+            elif self.fits(s, i, code) or a in self.put and self.fits(s.replace(self.put[a][2], self.put[a][1], 1), i, code):
                 out[a] = k; a += 4
             elif k + 1 == end and s.startswith('{ g_trampoline_fn = '):         # the end leads on into the next body
                 break

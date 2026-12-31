@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Where every part of the match HUD stands for a size and two distances, and where the performance display finds its place among them.
 // Rule and numbers: our notes (the drawings and the test over all settings use it). A change goes there first, then here; test: our notes.
 // Lengths are canvas units: 720 = the height of a 16:9 window. Nothing in here touches the game.
@@ -24,6 +25,7 @@ struct Scene {
     int lay = 1;                                  // players on this PC: 1, 2, or 4 for three and four
     unsigned parts = 0;                           // bits 1 << LINE and up: what the kind of match adds
     double wide = 1280, high = 720;               // the window; one of the two is the game's own
+    double under = 0;                             // two players, ELECTRIC CAGE online: so much lower the leaders stand in the panel, the lines of the cage are over them
     double beyond_x() const { return lay == 1 ? (wide - 1280) / 2 : 0; }      // how far the screen goes on beside and above the player's view
     double beyond_y() const { return lay == 1 ? (high - 720) / 2 : 0; }
 };
@@ -39,7 +41,7 @@ Box view_box(int lay, int view);                  // a player's part of the 1280
 
 // Two players: radar and lists of a player stand in the black panel beside his view (units of the whole picture).
 struct Panel { Move t; Box radar, list; };
-Panel panel_places(const Set& set, int view);
+Panel panel_places(const Set& set, int view, double under = 0);
 
 // The big map (the radar's fifth state) in the middle of the view; shape = width / height of the arena. back = how many eighths the HUD goes back towards the game's own places.
 struct BigMap { int back; Set set; Places places; Move t; Box box, messages; };

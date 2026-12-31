@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_evil_dump.h: scenes for the bench (tools/evil_bench). LD_EVIL_DUMP=<dir>, a tool for this machine only: what it writes is the title's own data.
  *   <dir>\snap   with a name in it: at the next present the whole memory of the title, its video memory too, goes to <dir>\<name>.scene (400 MB). The bench
  *                plays that frame through this renderer again as often as one likes, with the real models, textures and lights.

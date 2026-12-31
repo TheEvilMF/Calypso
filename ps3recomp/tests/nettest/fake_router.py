@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """A router that is not there: PCP, NAT-PMP and UPnP IGD on a loopback address, with the oddities of real ones. For portmap_test.py.
 
     r = Router("127.0.3.1", 20001, pcp="silent", taken=3)     # what it does differently: see Router.__init__

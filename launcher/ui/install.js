@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The setup on a player's PC (PlayerSetup.cs; what works behind it: tools/player/setup_player.py). One question: where is your disc? Then one button.
    What is shown follows from what is known: a trouble > it works > ready > the disc he showed > the question. */
 const Install = { disc: null, looking: false, found: null, how: false, idx: 0, timer: 0, top: 0, key: '' };
@@ -40,14 +41,19 @@ function page() {
       <div class="btns">${btn('key', 'Open it', 'plate')}${btn('keyfile', 'Pick the key file')}${btn('other', 'Another disc')}</div>
       <p class="small">No key? Make the copy again with a program that unlocks it, such as PS3 Disc Dumper. Its folder needs no key.</p>` };
   if (d) {
-    const need = 17e9, room = d.free >= need || !!s.disc;
+    const need = 18e9, room = d.free >= need || !!s.disc;
     return { kind: 'yes', eb: 'Your disc', h: d.head, lead: 'The American version, BCUS-98106. Calypso adds the game\u2019s last update, 1.06.',
-      body: `<dl class="facts"><dt>Goes to</dt><dd>${pathHtml(d.home || '')}</dd><dt>Needs</dt><dd class="${room ? '' : 'bad'}">17 GB<small>${gb(d.free)} free on this drive${room ? '' : '. Make some room, then look again.'}</small><small>Evil HD, sharper textures made afterwards, takes 11 GB more. You can do without it.</small></dd>
-        <dt>Takes</dt><dd>10 to 30 minutes<small>More with a slow internet connection. You can use the PC meanwhile.</small></dd></dl>
+      body: `<dl class="facts"><dt>Goes to</dt><dd>${pathHtml(d.home || '')}</dd><dt>Needs</dt><dd class="${room ? '' : 'bad'}">18 GB<small>${gb(d.free)} free on this drive${room ? '' : '. Make some room, then look again.'}</small><small>Evil HD, sharper textures made afterwards, takes 11 GB more. You can do without it.</small></dd>
+        <dt>Takes</dt><dd>10 to 40 minutes<small>More with a slow internet connection. You can use the PC meanwhile.</small></dd></dl>
         <div class="btns">${btn('start', 'Set up the game', 'plate big')}${btn('other', 'Another disc')}</div>` };
   }
-  if (s.disc && s.cars) return { kind: 'carry', eb: 'This Calypso has other cars', h: 'Make the new cars', lead: 'It takes about two minutes, without your disc. Your saves and settings stay.', body: `<div class="btns">${btn('again', 'Go on', 'plate big')}</div>` };
-  if (s.disc && s.again) return { kind: 'carry', eb: 'This Calypso is newer than your game', h: 'Prepare it again', lead: 'It takes 10 to 30 minutes, without your disc. Your saves and settings stay.', body: `<div class="btns">${btn('again', 'Go on', 'plate big')}</div>` };
+  /* a mod with a program of its own has written into the game's files (ModSafe.cs) */
+  const MOD = 'A mod changed your game';
+  if (s.disc && s.lost) return { kind: 'carry', eb: MOD, h: 'Show your disc once more', lead: s.here ? `The damaged files are copied again from your disc. It is still at ${pathHtml(s.disc)}. Your saves and settings stay.` : `The damaged files are copied again from your disc. It is not at ${pathHtml(s.disc)} any more. Your saves and settings stay.`,
+    body: `<div class="btns">${s.here ? btn('again', 'Go on', 'plate big') + btn('other', 'Another disc') : btn('image', 'Disc image', 'plate big') + btn('folder', 'Folder', 'plate big')}</div>` };
+  if (s.disc && s.mod && !s.cars) return { kind: 'carry', eb: MOD, h: 'Put it right again', lead: 'It takes up to 30 minutes, without your disc. Your saves and settings stay.', body: `<div class="btns">${btn('again', 'Go on', 'plate big')}</div>` };
+  if (s.disc && s.cars) return { kind: 'carry', eb: s.mod ? MOD : 'This Calypso has other cars', h: s.mod ? 'Make the cars again' : 'Make the new cars', lead: 'It takes about two minutes, without your disc. Your saves and settings stay.', body: `<div class="btns">${btn('again', 'Go on', 'plate big')}</div>` };
+  if (s.disc && s.again) return { kind: 'carry', eb: 'This Calypso is newer than your game', h: 'Prepare it again', lead: 'It takes 10 to 40 minutes, without your disc. Your saves and settings stay.', body: `<div class="btns">${btn('again', 'Go on', 'plate big')}</div>` };
   if (s.disc) return { kind: 'carry', eb: 'Half way there', h: 'Carry on', lead: 'What is done stays. The setup goes on where it was.', body: `<div class="btns">${btn('again', 'Go on', 'plate big')}${btn('other', 'Another disc')}</div>` };
   return { kind: 'ask', eb: 'First things first', h: 'Where is your disc?', lead: 'Calypso plays Twisted Metal from your own PS3 disc. Show it the disc image or the folder.', body: `<div class="btns">${btn('image', 'Disc image', 'plate big')}${btn('folder', 'Folder', 'plate big')}</div><div class="btns">${btn('how', I.how ? 'Close the help' : 'How do I get it from my disc?', 'link')}</div>` };
 }

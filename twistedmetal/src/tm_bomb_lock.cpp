@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * REMOTE BOMB (the "Sticky Bomb", weapon 0E): the lock on the car ahead holds. BCUS98106 1.06.
  *

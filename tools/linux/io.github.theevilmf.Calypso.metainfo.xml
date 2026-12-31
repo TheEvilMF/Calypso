@@ -4,7 +4,7 @@
   <name>Calypso</name>
   <summary>Play Twisted Metal (2012) from your own disc</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>LicenseRef-proprietary=https://github.com/TheEvilMF/Calypso/blob/main/LICENSE</project_license>
   <developer id="io.github.theevilmf"><name>The Calypso team</name></developer>
   <description>
     <p>Calypso runs Twisted Metal (2012) on a PC. You need your own disc of the game: Calypso brings none of it.</p>

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_upscale_lib.c: see rsx_upscale_lib.h. upl_frame and upl_draw run on the render thread, the call itself where the real command list is
  * recorded, everything slow on job_thread. A job never touches an engine that a frame may still use. */
 #ifdef _WIN32
@@ -12,9 +13,9 @@ int g_up_verbose;
 
 enum { CAN_ASK, CAN_YES, CAN_NO };
 static struct {
-    struct { volatile LONG can; char why[96]; int made, stopped_game; u32 used; } l[N];      /* made: engine->make has gone through; used: the last frame that may have called it */
-    upl_set run, job; volatile LONG job_done; int job_ok, job_model; HANDLE job_thread;
-    upl_host h; int looked, model, good, trying; u32 frame; wchar_t dirs[3][MAX_PATH], data[MAX_PATH]; char card[128]; u32 vendor;
+    struct { volatile LONG can; char why[96]; int made, stopped_game; volatile LONG again; u32 used; } l[N];      /* made: engine->make has gone through; again: it can, but something went wrong, so choosing it once more is worth a try; used: the last frame that may have called it */
+    upl_set run, job; volatile LONG job_done; int job_ok; HANDLE job_thread;
+    upl_host h; int looked, good, trying; u32 frame; wchar_t dirs[3][MAX_PATH], data[MAX_PATH]; char card[128]; u32 vendor;
     volatile LONG bad;                                                                       /* failed calls in a row */
     ID3D12QueryHeap* q; ID3D12Resource* back; const u64* ticks; u64 hz; u32 slot; volatile LONG stamped[SLOTS]; float ms;
 } S;
@@ -23,13 +24,12 @@ int upl_state(int kind, const char** why)
 {
     if (why) *why = "";
     if (kind <= 0 || kind >= N) return 1;
-    if (S.l[kind].stopped_game) { if (why) *why = "It stopped the game last time. Choose it again to try once more."; return 0; }
+    if (S.l[kind].stopped_game) { if (why) *why = kind == UPS_DLSS ? "DLSS stopped the game last time. Switch it OFF and ON to try once more." : "It stopped the game last time. Choose it again to try once more."; return 0; }
     if (S.l[kind].can == CAN_NO) { if (why) *why = S.l[kind].why; return 0; }
     if (S.job_thread && S.job.kind == kind) { if (why) *why = "Starting ..."; return 2; }
     return 1;
 }
 static void cannot(int k, const char* why) { snprintf(S.l[k].why, sizeof S.l[k].why, "%s", why); InterlockedExchange(&S.l[k].can, CAN_NO); fprintf(stderr, "[upscale] %s cannot: %s\n", g_engine[k]->name, why); }
-void upl_model(int dlss) { S.model = dlss; }
 float upl_ms(void) { return S.ms; }
 
 /* ---- the status file ---- */
@@ -51,7 +51,11 @@ static void status_read(void)
     const char* t = strstr(b, "trying="); if (!t) return;
     for (int k = 1; k < N; k++) if (!strncmp(t + 7, g_id[k], strlen(g_id[k]))) { S.l[k].stopped_game = 1; fprintf(stderr, "[upscale] %s stopped the game last time: not started by itself\n", g_engine[k]->name); }
 }
-void upl_chosen(int kind) { if (kind > 0 && kind < N) S.l[kind].stopped_game = 0; }
+void upl_chosen(int kind)
+{
+    if (kind <= 0 || kind >= N) return;
+    S.l[kind].stopped_game = 0; if (InterlockedExchange(&S.l[kind].again, 0)) InterlockedExchange(&S.l[kind].can, CAN_YES);
+}
 
 static void look(void)
 {
@@ -81,7 +85,7 @@ static int open_engine(int k)
     DXGI_ADAPTER_DESC1 d; if (SUCCEEDED(IDXGIAdapter1_GetDesc1(a, &d))) { S.vendor = d.VendorId; WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, S.card, sizeof S.card, NULL, NULL); }
     int at = -1; for (int i = 0; i < 3; i++) { wchar_t p[MAX_PATH * 2]; _snwprintf(p, MAX_PATH * 2, L"%ls\\%ls", S.dirs[i], g_dll[k]); if (S.dirs[i][0] && GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) { at = i; break; } }
     int ok = 0;
-    if (k == UPS_DLSS && S.vendor != 0x10DEu) snprintf(why, sizeof why, "Needs an NVIDIA RTX card.");      /* NVIDIA's part is not even asked on another card */
+    if (k == UPS_DLSS && S.vendor != 0x10DEu) snprintf(why, sizeof why, "Needs an NVIDIA GeForce RTX card.");      /* NVIDIA's part is not even asked on another card */
     else if (at < 0) snprintf(why, sizeof why, "The %s file is missing.", g_engine[k]->name);
     else ok = g_engine[k]->open(S.h.dev, a, S.dirs[at], S.data, why, sizeof why);
     IDXGIAdapter1_Release(a);
@@ -92,9 +96,9 @@ static int open_engine(int k)
 static int model_of(const upl_set* s)
 {
     if (s->kind != UPS_DLSS) return 0;
-    if (S.job_model) return S.job_model;
+    if (s->model) return s->model;
     const char* c = strstr(S.card, "RTX "); const int late = c && !strstr(S.card, "Quadro") && (c[4] >= '4' && c[4] <= '9') && c[5] >= '0' && c[5] <= '9';
-    return s->quality == UPS_PERFORMANCE && late ? 13 : 11;
+    return late ? 13 : 11;      /* M keeps the road and the leaves sharp while driving, K makes them soft at every size (2026-12-30). M costs an RTX 20 or 30 two to three times as much: K there */
 }
 static int make_engine(void)
 {
@@ -121,14 +125,14 @@ static DWORD WINAPI job_thread(void* p)
     if (S.l[k].made) { g_engine[k]->drop(); S.l[k].made = 0; }
     if (S.job.rw) {                                                                         /* else: only dropped, to give its memory back */
         if (first) ok = open_engine(k);
-        if (ok) { ok = make_engine(); if (!ok) cannot(k, "It did not start at this size."); }
+        if (ok) { ok = make_engine(); if (!ok) { cannot(k, k == UPS_DLSS ? "DLSS did not start at this RESOLUTION." : "It did not start at this size."); InterlockedExchange(&S.l[k].again, 1); } }
         S.l[k].made = ok; QueryPerformanceCounter(&b);
         if (ok) fprintf(stderr, "[upscale] %s %s: %ux%u -> %ux%u made in %.0f ms, model %d, %.0f MB\n", g_engine[k]->name, first ? "opened and" : "is", S.job.rw, S.job.rh, S.job.ow, S.job.oh, (double)(b.QuadPart - a.QuadPart) * 1e3 / (double)f.QuadPart,
                         model_of(&S.job), g_engine[k]->memory ? (double)g_engine[k]->memory() / 1048576.0 : 0.0);
     }
     S.job_ok = ok; InterlockedExchange(&S.job_done, 1); return 0;
 }
-static void start_job(const upl_set* s) { S.job = *s; S.job_model = S.model; S.job_done = 0; S.job_thread = CreateThread(NULL, 0, job_thread, NULL, 0, NULL); if (!S.job_thread && s->rw) cannot(s->kind, "Windows gave no thread for it."); }
+static void start_job(const upl_set* s) { S.job = *s; S.job_done = 0; S.job_thread = CreateThread(NULL, 0, job_thread, NULL, 0, NULL); if (!S.job_thread && s->rw) cannot(s->kind, "Windows gave no thread for it."); }
 
 static void clock_make(void)
 {
@@ -153,7 +157,7 @@ const upl_set* upl_frame(const upl_host* h, u32 frame, const upl_set* want)
     }
     if (S.run.kind) {
         S.l[S.run.kind].used = frame;
-        if (S.bad >= 3) { cannot(S.run.kind, "Stopped after an error."); S.run.kind = 0; status_write(0); }
+        if (S.bad >= 3) { cannot(S.run.kind, S.run.kind == UPS_DLSS ? "DLSS stopped after an error." : "Stopped after an error."); InterlockedExchange(&S.l[S.run.kind].again, 1); S.run.kind = 0; status_write(0); }
         else if (S.good == GOOD) { S.good++; status_write(0); }
     }
     upl_set w = *want; if (w.kind && upl_state(w.kind, NULL) == 0) w.kind = 0;
@@ -162,7 +166,7 @@ const upl_set* upl_frame(const upl_host* h, u32 frame, const upl_set* want)
     }
     if (!S.job_thread) {
         if (w.kind && !same(&w, &S.run)) { if (!S.l[w.kind].made || frame - S.l[w.kind].used > REST) { if (S.l[w.kind].made) h->drain(); start_job(&w); } }
-        else for (int k = 1; k < N; k++) if (S.l[k].made && k != S.run.kind && frame - S.l[k].used > REST) { upl_set d = { k, 0, 0, 0, 0, 0 }; h->drain(); start_job(&d); break; }
+        else for (int k = 1; k < N; k++) if (S.l[k].made && k != S.run.kind && frame - S.l[k].used > REST) { upl_set d = { k, 0, 0, 0, 0, 0, 0 }; h->drain(); start_job(&d); break; }
     }
     return &S.run;
 }

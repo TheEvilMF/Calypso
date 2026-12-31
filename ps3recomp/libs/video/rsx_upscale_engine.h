@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_upscale_engine.h: a temporal upscaler as this renderer uses one. One engine per library (rsx_upscale_dlss.c, _fsr.c, _xess.c); all three are
  * loaded at run time, so the program starts without any of their DLLs. Every call from ONE thread at a time (none of the libraries is thread safe);
  * rsx_upscale_lib.c sees to that. No frame generation: none of its DLLs is ever asked for.

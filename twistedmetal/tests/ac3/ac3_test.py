@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """The films' sound decoder (src/tm_ac3.cpp) without the game: python -I tests/ac3/ac3_test.py <folder with the films>   (some minutes)
 
 1. every sound track of every film: ours against Windows' own decoder: the same level in every channel (0.05 dB), the difference far

@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """The frame rate without the game: python -I tests/rate/rate_test.py [--cost] [--part NAME] [--only WORD] [--jobs N]   (half a minute; needs a lift, post_lift.py may have run or not;
    --part store: only this function of rate_test.cpp; --only: no other mistakes than those that name WORD (a pattern), one after the other)
 

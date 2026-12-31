@@ -1,10 +1,11 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The cars of everybody else as their owners see them. BCUS98106 1.06.
  *
  * The disc has every car twice: cars/<name>.psarc for the player at this PC, rcars/<name>.psarc for all others and for everybody in split screen: a lighter body with half the picture, no relief, plain
  * wheels, and here and there a side that is not the owner's (Sweet Tooth's menu board and rear panel). So a car, and a paint job, looked different on the others' screens.
  * The setup makes one of the two (root tools/othercars): <Calypso>\othercars\<name>.psarc, the full car with the disc's light one behind it for far away. Here it is given to the game when it asks for
- * rcars/<name>.psarc. It needs 9.5 MB, the game's place for such a car has 3.6: the 15 places get their main part anew in memory no console had (the video part stays).
+ * rcars/<name>.psarc. It needs 9.5 MB, the game's place for such a car has 3.6: the places (15, with 18 cars 17) get their main part anew in memory no console had (the video part stays).
  * othercars.stamp, written last: a head line, "<name>.psarc <length>" for each file, "END <lines>". Only whole files count; a car without one looks as on the console. A mod's file is left alone.
  * TM_FULL_CARS=0: all as on the console. TM_OTHERCARS_DIR: another folder than othercars\ beside or above the program.
  */
@@ -20,14 +21,17 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include "tm_eighteen.h"
 #include "tm_guest.h"
 #include "tm_fullcars.h"
 namespace fs = std::filesystem;
 extern "C" { extern void (*ppu_fs_path_hook)(const char* guest, char* host, size_t cap); int32_t cellGcmMapEaIoAddress(uint32_t ea, uint32_t io, uint32_t size); }
 
 namespace {
-/* AT: behind the rings of the extra Edge workers (hle_extra.cpp EW_EA, up to 0x59B00000); offset for the RSX = address - 0x40000000, as everywhere in this title. The end lies in the window of sys_vm, which it never opens. */
-constexpr uint32_t AT = 0x59B00000u, MAIN = 0x700000u, PLACES = 15u, END = AT + PLACES * MAIN, PAGER = 0x00F481F8u, THEIRS = 0x119999u /* the console's main part of such a place */;
+/* AT: free in this title (the runtime keeps 0x50000000..0x58000000 for itself and does not use it); offset for the RSX = address - 0x40000000, as everywhere in this title. The end has to stay below 0x60000000: the RSX
+ * calls a list of commands by 29 bits of its offset, and a car whose lists lie at 0x20000000 or above has wheels and people but no body (seen with 18 cars: the place at 0x60400000). */
+constexpr uint32_t AT = 0x50800000u, MAIN = 0x700000u, PLACES = TM_DRIVERS - 1u, END = AT + PLACES * MAIN, PAGER = 0x00F481F8u, THEIRS = 0x119999u /* the console's main part of such a place */;
+static_assert(END <= 0x58000000u);
 constexpr uint32_t B_NEXT = 4u, B_MAIN = 0x3C0u, B_OWN = 0x40Cu;
 std::unordered_map<std::string, std::string> s_files; void (*s_next)(const char*, char*, size_t); bool s_on, s_room;
 
@@ -52,6 +56,24 @@ void listed()
     for (uint32_t i = 0; i < n; i++) { const uint32_t from = vm_read32(at(i, 1)), to = vm_read32(at(i, 2)); if (from >= AT && from < END) return; if (theirs >= from && theirs < to) owner = vm_read32(at(i, 0)); }
     if (!n || n >= MOST) return; if (!owner) owner = vm_read32(at(n - 1u, 0));
     vm_write32(at(n, 0), owner); vm_write32(at(n, 1), AT); vm_write32(at(n, 2), END - 1u); vm_write8(POOL + 0x310u, (uint8_t)(n + 1u));
+}
+/* The same for places of the title's own kind that lie outside globals.psarc: 16 and 17 with 18 people (tm_eighteen_cars.cpp has their memory from another stack). Without an entry a car there was filed in the wrong order,
+ * and when the search missed it, it was built without its data: number 0, 50 health, the default sounds. One entry for each such place, in its order by address, while an empty place still tells whose memory it is. */
+void places_listed()
+{
+    constexpr uint32_t POOL = 0x01729308u, MOST = 60u; auto at = [](uint32_t i, uint32_t k) { return POOL + 0x10u + 12u * i + 4u * k; }; auto count = [] { return (uint32_t)vm_read8(POOL + 0x310u); };
+    auto entry = [&](uint32_t a) { const uint32_t n = count(); for (uint32_t i = 0; i < n; i++) if (a >= vm_read32(at(i, 1)) && a < vm_read32(at(i, 2))) return i; return n; };
+    uint32_t owner = 0, out[4], outs = 0;
+    bins([&](uint32_t b) {
+        const uint32_t s = b + B_MAIN, base = vm_read32(s), low = (base + 3u) & ~3u, i = base ? entry(base) : 0; if (!base || ours(b)) return;
+        if (i == count()) { if (outs < 4) out[outs++] = s; } else if (!owner && vm_read32(s + 4u) == low + 4u && vm_read32(s + 8u) == low) owner = vm_read32(at(i, 0)); });
+    if (!outs || !owner) return;
+    for (uint32_t k = 0; k < outs; k++) {
+        const uint32_t n = count(), from = vm_read32(out[k]), to = vm_read32(out[k] + 0xCu); if (n >= MOST || to <= from) return;
+        uint32_t i = n; for (; i && vm_read32(at(i - 1u, 1)) > from; i--) for (uint32_t w = 0; w < 3; w++) vm_write32(at(i, w), vm_read32(at(i - 1u, w)));
+        vm_write32(at(i, 0), owner); vm_write32(at(i, 1), from); vm_write32(at(i, 2), to); vm_write8(POOL + 0x310u, (uint8_t)(n + 1u));
+        static int said; if (said++ < 8) { fprintf(stderr, "[fullcars] the place for a car at 0x%08X is in the list of archives now (entry %u of %u)\n", from, i, n + 1u); fflush(stderr); }
+    }
 }
 /* The place that is being filled gets its large main part: asked when the archive is opened, before the loader (36C714) takes the first byte of it. The places are made anew for every match, behind the first
  * cars' requests. The game never gives such memory back piece by piece, a place is only marked as empty (4ED8AC), so what it had lies idle. */
@@ -107,7 +129,7 @@ void tm_fullcars_install(void)
     if (s_files.empty()) return;
     s_on = true; s_next = ppu_fs_path_hook; ppu_fs_path_hook = on_path; fprintf(stderr, "[fullcars] %zu cars look to others as to their owners (TM_FULL_CARS=0: as on the console)\n", s_files.size()); fflush(stderr);
 }
-void tm_fullcars_room(void) { if (s_on && vm_read32(PAGER) && room()) listed(); }
+void tm_fullcars_room(void) { if (!vm_read32(PAGER)) return; places_listed(); if (s_on && room()) listed(); }
 /* Paint was ordered for this picture (CBBF0): in full size only for the one player at the PC. With the wrong size nothing is painted at all, so a 1024 one gets the full one. */
 bool tm_fullcars_on(void) { return s_on; }
 void tm_fullcars_paint(uint32_t mixer, uint32_t tex)

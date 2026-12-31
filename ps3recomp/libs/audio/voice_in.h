@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * What is done to a microphone's sound before it goes to other people: what the player's own loudspeakers play is taken out of it, then the hum and hiss of the
  * room, then it gets the loudness everybody has, and it is said whether somebody speaks at all. 16 kHz mono, blocks of 16 ms, one block late.

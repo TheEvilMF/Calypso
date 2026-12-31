@@ -1010,6 +1010,8 @@ static void audio_take_block(AudioPortSlot* port, int p, float* out, float (*pai
 
 static void (* volatile s_beside)(float*, float*, unsigned);
 void cellAudio_beside(void (*mix)(float* stereo, float* front, unsigned frames)) { s_beside = mix; }
+static void (* volatile s_weather)(float*, float (*)[512], unsigned);
+void cellAudio_weather(void (*mix)(float* stereo, float (*pairs)[512], unsigned frames)) { s_weather = mix; }
 
 /* Mix one block from all active ports into s_mix_buffer (stereo float) */
 static void audio_mix_one_block(void)
@@ -1049,6 +1051,7 @@ static void audio_mix_one_block(void)
     }
 
     mutex_unlock(&s_audio_mutex);
+    if (s_weather) s_weather(s_mix_buffer, more ? s_mix_pairs : NULL, CELL_AUDIO_BLOCK_SAMPLES);
     if (s_beside) s_beside(s_mix_buffer, more ? s_mix_pairs[0] : NULL, CELL_AUDIO_BLOCK_SAMPLES);      /* the player's own songs; before the voices, so that the voice chat takes them out of his microphone like the game */
     voice_chat_mix(s_mix_buffer, more ? s_mix_pairs[0] : NULL, CELL_AUDIO_BLOCK_SAMPLES);      /* the other players' voices */
 

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * Mods. TM_MODS=<folder>|<folder>...  (the launcher's Mods page gives the ones that are on; the first wins a file two of them
  * have). A mod's folder:
@@ -85,12 +86,13 @@ void fresh_cache(const std::string& what)
 }   // namespace
 
 const std::vector<std::string>& tm_mods_balance(void) { return s_balance; }
+static bool s_mod_on; bool tm_mods_on(void) { return s_mod_on; }      /* a mod is on, so there is no online play (tm_lobby.cpp) */
 
 void tm_mods_install(void)      /* after the others who look at paths: they get the mod's file */
 {
     std::vector<std::wstring> dirs; const wchar_t* e = _wgetenv(L"TM_MODS");
     for (const wchar_t* p = e ? e : L""; *p;) { const wchar_t* q = wcschr(p, L'|'); const std::wstring d(p, q ? (size_t)(q - p) : wcslen(p)); if (!d.empty()) dirs.push_back(d); p = q ? q + 1 : p + wcslen(p); }
-    std::string sum; bool any = false;
+    std::string sum; bool any = !dirs.empty();      /* every folder that is on counts, whatever is in it: one of a mod with a program of its own has only its settings here */
     for (const std::wstring& d : dirs) {
         std::error_code ec; const fs::path root = d; const std::string name = text_of(d, CP_UTF8); size_t files = 0, odd = 0; unsigned tex = 0;
         if (!fs::is_directory(root, ec)) { fprintf(stderr, "[mods] %s: not there\n", name.c_str()); continue; }
@@ -107,11 +109,10 @@ void tm_mods_install(void)      /* after the others who look at paths: they get 
             }
         for (const char* t : { "textures", ".calypso" }) if (fs::is_directory(root / t, ec)) tex += rsx_live_draw_add_textures(text_of(root / t).c_str());      /* .calypso: what the launcher made of PNGs */
         const bool bal = fs::is_regular_file(root / "balance.csv", ec); if (bal) s_balance.push_back(text_of(root / "balance.csv"));
-        any |= files || tex || bal;
         fprintf(stderr, "[mods] %s: %zu files, %u textures%s%s\n", name.c_str(), files, tex, bal ? ", balance" : "", odd ? "; files with other letters in their names left out" : "");
     }
     fresh_cache(sum);
-    if (any) np_vlan_keep_off();
+    s_mod_on = any; if (any) np_vlan_keep_off();
     if (!s_files.empty()) { s_next = ppu_fs_path_hook; ppu_fs_path_hook = on_path; }
     fflush(stderr);
 }

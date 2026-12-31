@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* write_file_safely (ps3_write_safely.c), Windows only:
  *   clang-cl /I include libs/system/tests/test_write_safely.c libs/system/ps3_write_safely.c
  *   test_write_safely.exe <empty folder> [<folder on another drive>]

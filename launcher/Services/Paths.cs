@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 namespace Calypso;
 
 /// <summary>
@@ -64,10 +65,10 @@ public static class Paths
     }
 
     /// <summary>The exe for a build choice ("rust" or "ref"), with play.bat's fallback: a missing exe falls back to
-    /// the reference build.</summary>
+    /// the reference build. A player has only the one: "ref" is where the "Install ..." files of some mods put their own program, and after an update PLAY would go on starting that old one.</summary>
     public static string GameExeFor(string? build)
     {
-        var exe = string.Equals(build, "ref", StringComparison.OrdinalIgnoreCase) ? RefExe : RustExe;
+        var exe = !Player && string.Equals(build, "ref", StringComparison.OrdinalIgnoreCase) ? RefExe : RustExe;
         return File.Exists(exe) || Player ? exe : RefExe;
     }
 
@@ -108,6 +109,8 @@ public static class Paths
 
     /// <summary>The controller settings next to play.bat (PAD_CONFIG). Set for the game even when the file is not there.</summary>
     public static string InputConfig => Path.Combine(Root, "input.cfg");
+    /// <summary>The control layout picked in the game, written by the game beside input.cfg.</summary>
+    public static string InputLayout => Path.Combine(Root, "input_layout.txt");
 
     /// <summary>The commented template input.cfg starts from (every setting, all commented out).</summary>
     public static string InputConfigExample => Path.Combine(Root, "input.cfg.example");

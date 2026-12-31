@@ -1,7 +1,10 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * ps3recomp - what names this PC (np_pcid.h): each the first 16 bytes of SHA-256 over "calypso pc 1", a byte for the kind, the value.
  *   1  the board's UUID (SMBIOS), as its 16 bytes      2  Windows' MachineGuid, as text      3  under Wine Linux' /etc/machine-id, as text
+ *   4  the program's own number, 16 bytes (np_pcid_key)
  * A value that is missing or that many PCs have in common is left out.
+ * PS3_NET_PC=board:guid:machine:key   a test's PC in place of this one: any words, - = it has none. Only when the server is one of this PC's own (127.x).
  */
 #include "np_pcid.h"
 #ifdef _WIN32
@@ -53,19 +56,29 @@ static int board(uint8_t v[16])
         at += 2; }
     free(t); return found;
 }
-int np_pcid(uint8_t out[4][16])
+static uint8_t s_key[16]; static int s_has_key;
+void np_pcid_key(const uint8_t key[16]) { memcpy(s_key, key, 16); s_has_key = 1; }
+int np_pcid(uint8_t out[4][16], uint8_t kind[4], int test)
 {
     uint8_t v[16]; char t[80]; DWORD l = sizeof t; int n = 0;
-    if (board(v) && !common(v)) n += print_of(1, v, 16, out[n]);
-    if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, NULL, t, &l) == ERROR_SUCCESS && number(t, v) && !common(v)) n += print_of(2, t, (uint32_t)strlen(t), out[n]);
+    #define PRINT(k, value, len) do { if (print_of(k, value, len, out[n])) kind[n++] = k; } while (0)
+    const char* made = test ? getenv("PS3_NET_PC") : NULL;
+    if (made && *made) {
+        for (uint8_t k = 1; k <= 4; k++) { const size_t w = strcspn(made, ":"); if (w && w < 80 && !(w == 1 && *made == '-')) PRINT(k, made, (uint32_t)w); made += w; if (*made) made++; }
+        return n; }
+    if (board(v) && !common(v)) PRINT(1, v, 16);
+    if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, NULL, t, &l) == ERROR_SUCCESS && number(t, v) && !common(v)) PRINT(2, t, (uint32_t)strlen(t));
     const HMODULE nt = GetModuleHandleW(L"ntdll.dll");
     if (nt && GetProcAddress(nt, "wine_get_version")) {
         const HANDLE f = CreateFileW(L"\\\\?\\unix\\etc\\machine-id", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL); DWORD k = 0;
         if (f != INVALID_HANDLE_VALUE) { if (!ReadFile(f, t, sizeof t - 1, &k, NULL)) k = 0; CloseHandle(f); }
         while (k && (uint8_t)t[k - 1] <= ' ') k--;
-        t[k] = 0; if (number(t, v) && !common(v)) n += print_of(3, t, k, out[n]); }
+        t[k] = 0; if (number(t, v) && !common(v)) PRINT(3, t, k); }
+    if (s_has_key) PRINT(4, s_key, 16);
+    #undef PRINT
     SecureZeroMemory(v, sizeof v); SecureZeroMemory(t, sizeof t); return n;
 }
 #else
-int np_pcid(uint8_t out[4][16]) { (void)out; return 0; }
+void np_pcid_key(const uint8_t key[16]) { (void)key; }
+int np_pcid(uint8_t out[4][16], uint8_t kind[4], int test) { (void)out; (void)kind; (void)test; return 0; }
 #endif

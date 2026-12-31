@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_evil_hlsl.h: what stands in front of every shader of Evil HD's own passes (rsx_evil.h): the numbers of the frame, the pictures, and the helpers
  * that read them. All in the title's units: feet, x right, y forward, z up. Included by rsx_evil.h. */
 #ifndef RSX_EVIL_HLSL_H
@@ -19,6 +20,7 @@ static const char g_ev_head[] =
 "  float4 ev_fogp[4];  /* the sun program's own fog numbers: c[3], c[17], c[18], c[19] */\n"
 "  float4 ev_cas[4][4];/* near shadow maps: rows for world.x, .y, .z and the rest: uv = p.x*[0] + p.y*[1] + p.z*[2] + [3], p from the eye; [i][3].w = 1: there */\n"
 "  float4 ev_casr[4];  /* their distances: begin, full, fade, end */\n"
+"  uint4 ev_still;     /* a bit for each number: one of ours (rsx_upscale_motion.h), and yet the world (ev_thing) */\n"
 "  float4 ev_u[16];    /* the pass's own numbers */\n"
 "  float4 ev_nlamp;    /* x = how many lamps shine in this view (from EV_SUN on), at most 64; y = width of the picture in square pixels / 1280 (2 at 32:9), z = 1 / y */\n"
 "  float4 ev_lamp[192];/* three each: place in the world, range | colour, cosine where the cone ends (-2: a round lamp) | way the light goes, cosine where it is full */\n"
@@ -39,6 +41,7 @@ static const char g_ev_head[] =
 "Texture2D<uint2>  ev_t_number : register(t9);   /* .g = number of the thing * 2, 0 = the world */\n"
 "Texture2D<float4> ev_x0 : register(t10); Texture2D<float4> ev_x1 : register(t11); Texture2D<float4> ev_x2 : register(t12);\n"
 "Texture2D<float4> ev_x3 : register(t13); Texture2D<float4> ev_x4 : register(t14); Texture2D<float4> ev_x5 : register(t15);\n"
+"bool ev_thing(uint g) { const uint n = g >> 1; return g > 1 && !(ev_still[(n >> 5) & 3] >> (n & 31) & 1); }      /* g of ev_t_number: a car, or something that moves? */\n"
 "SamplerState ev_point : register(s0); SamplerState ev_linear : register(s1); SamplerState ev_wrap : register(s2); SamplerComparisonState ev_less : register(s3);\n"
 "float ev_dist(float d) { return ev_near.x * ev_near.y / (ev_near.y - (ev_near.y - ev_near.x) * d); }     /* depth -> feet along the view */\n"
 "float2 ev_ndc(float2 px) { float2 q = (px - ev_rect.xy) / ev_rect.zw; return float2(q.x * 2 - 1, 1 - q.y * 2); }\n"

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! Houses with a router and an internet line each, in one process.
 //!
 //! A player (PS3_NET_VIA) sends every datagram of his game socket to the port of his house here, with the address it was

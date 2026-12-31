@@ -45,6 +45,10 @@ SOMETHING WENT WRONG?
    crash take the two in "play", "crash". Your folders, and with them the name of your Windows user, can be in them.
    Say what you did just before it happened.
 
+LICENSE
+   Calypso is free to play, and you may make free mods for it and share them. Copying, changing, sharing or selling it
+   otherwise needs the Calypso team's written permission. The full text: licenses, Calypso.txt.
+
 TO REMOVE IT
    Windows, Settings, Apps, Calypso. It asks before it takes your saves, your paint jobs or the game away.
    (From the zip: delete this folder. Your saves are in it, in "saves".)

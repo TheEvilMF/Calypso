@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* What the shaders of rsx_mark.hlsl are given for one Mark of the Beast (rsx_mark.h; also tools/riders/bench.cpp), and the ram's skull that stands in its pillar as a field of distances. Feet, seconds. */
 #include <math.h>
 #include <string.h>

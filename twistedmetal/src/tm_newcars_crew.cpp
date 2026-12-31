@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The people in Crazy 8, Yellow Jacket, Twister and the Dragula. BCUS98106 1.06.
  *
@@ -11,14 +12,17 @@
  * Person (AiChar): +0x08 its drawn instance (+0x0F bit 7 visible, +0x5C size), +0x14 clips, +0x594 which entry of their list is clip 0x10, +0x1728 flame on the head (+0x172C size, +0x1730 seconds until it is out),
  * +0x1770 place, +0x1784 size. Its brain: +0x54 person, +0x578 a weapon with a model of its own, +0x582 seat * 8, +0x584 vehicle.
  */
+#include <cmath>
 #include <cstring>
 #include "tm_newcars.h"
 #include "tm_newcars_hands.inc"
+#include "tm_newcars_hatch.h"
 extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 void func_00397208_lifted(ppu_context*); void func_003A8A6C_lifted(ppu_context*); void func_0062528C_lifted(ppu_context*); void func_00625460_lifted(ppu_context*); void func_00625620_lifted(ppu_context*);
 
 static inline bool tiny_driver(const TmNewCar* c) { return c && c->entry->tiny_driver; }      /* Minion is shut all round: his driver is .001 big and sits before the left slit, where his side arms start. He must be there: guns, voices and launchers ask for him */
 static inline bool one_seat(const TmNewCar* c) { return c && c->entry->one_seat; }
+static inline bool minion(const TmNewCar* c) { return c && c->entry->special == TM_SPECIAL_MINION; }
 static inline uint32_t rel(uint32_t a) { return a + vm_read32(a); }      /* a pointer that counts from its own place */
 
 /* The clip of a driver with both hands on the wheel: the player's own clip 0x10 (31 pictures, full left .. full right) turned by k_hand_turn; the right arm is the left one at the opposite steering angle, the legs lie flat under the wheel. It is written once
@@ -77,7 +81,7 @@ void func_00397208(ppu_context* ctx)
 void func_003A8A6C(ppu_context* ctx)
 {
     const uint32_t weapon = (uint32_t)ctx->gpr[4];
-    if (const TmNewCar* c = weapon == 0 || weapon == 0x55 ? tm_newcar_of(vm_read32((uint32_t)ctx->gpr[3] + 0x584)) : nullptr; c && c->entry->special != TM_SPECIAL_LENDERS) { ctx->gpr[3] = 0; return; }
+    if (const TmNewCar* c = weapon == 0 || weapon == 0x55 ? tm_newcar_of(vm_read32((uint32_t)ctx->gpr[3] + 0x584)) : nullptr; tm_newcar_attacks(c)) { ctx->gpr[3] = 0; return; }
     func_003A8A6C_lifted(ctx); drain(ctx);
 }
 /* Before 3941E0(manager, how many ..) in 1CA538: the people who fly out of a wreck; one less after a shot in the head. */
@@ -97,18 +101,29 @@ void func_00625620(ppu_context* ctx) { voices(ctx, func_00625620_lifted); }
 static tm_ppu_fn s_joint, s_hand, s_frame, s_drive;
 /* (brain, matrix, , joint; f1 = size): where a joint of his is in the world. Weapons in his hands start there, and they ask with the size of the lender's people. */
 static void joint(ppu_context* ctx) { const uint32_t b = (uint32_t)ctx->gpr[3]; if (tm_newcar_body(vm_read32(b + 0x584))) ctx->fpr[1] = tm_float(vm_read32(b + 0x54) + 0x1784); s_joint(ctx); drain(ctx); }
+/* Minion's gunner and the C4 of the story's first boss fight (weapon 0x11, only boss1.cpp arms it, 3A4AE0(.., 3, 0x1A)). NOT the remote bomb that lies in the streets: that one is 0xE, flies as 0x4B, and nobody leans out for it. The title has no clip of the car for this weapon (1D5180 knows none for 0x11): in the game's cars he only leans out of the window, here he came through the roof beside the shut lid. His own clips: 0x172 out, and
+ * backwards in again, 0x173 while he holds it. He stands as with the shotgun, so lid and seat go the shotgun's way, clip 74, as far as he is on his own way. -> 0 inside .. 1 out, -1 another weapon */
+static float bomb_out(ppu_context* ctx, uint32_t person)
+{
+    const uint32_t q = vm_read32(person + 0x128), clip = q ? vm_read32(q + 4) : 0, n = clip ? vm_read16(clip) : 0; if (n == 0x173) return 1.f; if (n != 0x172) return -1.f;
+    FloatFrame f(ctx); f.call(0x00678838u, q); const float at = f.f1(); return at < 0 ? 0 : at > 1 ? 1 : at;
+}
 /* (brain, matrix): the same for the hand that throws. The program takes everybody for a grown person: a foot off for the game's people, two for ours. */
 static void hand(ppu_context* ctx)
 {
     const uint32_t b = (uint32_t)ctx->gpr[3], to = (uint32_t)ctx->gpr[4] + 0x30, own = vm_read32(b + 0x578); s_hand(ctx); drain(ctx);
     if ((own && vm_read32(own)) || !tm_newcar_body(vm_read32(b + 0x584))) return;
-    const uint32_t p = vm_read32(b + 0x54); for (uint32_t i = 0; i < 12; i += 4) { const float o = tm_float(p + 0x1770 + i); tm_float(to + i, o + (tm_float(to + i) - o) * tm_float(p + 0x1784)); }
+    const uint32_t p = vm_read32(b + 0x54), v = vm_read32(b + 0x584); for (uint32_t i = 0; i < 12; i += 4) { const float o = tm_float(p + 0x1770 + i); tm_float(to + i, o + (tm_float(to + i) - o) * tm_float(p + 0x1784)); }
+    /* Minion: from the hatch the C4 would start over his own deck (reckoned from the hand, 6 ft behind his middle). It starts over the rear edge of the deck, where his launcher for bombs is. Never seen thrown: no boss fight was played with him */
+    if (minion(tm_newcar_body(v)) && vm_read8(b + 0x582) >> 3 && bomb_out(ctx, p) >= 0) {
+        const uint32_t car = vm_read32(v + 8) + 0x10; constexpr float Y = -11.2f * MINION_BIG, Z = mn_height(2.2f); if (car != 0x10) for (uint32_t i = 0; i < 12; i += 4) tm_float(to + i, tm_float(car + 0x30 + i) + Y * tm_float(car + 0x10 + i) + Z * tm_float(car + 0x20 + i)); }
 }
 /* (brain): every frame of a person in a car. The flame on Sweet Tooth's head is lit with the size of the lender's people, and in a closed car only while he leans out. */
 static void frame(ppu_context* ctx)
 {
     const uint32_t b = (uint32_t)ctx->gpr[3]; s_frame(ctx); drain(ctx);
-    const uint32_t v = vm_read32(b + 0x584); const TmNewCar* c = tm_newcar_body(v); if (!c || vm_read8(b + 0x582) >> 3) return;
+    const uint32_t v = vm_read32(b + 0x584); const TmNewCar* c = tm_newcar_body(v); if (!c) return;
+    if (vm_read8(b + 0x582) >> 3) { if (minion(c)) if (const float at = bomb_out(ctx, vm_read32(b + 0x54)); at >= 0) tm_newcar_clip(ctx, v, 74, at); return; }      /* the gunner: lid and seat, see bomb_out. His way in ends at place 0, there it stays shut until the next one */
     const uint32_t p = vm_read32(b + 0x54), shown = vm_read32(p + 8), player = vm_read32(v + 0x41F4), lit = vm_read32(p + 0x1728);
     if (tiny_driver(c)) { if (lit) tm_float(p + 0x172C, .001f); return; }
     const bool always = one_seat(c) && player && !(vm_read8(player + 0x17C) >> 4 & 3) && shown && vm_read8(shown + 0xF) & 0x80 && vm_read8(vm_read32(v + 8) + 0xF) & 0x80;      /* Sweet Tooth's people; he and the car can be seen */
@@ -122,8 +137,27 @@ static void drive(ppu_context* ctx)
     if (!one_seat(tm_newcar_body(v))) { s_drive(ctx); drain(ctx); return; }
     const float before = tm_float(v + 0x8474); tm_float(v + 0x8474, 1000.f); s_drive(ctx); drain(ctx); tm_float(v + 0x8474, before);
 }
+/* (brain): he is put on his seat, every time he is drawn (p+0x1740, the matrix of the whole person). Four of the added cars have low roofs, and the seat goes up and tilts while he leans out; when he sits down before it is back, ducks or is shaken,
+ * his head came through the roof. Inside the car it never gets higher than where it is when he sits still; past the edge of the roof he is free. Measured in the game over 100 s of a match: joint 19 (the head), in feet from the car's middle. */
+struct TmRoof { uint32_t number; float head, edge; };
+static constexpr TmRoof k_roofs[] = { { 930, 1.07f, 2.45f }, { 931, .57f, 2.1f }, { 932, .43f, 2.45f }, { 933, 1.05f, 2.2f } };
+static tm_ppu_fn s_seat;
+static void seat(ppu_context* ctx)
+{
+    const uint32_t b = (uint32_t)ctx->gpr[3]; s_seat(ctx); drain(ctx);
+    const uint32_t v = vm_read32(b + 0x584); const TmNewCar* c = tm_newcar_body(v); const TmRoof* r = nullptr; if (c) for (const TmRoof& q : k_roofs) if (q.number == c->entry->number) r = &q;
+    if (!r) return;
+    const uint32_t p = vm_read32(b + 0x54), joints = p ? vm_read32(p + 0x1310) : 0, car = vm_read32(v + 8) + 0x10; if (!joints || car == 0x10) return;
+    float at[3], up[3], out[3], x = 0, z = 0; const uint32_t m = p + 0x1740; const float size = tm_float(p + 0x1784);
+    for (uint32_t i = 0; i < 3; i++) { at[i] = tm_float(m + 0x30 + 4 * i) - tm_float(car + 0x30 + 4 * i); out[i] = tm_float(car + 4 * i); up[i] = tm_float(car + 0x20 + 4 * i); }
+    float far_ = 0; for (float q : at) far_ += q * q; if (!(far_ < 36.f)) return;       /* no longer in the car */
+    for (uint32_t i = 0; i < 3; i++) { float h = at[i]; for (uint32_t k = 0; k < 3; k++) h += tm_float(joints + 19 * 0x90 + 0x30 + 4 * k) * size * tm_float(m + 0x10 * k + 4 * i); x += h * out[i]; z += h * up[i]; }
+    const float past = fabsf(x) - r->edge, over = z - r->head - (past > 0 ? 3.f * past : 0.f); if (!(over > 0.f && over < 4.f)) return;
+    for (uint32_t i = 0; i < 3; i++) tm_float(m + 0x30 + 4 * i, tm_float(m + 0x30 + 4 * i) - over * up[i]);
+}
 void tm_newcars_crew_start(void)
 {
     const auto put = [](uint32_t a, void (*fn)(ppu_context*), tm_ppu_fn& was) { was = ppu_lookup_function(a); if (was) ppu_register_function(a, fn); else fprintf(stderr, "[cars] no function 0x%08X for the people\n", a); };
     put(0x003A9CBCu, joint, s_joint); put(0x003A9930u, hand, s_hand); put(0x003A7EB8u, frame, s_frame); put(0x003A0990u, drive, s_drive);
+    put(0x003A8508u, seat, s_seat);
 }

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // A paint job as a document: defaults, checks, limits - and the share file ".calypsopaint" (a plain zip).
 // Everything that comes from outside goes through open(): it never throws half a document at the editor, never trusts a size, a name, a number or a picture.
 import { KINDS, FINISH, picId, wordKey } from './engine.js';

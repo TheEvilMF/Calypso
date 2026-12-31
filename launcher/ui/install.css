@@ -1,3 +1,4 @@
+/* Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE. */
 /* the setup on a player's PC (install.js): the disc, one button, four bars, PLAY */
 #stage[data-route=install] .hero { display: block; opacity: .42; }
 #stage[data-route=install] .shade { background: linear-gradient(90deg, rgba(8, 3, 2, .94) 0%, rgba(8, 3, 2, .8) 55%, rgba(8, 3, 2, .3) 100%); }

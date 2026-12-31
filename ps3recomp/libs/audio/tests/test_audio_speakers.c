@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Which channel of a port comes out of which speaker (cellAudio.c), on 2, 6 and 8 speakers; and does Windows take 6 and 8
  * (the default device, whatever it has: Windows converts)? Silent. Windows with a sound device only:
  *   clang-cl /I include libs/audio/tests/test_audio_speakers.c ole32.lib */

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """ipra -- whole-program register analysis for the lifted PPU code (used by lift2rs.py --ipra).
 
 The first generator kept the guest's registers in the context at every function boundary: each
@@ -1624,9 +1625,15 @@ def scan(path):
     return path, out, table
 
 
+OWN_CALLS = 'twistedmetal/data/own_calls.txt'      # in the player's kit, which has no source of ours to look through: tools/make_release.py writes these names there. Without them his code differs from ours
+
+
 def c_names(root):
     """functions hand-written code names (hooks, native Rust): entered from outside"""
     s = set()
+    own = os.path.join(root, *OWN_CALLS.split('/'))
+    if os.path.isfile(own):
+        with open(own, encoding='latin1') as f: s.update(f.read().split())
     for pat in ('twistedmetal/src/*.cpp', 'twistedmetal/src/*.h', 'twistedmetal/src/*.c', 'tmrs/crates/*/src/*.rs', 'ps3recomp/runtime/ppu/*.cpp'):
         for p in glob.glob(os.path.join(glob.escape(root), pat)):
             s.update(re.findall(r'\bfunc_[0-9A-F]{8}(?:_lifted)?\b', open(p, encoding='latin1').read()))

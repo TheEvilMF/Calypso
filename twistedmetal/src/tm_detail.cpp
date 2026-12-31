@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * FAR DETAIL (PC SETTINGS, page EFFECTS): nothing is swapped for its rough far-away version any more. BCUS98106 1.06.
  *
@@ -13,6 +14,8 @@
  * A picture has room for 4096 pieces, a frame for 16384; what comes later is left out without a word, and it would be houses. So a picture gets the better models up to s_room pieces only, then the title's
  * own choice (it needs up to 1800 itself, and twice as much for a moment while one model fades into another). s_room begins at nothing, because everything would change at once, grows by a few pieces a
  * picture and gives way fast when a picture gets full. The reach of the small things does the same, earlier.
+ * The added cars' wheels, guns and people are nodes of their own beside the body, with one child that ends where the near body ends (200 ft; the body's far models have wheels in them). So while the near body is drawn farther away, they are, too:
+ *     s_near keeps for each car whether it was the near body the last time.
  * Particles: a type's row has the distance beyond which 695140 leaves a running emitter out of a view and 690C70 and its sisters do not even start a short one; a running emitter keeps its own copy. There
  * are 128 emitters for everything: when they run short, far ones do not start any more.
  *   TM_DETAIL=1            on
@@ -89,13 +92,27 @@ bool can_be_drawn(uint32_t q, float d)      /* q: {near, far, how many such mesh
     for (uint32_t i = 0; i < many && i < 64; i++) if (const uint32_t node = rel(q + 0x10 + 4 * i)) if (!there(rel(node + 8), d)) return false;
     return below(rel(q + 12), d, left);
 }
+/* A car whose near body is drawn, and where that would have ended: for the picture, the extra pictures, the shadows. The body comes before the wheels in all of their files. */
+struct Near { uint32_t who; float end; bool is; } s_near[3][32]; uint32_t s_near_next[3];
+constexpr int near_of(int K) { return K == 3 ? 0 : K; }      /* 3 calls 0 */
+void near_is(int g, uint32_t who, float end, bool is)
+{
+    if (!who) return; for (Near& n : s_near[g]) if (n.who == who) { n.end = end; n.is = is; return; }
+    s_near[g][s_near_next[g]++ % 32] = { who, end, is };
+}
+const Near* with_body(int g, uint32_t who, float far) { if (who && far >= 200 && far <= 300) for (const Near& n : s_near[g]) if (n.who == who) return n.end == far ? &n : nullptr; return nullptr; }
 uint32_t s_calls[4], s_changed[4], s_not_there;
 template <int K> void choose(ppu_context* c)      /* K: 0 and 3 the picture, 1 extra pictures, 2 shadows */
 {
     s_calls[K]++;
     const uint32_t n = (uint32_t)c->gpr[3], d = vm_read32(DRAWER), pieces = d ? vm_read32(d + 4) : 0, kids = vm_read8(n + 1);
     if (d == MAIN && pieces > s_seen) s_seen = pieces;
-    if (pieces >= (uint32_t)s_room || vm_read32(FRAME) + pieces > FRAME_ROOM || !kids) { s_old<K>(c); return; }
+    const uint32_t who = vm_read32(WHO); const auto end_of = [&](uint32_t i) { return rf(rel(n + 0x18 + 4 * i) + 4); };
+    const bool body = kids == 3 && end_of(0) >= 200 && end_of(0) <= 300 && end_of(1) >= 500 && end_of(1) <= 800 && end_of(2) == 10000.f;      /* of a car; some levels have props built like one, they end at 1200 to 2000 ft, and what else belongs to the level is no wheel of theirs */
+    if (const Near* near_ = kids == 1 ? with_body(near_of(K), who, end_of(0)) : nullptr) {      /* his wheels: there with the near body, however full the picture is, and not beside a far one, which has its own */
+        const float e = end_of(0), d2 = distance2(n); if (!near_->is || d2 <= .5f * e * e) { s_old<K>(c); return; }
+        s_changed[K]++; const uint32_t was = vm_read32(LOD); wf(LOD, rf(LOD) * .25f * e * e / d2); s_old<K>(c); drain(c); vm_write32(LOD, was); return; }
+    if (pieces >= (uint32_t)s_room || vm_read32(FRAME) + pieces > FRAME_ROOM || !kids) { if (body) near_is(near_of(K), who, end_of(0), false); s_old<K>(c); return; }
     const float d2 = distance2(n), far_off = sqrtf(d2), further = K == 2 ? 1.f : 1.f / (s_reach * s_reach); float k = 1; const Growth* car = nullptr;      /* what is new in the distance throws no shadow there */
     const uint32_t last = rel(n + 0x18 + 4 * (kids - 1)); const float far = rf(last + 4);
     if (kids == 1) { if (d2 >= far * far && d2 * further < far * far && can_be_drawn(last, far_off)) k = further; }
@@ -104,6 +121,7 @@ template <int K> void choose(ppu_context* c)      /* K: 0 and 3 the picture, 1 e
         if (own < kids || d2 * further < far * far) for (uint32_t i = 0; i < own; i++) {
             if (!can_be_drawn(rel(n + 0x18 + 4 * i), far_off)) { s_not_there++; continue; }
             const float from = i ? rf(rel(n + 0x18 + 4 * (i - 1)) + 4) * 1.0005f : 0; k = from * from / (d2 > 1 ? d2 : 1); break; }
+        if (body) near_is(near_of(K), who, end_of(0), !own || k == 0);
         if (far == 10000.f) car = growth(n, kids);
     }
     if (k != 1) s_changed[K]++; const uint32_t was = vm_read32(LOD); wf(LOD, rf(LOD) * k); s_old<K>(c); drain(c); vm_write32(LOD, was);
@@ -133,7 +151,7 @@ void particles(float least, bool running)      /* 0: as on the disc */
 bool s_short;      /* of emitters */
 void turn(bool on)
 {
-    s_on = on; s_short = false; s_reach = 1; s_room = 0; s_seen = 0; memset(s_cars, 0, sizeof s_cars); hook<0>(0x003BFEF0u, 0x00F14BD0u, on); hook<1>(0x003C0618u, 0x00F14BD8u, on); hook<2>(0x003C0A2Cu, 0x00F14BE8u, on); hook<3>(0x003C0818u, 0x00F14BE0u, on); particles(on ? s_least : 0, true);
+    s_on = on; s_short = false; s_reach = 1; s_room = 0; s_seen = 0; memset(s_cars, 0, sizeof s_cars); memset(s_near, 0, sizeof s_near); hook<0>(0x003BFEF0u, 0x00F14BD0u, on); hook<1>(0x003C0618u, 0x00F14BD8u, on); hook<2>(0x003C0A2Cu, 0x00F14BE8u, on); hook<3>(0x003C0818u, 0x00F14BE0u, on); particles(on ? s_least : 0, true);
     fprintf(stderr, "[detail] far detail: %s\n", on ? "full" : "original"); fflush(stderr);
 }
 void live()      /* testing */
@@ -153,7 +171,7 @@ void on_view(ppu_context* c)
     int w = s_want.load(std::memory_order_relaxed); if (w < 0) { const char* e = getenv("TM_DETAIL"); s_want = w = e && *e == '1'; }
     if ((w != 0) != s_on) turn(w != 0);
     if (!s_on) return;
-    static double was; const uint64_t u = vm_read64(0x017DFD70u); double now; memcpy(&now, &u, 8); if (now < was) memset(s_cars, 0, sizeof s_cars); was = now;      /* the match's clock began again: other cars may lie where the old ones were */
+    static double was; const uint64_t u = vm_read64(0x017DFD70u); double now; memcpy(&now, &u, 8); if (now < was) memset(s_cars, 0, sizeof s_cars), memset(s_near, 0, sizeof s_near); was = now;      /* the match's clock began again: other cars may lie where the old ones were */
     if (s_seen > HIGH) s_reach *= .92f; else if (s_seen < LOW) s_reach *= 1.01f;
     if (s_seen > FULLEST) s_room *= .85f; else if (s_room < ROOM && s_seen < FULLEST - 200) s_room += 12;
     s_reach = s_reach < 1 ? 1 : s_reach > s_most ? s_most : s_reach; s_seen = 0;

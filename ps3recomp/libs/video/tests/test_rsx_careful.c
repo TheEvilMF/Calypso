@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* What rsx_careful.h decides, without a game and without a card: by the note file, the card, its driver, LD_CAREFUL, Linux. Windows only.
  *   clang-cl /nologo /I libs/video libs/video/tests/test_rsx_careful.c     then run it in an empty folder */
 #include <windows.h>

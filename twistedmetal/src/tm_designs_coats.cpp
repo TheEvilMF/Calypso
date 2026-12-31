@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The ready coats: colour shift and pearl on the whole car without the launcher's Paint Shop. They stand in the ring of a car behind the player's own designs, so in the row DESIGN of CUSTOM PAINT SHOP, in the row PAINT and
  * behind L2 / R2 (tm_designs_menu.cpp). A coat is a design like any other, only that its three files are made here when somebody wants it: calypso_designs.dll makes the file for the others out of the car's own two
  * paint files (cdz/src/coat.rs: what the Paint Shop gets with this paint on the whole car), and out of that file come the two pictures, so everybody sees the same. Half a second, on a thread of its own.
@@ -35,9 +36,9 @@ const struct { uint8_t row; const char *folder, *pre; } DISC[] = { { 0, "cab", "
 struct Dll { cdz_coat_fn coat; cdz_free_file_fn free_file; cdz_pictures_fn pictures; cdz_free_fn free; bool good; };
 const Dll& dll()
 {
-    static const Dll d = [] { Dll x = {}; const char* off = getenv("TM_READY_COATS"); const HMODULE m = off && off[0] == '0' ? nullptr : LoadLibraryExW(L"calypso_designs.dll", nullptr, LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
+    static const Dll d = [] { Dll x = {}; const char* off = getenv("TM_READY_COATS"); const HMODULE m = LoadLibraryExW(L"calypso_designs.dll", nullptr, LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
         if (m) { x.coat = (cdz_coat_fn)GetProcAddress(m, "cdz_coat"); x.free_file = (cdz_free_file_fn)GetProcAddress(m, "cdz_free_file"); x.pictures = (cdz_pictures_fn)GetProcAddress(m, "cdz_pictures"); x.free = (cdz_free_fn)GetProcAddress(m, "cdz_free"); }
-        x.good = x.coat && x.free_file && x.pictures && x.free; if (!x.good) fprintf(stderr, "[design] no ready coats (%s)\n", off && off[0] == '0' ? "switched off" : "calypso_designs.dll is missing or older"); return x; }();
+        x.good = !(off && off[0] == '0') && x.coat && x.free_file && x.pictures && x.free; if (!x.good) fprintf(stderr, "[design] no ready coats (%s)\n", off && off[0] == '0' ? "switched off" : "calypso_designs.dll is missing or older"); return x; }();
     return d;
 }
 
@@ -70,10 +71,10 @@ bool put(const std::string& path, const void* a, size_t na, const void* b, size_
     const std::string t = path + ".new"; FILE* f = fopen(t.c_str(), "wb"); if (!f) return false;
     bool good = fwrite(a, 1, na, f) == na && fwrite(b, 1, nb, f) == nb; good &= !fclose(f); if (good) good = MoveFileExA(t.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0; if (!good) DeleteFileA(t.c_str()); return good;
 }
-bool dds(const std::string& path, uint32_t w, const uint8_t* d, uint32_t n)      /* BC7, one sheet, all mips (bake.js) */
+bool dds(const std::string& path, uint32_t w, const uint8_t* d, uint32_t n, uint32_t sheets = 1u)      /* BC7, sheet after sheet, all mips (bake.js) */
 {
     uint32_t h[37] = { 0x20534444u, 124u, 0x000A1007u, w, w, (w / 4u) * (w / 4u) * 16u, 1u }; for (uint32_t k = w; k; k >>= 1) h[7]++;
-    h[19] = 32u; h[20] = 4u; h[21] = 0x30315844u; h[27] = 0x401008u; h[32] = 98u; h[33] = 3u; h[35] = 1u; return put(path, h, sizeof h, d, n);
+    h[19] = 32u; h[20] = 4u; h[21] = 0x30315844u; h[27] = 0x401008u; h[32] = 98u; h[33] = 3u; h[35] = sheets; return put(path, h, sizeof h, d, n);
 }
 bool make(int number)
 {
@@ -110,6 +111,24 @@ DWORD WINAPI maker(void*)
     }
 }
 }   // namespace
+
+/* A paint job out of the launcher's Showcase comes as the one small file (.cdz) that other players get, too: its two pictures are made here, by the same reader that makes theirs, so he sees what they see. Half a second; the store's own thread. */
+bool tm_design_make(const TmDesign& d)
+{
+    const ULONGLONG t = GetTickCount64(); const std::string file = whole(d.cdz); cdz_pics p = {}; const char* why = "calypso_designs.dll is missing"; bool good = false;
+    if (dll().pictures && dll().free) {
+        why = "its file is damaged";
+        if (!file.empty() && dll().pictures((const uint8_t*)file.data(), (uint32_t)file.size(), 0, &p)) {
+            const uint32_t s = p.sheets, fs = p.look[9] == 2 ? 3u * s : s; const uint8_t* fin = p.finish; uint32_t fw = p.fw, fn = p.finish_len; std::vector<uint8_t> flat;
+            if (fw < 64u && fn >= 16u * fs) {      /* the same finish on the whole car: one block. The renderer takes nothing below 64 */
+                constexpr uint32_t BLOCKS = 256u + 64u + 16u + 4u + 3u; flat.resize((size_t)BLOCKS * 16u * fs); for (uint32_t i = 0; i < fs; i++) for (uint32_t k = 0; k < BLOCKS; k++) memcpy(&flat[((size_t)i * BLOCKS + k) * 16u], p.finish + (size_t)i * (fn / fs), 16);
+                fw = 64u; fin = flat.data(); fn = (uint32_t)flat.size(); }
+            if (p.vehicle != d.car || memcmp(p.look, d.look, 16)) why = "its file is for another car or another paint";
+            else { good = dds(d.colour, p.w, p.colour, p.colour_len, s) && dds(d.finish, fw, fin, fn, fs); why = "designs\\ cannot be written"; }
+            dll().free(&p); } }
+    if (good) fprintf(stderr, "[design] own: design %d %s: its pictures are made, %llu ms\n", d.number, d.name, GetTickCount64() - t); else fprintf(stderr, "[design] own: design %d %s: no pictures, %s\n", d.number, d.name, why);
+    return good;
+}
 
 int tm_coats_of(uint32_t veh) { std::lock_guard<std::mutex> g(s_lock); return source(veh) ? N : 0; }
 bool tm_coats_any(void) { return dll().good; }

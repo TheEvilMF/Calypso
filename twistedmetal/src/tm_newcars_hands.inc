@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Made by a tool of ours: how far the driver of the Twister turns each joint away from the game's own way to sit, 32768 = 180 degrees. Joint, picture 0..30 (steering full left .. full right), x y z. */
 static constexpr uint8_t k_hand_joint[15] = { 0, 1, 2, 3, 4, 32, 33, 34, 36, 48, 49, 50, 51, 52, 53 };
 static constexpr int16_t k_hand_turn[15][31][3] = {

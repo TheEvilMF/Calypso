@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_upscale_shaders.h: the passes of rsx_upscale.c. Each input has its fixed place; what a pass does not get reads as 0. */
 static const char g_ups_hlsl[] =
     "cbuffer K : register(b0) { float4 k[12]; };\n"
@@ -26,6 +27,16 @@ static const char g_ups_hlsl[] =
     "float4 ps_place(float4 p : SV_Position) : SV_Target {\n"
     "    const float2 lo = k[0].xy + 0.5, hi = k[0].xy + k[0].zw - 0.5;\n"
     "    return float4(tA.SampleLevel(sl, clamp(p.xy * k[3].y + k[1].xy, lo, hi) * k[2].zw, 0).rgb * k[3].x, 1); }\n"
+
+    /* The scene for a library: nothing in it that is not light. k[4]: the most there may be, 1 = count (the test), the exposure. A pixel that is no number gets the mean of those around it. */
+    "bool number(float3 c) { return all((asuint(c) & 0x7FFFFFFFu) < 0x7F800000u); }\n"
+    "float4 ps_clean(float4 p : SV_Position) : SV_Target {\n"
+    "    const int3 q = int3(p.xy, 0); float3 c = tA.Load(q).rgb; const bool ok = number(c); const float m = ok ? max(c.r, max(c.g, c.b)) : 0;\n"
+    "    [branch] if (k[4].y > 0) { uint o; const uint at = (uint)p.x | (uint)p.y << 16; if (!ok) { sums.InterlockedAdd(0, 1, o); sums.Store(28, at); } if (ok && min(c.r, min(c.g, c.b)) < -1e-4) { sums.InterlockedAdd(4, 1, o); sums.Store(32, at); }\n"
+    "        if (m > 16) sums.InterlockedAdd(8, 1, o); if (m > 64) sums.InterlockedAdd(12, 1, o); if (m > 256) sums.InterlockedAdd(16, 1, o); if (m > 1000) { sums.InterlockedAdd(20, 1, o); sums.Store(36, at); } sums.InterlockedMax(24, asuint(max(m, 0)), o);\n"
+    "        if (min(c.r, min(c.g, c.b)) * k[4].z > 2) sums.InterlockedAdd(64 + ((uint)p.y / 64 * 64 + min((uint)p.x / 64, 63)) * 4, 1, o); }\n"
+    "    [branch] if (!ok) { float3 s = 0; float n = 0; [unroll] for (int y = -2; y <= 2; y++) [unroll] for (int x = -2; x <= 2; x++) { const float3 e = tA.Load(q + int3(x, y, 0)).rgb; if (number(e)) { s += e; n++; } } c = n > 0 ? s / n : 0; }\n"
+    "    c = max(c, 0); const float t = max(c.r, max(c.g, c.b)); return float4(t > k[4].x ? c * (k[4].x / t) : c, 1); }\n"
 
     /* ---- tests ---- */
     "float lin(float d) { return 1 / max(1 - d, 1e-7); }\n"                          /* near 1, far 25000: the distance to 0.004 % */

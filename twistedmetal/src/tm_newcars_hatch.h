@@ -1,11 +1,17 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 #pragma once
-/* Minion in the menus: where he and his driver stand, and from where one sees them. our notes 10 and 11: the hatch wide open, the chosen driver stands in it, hips up, 1 : 1, hands on its ring.
+/* Minion in the menus: where he and his driver stand, and from where one sees them. our notes 10 and 11: the hatch wide open, the chosen driver stands in it, hips up, 1 : 1, hands on its ring (which is twice as wide now: at its front edge).
  * The numbers: a tool of ours (STAND, driver = place + it) and a tool of ours (cameras 1 2 3 B 9 A 7 4: as near as car, both barrels, open lid, driver and the flame on his head fit beside the page's words). */
 #include <cstdint>
 #include "ppu_recomp.h"
 
-constexpr float k_minion_place[3] = { -16.35f, 23.f, -.9f }, k_minion_driver[3] = { -16.38f, 21.255f, 5.4f };
-constexpr float k_minion_cams[8][3] = { { 14.01f, 55.97f, 12.13f }, { 1.20f, 66.77f, 7.53f }, { -46.12f, 44.08f, 27.59f }, { 20.42f, 55.04f, 17.52f }, { -22.56f, 67.24f, 7.81f }, { -22.36f, 70.50f, 7.86f }, { -7.60f, 34.10f, 2.10f }, { 19.57f, 11.32f, 1.83f } };
+/* HIS SIZE (12-30: "Minion needs to be twice his size"): 1 is the tank of 1.1.7, 23 ft long. The one number of the program; the car's files and all numbers of his in tm_newcars_rows.inc and here come from the same one, BIG in
+ * a tool of ours, and minion_program.py writes them. He grows from the road up, about his own middle; places in feet as they were on the small one go through mn_big(). Damage, reach, speed: as before. */
+constexpr float MINION_BIG = 2.0f, MINION_ROAD = -3.5f;
+constexpr float mn_height(float z) { return (z - MINION_ROAD) * MINION_BIG + MINION_ROAD; }
+constexpr float k_minion_driver_size = 1.5f;      /* his driver in the menus; in the match: "size of the people" of his row */
+constexpr float k_minion_place[3] = { -16.35f, 23.f, -.9f }, k_minion_driver[3] = { -15.640f, 20.383f, 15.132f };
+constexpr float k_minion_cams[8][3] = { { 44.51f, 89.19f, 27.75f }, { 18.83f, 110.70f, 18.55f }, { -75.89f, 65.16f, 59.58f }, { 54.21f, 84.33f, 37.07f }, { -28.77f, 111.64f, 19.07f }, { -28.36f, 118.17f, 19.18f }, { 1.15f, 45.20f, 8.60f }, { 51.95f, 0.88f, 7.11f } };
 constexpr uint8_t MINION_ARM = 0x21;      /* how he holds a side arm: Axel's way, upright, clip 33 */
 constexpr uint32_t MINION_FACE = 21;      /* camera 0, before the driver's face, as for the game's car of this row (Axel, who stands upright, too) */
 

@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """The player's own music on Linux (launcher/Linux/Players.cs, Bus.cs): the real launcher between a stand-in for the player (test_player.py) and a stand-in for the game. A bus of its own, no sound, no Spotify, no internet.
   dbus-run-session -- python3 -I tools/linux/test_music.py <the launcher "calypso"> <empty folder for the tests>"""
 import json, os, signal, subprocess, sys, time

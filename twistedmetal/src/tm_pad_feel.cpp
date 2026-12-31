@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * A DualSense feels the car (tm_pad_feel.h): once a picture the cars of this PC's players are looked at, and what the triggers and the light bar should do goes to
  * cellPad_feel. A pause, a menu, a loading screen: nothing is said, and half a second later the triggers are loose (pad_hid.c). Nothing is read for players with another
@@ -8,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "tm_eighteen.h"
 #include "tm_guest.h"
 #include "tm_newcars.h"
 #include "tm_pad_feel.h"
@@ -37,7 +39,7 @@ Role role_of(uint32_t button, int layout)
 }
 uint32_t car_of(uint32_t plays)      /* the vehicle of a player's record */
 {
-    for (uint32_t i = 0; i < 16; i++) { const uint32_t v = vm_read32(VEHICLES + 4u * i); if (there(v) && vm_read32(v + V_PLAYER) == plays) return v; }
+    for (uint32_t i = 0; i < TM_DRIVERS; i++) { const uint32_t v = vm_read32(VEHICLES + 4u * i); if (there(v) && vm_read32(v + V_PLAYER) == plays) return v; }
     return 0;
 }
 void feel(ppu_context* ctx, uint32_t port, uint32_t person, uint32_t plays, int feels, uint16_t lt, uint16_t rt)
@@ -67,14 +69,14 @@ void feel(ppu_context* ctx, uint32_t port, uint32_t person, uint32_t plays, int 
         if (n.shot) fprintf(stderr, "[feel] %.3f player %u: weapon %u fired, %d left\n", n.t, port + 1, n.weapon, n.ammo);
         if (s.feels.flash_at == n.t) fprintf(stderr, "[feel] %.3f player %u: hit, %.1f -> %.1f %%%s\n", n.t, port + 1, health_was, n.health, n.wrecked ? ", wrecked" : ""); }
 }
-/* The touch pad: the radar's fifth size, the big map in the middle, that the pause page has under Toggle Radar; again: what it was before. */
+/* The touch pad, or a button or key with MAP: the radar's fifth size, the big map in the middle, that the pause page has under Toggle Radar; again: what it was before. */
 void touch(uint32_t port, uint32_t person_no)
 {
-    Seat& s = s_seat[port]; const uint32_t n = cellPad_touch_presses(port); const bool pressed = s.counts && n != s.touches; s.touches = n; s.counts = true;
+    Seat& s = s_seat[port]; const uint32_t n = cellPad_touch_presses(port) + cellPad_act_presses(port, PAD_ACT_MAP); const bool pressed = s.counts && n != s.touches; s.touches = n; s.counts = true;
     if (!pressed || (cellPad_port_drives_hook && !cellPad_port_drives_hook(port))) return;
     const uint32_t r = HUDS + person_no * HUD + RADAR, size = vm_read32(r + RADAR_SIZE); if (!vm_read32(r + RADAR_ON) || vm_read8(r + RADAR_LENT) || size > BIG_MAP) return;
     if (size != BIG_MAP) { s.small = size; vm_write32(r + RADAR_SIZE, BIG_MAP); } else vm_write32(r + RADAR_SIZE, s.small < BIG_MAP ? s.small : 2u);
-    if (s_log) fprintf(stderr, "[feel] player %u: touch pad, radar %u -> %u\n", port + 1, size, vm_read32(r + RADAR_SIZE));
+    if (s_log) fprintf(stderr, "[feel] player %u: big map, radar %u -> %u\n", port + 1, size, vm_read32(r + RADAR_SIZE));
 }
 /* One sentence beside the radar, as the game's own messages there: once, and again only after the pad was charged. */
 void battery(ppu_context* ctx, uint32_t port)
@@ -94,10 +96,10 @@ void tm_pad_feel_frame(ppu_context* ctx)
     static const bool off = getenv("TM_PAD_FEEL") && getenv("TM_PAD_FEEL")[0] == '0'; if (off) return;
     s_log = [] { static const bool l = getenv("TM_PAD_FEEL_LOG") != nullptr; return l; }();
     for (uint32_t i = 0; i < 4; i++) {
-        const uint32_t person = vm_read32(LOCAL + 4u * i); if (person < PLAYERS || person >= PLAYERS + 16u * PLAYER) continue;
+        const uint32_t person = vm_read32(LOCAL + 4u * i); if (person < PLAYERS || person >= PLAYERS + TM_DRIVERS * PLAYER) continue;
         const uint32_t plays = vm_read32(person + PLAYER_PLAYS); if (!there(plays)) continue; const uint32_t port = vm_read32(plays + P_PAD); if (port > 3) continue;
-        const int kind = cellPad_port_kind(port); if (kind != 2 && kind != 3) { s_seat[port].car = 0; s_seat[port].counts = false; continue; }      /* DualShock 4, DualSense */
+        const int kind = cellPad_port_kind(port); touch(port, i); if (kind != 2 && kind != 3) { s_seat[port].car = 0; continue; }      /* DualShock 4, DualSense */
         uint16_t lt = 0, rt = 0; const int feels = cellPad_feels(port, &lt, &rt); if (feels) feel(ctx, port, person, plays, feels, lt, rt); else s_seat[port].car = 0;
-        touch(port, i); battery(ctx, port);
+        battery(ctx, port);
     }
 }

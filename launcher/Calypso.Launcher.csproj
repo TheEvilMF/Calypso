@@ -19,7 +19,7 @@
     <Nullable>enable</Nullable>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>1.1.7</Version>
+    <Version>1.1.8</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- the name Windows shows for the exe (taskbar button, Task Manager), not its file name -->
     <AssemblyTitle>Calypso</AssemblyTitle>
@@ -68,6 +68,11 @@
   <ItemGroup>
     <None Remove="ui\**" />
     <Content Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <!-- the day of this build: a mod's file older than it, with nothing else said, was made for the version before (ModRecipes.cs) -->
+  <ItemGroup>
+    <AssemblyMetadata Include="Built" Value="$([System.DateTime]::UtcNow.ToString(`yyyy-MM-ddTHH:mm:ssZ`))" />
   </ItemGroup>
 
 </Project>

@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """Do the pages still have every sentence that launcher/Linux/words.txt changes for Linux, and is there a new one that speaks of Windows?   python -I -X utf8 tools/linux/check_words.py"""
 import glob, os, re, sys
 T = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); UI = os.path.join(T, 'launcher', 'ui'); bad = 0; text = {}

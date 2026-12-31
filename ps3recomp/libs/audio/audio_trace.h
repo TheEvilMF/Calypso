@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* AUDIO_TRACE=<file>: every step of a block of sound on its way from the title's audio driver through its mixer
  * (a SPURS workload) to the host's device, one 48-byte record each. Off, a step costs one test of a global. */
 #ifndef PS3RECOMP_AUDIO_TRACE_H

@@ -14,6 +14,8 @@ import update_list as U
 sys.path.insert(0, os.path.join(HERE, 'film')); import build as FILM
 sys.path.insert(0, HERE); import bundle
 NOT_HERE = ('Calypso.exe', 'licenses/WebView2.txt', 'licenses/WebView2-third-party.txt', 'licenses/ALL LICENSES.txt', 'licenses/Visual-Cpp.txt', 'engine/release.json')
+NVIDIA = ('engine/nvngx_dlss.dll', 'licenses/NVIDIA-DLSS.txt', 'licenses/NVIDIA-DLSS-third-party.txt')      # DLSS is only in the Windows package: Wine has nothing that could run it, and the launcher for Linux has no switch for it
+WRAPPER = ('ReShade.txt', 'ReShade-third-party.txt', 'RenoDX.txt', 'RenoDX-third-party.txt')      # DLSS 5 (engine/wrapper/) stands on DLSS: only for Windows, too
 MICROSOFT = ('msvcp140', 'vcruntime140', 'vcomp140', 'concrt140')      # Microsoft's runtime may not be passed on to run elsewhere (tools/licenses/Visual-Cpp.txt); Wine brings its own
 
 def look_through(exe):
@@ -37,8 +39,9 @@ def look_through(exe):
 
 def licences(old, out):
     """one text of all of them, for the page CREDITS: the one of the Windows package (make_release.py, one_file) without the parts that are not in this one, and with ours"""
-    line = '=' * 100; p = old.lstrip('\ufeff').replace('\r\n', '\n').split('\n' + line + '\n'); head, rest = p[0], [(p[i], p[i + 1]) for i in range(1, len(p) - 1, 2)]; gone = ('(WebView2.txt)', '(WebView2-third-party.txt)', '(Visual-Cpp.txt)')
+    line = '=' * 100; p = old.lstrip('\ufeff').replace('\r\n', '\n').split('\n' + line + '\n'); head, rest = p[0], [(p[i], p[i + 1]) for i in range(1, len(p) - 1, 2)]; gone = ('(WebView2.txt)', '(WebView2-third-party.txt)', '(Visual-Cpp.txt)'); nvidia = ('(NVIDIA-DLSS.txt)', '(NVIDIA-DLSS-third-party.txt)') + tuple('(%s)' % f for f in WRAPPER)
     if len(p) % 2 != 1 or not all(any(t.endswith(g) for t, _ in rest) for g in gone): sys.exit('make_player: ALL LICENSES.txt is not as make_release.py writes it')
+    gone += nvidia      # (these only when the Windows package has them)
     not_here = [t.split('\n')[0] for t, _ in rest if t.endswith(gone)]; head = '\n'.join(l for l in head.split('\n') if l.strip() not in not_here); rest = [x for x in rest if not x[0].endswith(gone)]
     mine = [('Linux: what the AppImage carries', 'Linux-parts.txt'), ('Wine', 'Wine.txt'), ('Wine: the libraries of others in it', 'Wine-parts.txt'), ('DXVK', 'DXVK.txt'), ('vkd3d-proton', 'vkd3d-proton.txt'), ('AppImage runtime', 'AppImage-runtime.txt'), ('GNU Lesser General Public License 2.1', 'LGPL-2.1.txt')]
     if set(os.listdir(os.path.join(HERE, 'licenses'))) | {'Linux-parts.txt'} != {f for _, f in mine}: sys.exit('make_player: tools/linux/licenses and the list here do not agree')
@@ -50,6 +53,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument('package'); ap.add_argument('out'); ap.add_argument('--launcher', default=os.path.join(T, 'launcher', 'publish-linux', 'calypso')); ap.add_argument('--ui', help='another ui folder (tests)'); ap.add_argument('--site'); ap.add_argument('--news', action='append'); ap.add_argument('--oldest-appimage')
     a = ap.parse_args(); src, out = os.path.abspath(a.package), os.path.abspath(a.out); r = json.load(open(os.path.join(src, 'engine', 'release.json'), encoding='utf-8'))
     if os.path.exists(out) and os.listdir(out): sys.exit('make_player: not empty: ' + out)
+    if bad := U.private(os.path.relpath(os.path.join(d, f), src) for d, _, names in os.walk(src) for f in names): sys.exit('make_player: belongs to one PC and goes to nobody: ' + ', '.join(bad))
     if open(a.launcher, 'rb').read(4) != b'\x7fELF': sys.exit('make_player: not a Linux program: ' + a.launcher)
     look_through(a.launcher)
     FILM.build()      # beside its source, for make_appimage.sh: it goes into the AppImage, not into the player's folder
@@ -61,7 +65,7 @@ def main():
             if not same: raise
             shutil.copyfile(s, p)      # another drive
     for n in r['files']:
-        if n not in NOT_HERE and not n.rsplit('/', 1)[-1].lower().startswith(MICROSOFT) and not (a.ui and n.startswith('ui/')): put(os.path.join(src, *n.split('/')), n, same=not n.startswith(('licenses/', 'ui/')))      # (the licences are written anew below)
+        if n not in NOT_HERE + NVIDIA + tuple('licenses/' + f for f in WRAPPER) and not n.startswith('engine/wrapper/') and not n.rsplit('/', 1)[-1].lower().startswith(MICROSOFT) and not (a.ui and n.startswith('ui/')): put(os.path.join(src, *n.split('/')), n, same=not n.startswith(('licenses/', 'ui/')))      # (the licences are written anew below)
     if a.ui:
         for d, _, names in os.walk(a.ui):
             for f in names: p = os.path.join(d, f); put(p, 'ui/' + os.path.relpath(p, a.ui).replace('\\', '/'))
@@ -70,6 +74,8 @@ def main():
     files = {}
     for d, _, names in os.walk(out):
         for f in names: p = os.path.join(d, f); files[os.path.relpath(p, out).replace('\\', '/')] = [os.path.getsize(p), U.sha(p)]
+    if bad := [n for n in files if 'nvngx' in n.lower() or 'nvidia' in n.lower() or 'dlss5' in n.lower() or 'wrapper/' in n.lower()]: sys.exit('make_player: DLSS and DLSS 5 are not for Linux: ' + ', '.join(bad))
+    if bad := U.private(files): sys.exit('make_player: belongs to one PC and goes to nobody: ' + ', '.join(bad))
     if bad := [n for n in files if not U.ours(n)]: sys.exit('make_player: an update may not touch: ' + ', '.join(bad[:5]))
     lower = {}
     for n in files:      # Linux tells Large and small apart, Windows does not: two that differ only there would be one file there and two here

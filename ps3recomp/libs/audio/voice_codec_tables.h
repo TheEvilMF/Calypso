@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Written by tools/voice_tables.py from what tests/test_voice_codec.c (train) has counted in speech. Whole numbers: they are a part of the packets' language, another
  * table is another language (np_vlan's version has to go up then). */
 static const uint16_t k_kind[KINDS][2] = {      /* how much of 32768 is zero, and how much of the rest goes on to the next size */

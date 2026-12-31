@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 #include "ppu_recomp.h"
+#include "tm_eighteen.h"
 #include "tm_guest.h"
 #include "../../ps3recomp/runtime/platform/ps3_lend.h"
 #include "np_vlan.h"
@@ -38,7 +39,7 @@
 #define OFF(X) if (!tm_designs_on()) { func_##X##_lifted(ctx); drain(ctx); return; }      /* the new paint shop is off: the game's own */
 namespace {
 constexpr uint32_t STATE = 0x015F8208u /* of the title's network, 0: shut down */, TYPE = 0x0156CF08u /* 1 LAN; stays 1 after an online match, so never without STATE */, CONNECTED = 0x0156CF24u /* 3 the game room, 6 the match: the table in tm_online.cpp */, PHASE = 0x016084C0u /* 2 the room, 3 the clock before the match, 4 to 8 it loads, 9 it runs */, ME = 0x01695300u, MENUS = 0x00F52C18u /* the menus of an online match, 0: there is none */;
-constexpr uint32_t CLIENTS = 0x01652B28u, CLIENT = 0xE8u, C_TEXT = 0x10u /* "10.77.x.y" */, C_IN = 0xE5u, PLAYERS = 0x01695380u, PLAYER = 0x200u, OWNER = 0x01609080u /* s8 per place, -1: a bot's or free */, SEATS = 0x016084C4u /* s8 [client][pad]: his place */;
+constexpr uint32_t CLIENTS = TM_AT_CLIENTS, CLIENT = 0xE8u, C_TEXT = 0x10u /* "10.77.x.y" */, C_IN = 0xE5u, PLAYERS = 0x01695380u, PLAYER = 0x200u, OWNER = TM_AT_OWNER /* s8 per place, -1: a bot's or free */, SEATS = TM_AT_PLACES_OF /* s8 [client][pad]: his place */;
 #ifndef MAX_FILES      /* the test rig builds a small one */
 constexpr int MAX_FILES = 96 /* more than 16 players offer at once: 16 x NS_HAVES */, MAX_CARD = 20 /* of the renderer's 24: 4 are for the players here */;
 #endif
@@ -55,8 +56,8 @@ std::mutex s_lock;                                         /* the next line; onl
 File s_file[MAX_FILES]; int s_files; Offer s_offer[NS_PEERS]; World s_world; std::vector<Name>& s_hidden = *new std::vector<Name>; bool s_look, s_save;      /* never destroyed: the program ends with exit() while the threads run */
 bool everyone() { const char* e = getenv("TM_DESIGNS_OF_OTHERS"); return !e || strcmp(e, "none"); }
 std::atomic<bool>     s_all = everyone();                   /* the switch "other players' designs" */
-std::atomic<uint64_t> s_shown[16];                         /* what each player's car shows: vehicle << 32 | design */
-std::atomic<uint8_t>  s_tag[16];                           /* his line in the page: 0 shown, 1 hidden, 2 he has none */
+std::atomic<uint64_t> s_shown[TM_DRIVERS];                         /* what each player's car shows: vehicle << 32 | design */
+std::atomic<uint8_t>  s_tag[TM_DRIVERS];                           /* his line in the page: 0 shown, 1 hidden, 2 he has none */
 HANDLE s_wake_net, s_wake_paint, s_painter; std::string& s_dir = *new std::string; bool s_up;
 std::atomic<uint64_t> s_since;                             /* when "paint" began the picture it is at, 0: it has nothing to do */
 cdz_check_fn s_check; cdz_pictures_fn s_pictures; cdz_free_fn s_free;
@@ -209,10 +210,10 @@ DWORD WINAPI network(LPVOID)
         World w; bool again, save; std::vector<Name> v; { std::lock_guard<std::mutex> g(s_lock); w = s_world; again = look_now(); if (again) s_look = false; save = s_save; s_save = false; if (save) v = s_hidden; }
         if (save) { At work(THREAD_PRIORITY_NORMAL); hidden_save(v); }
         if (const bool a = s_all; a != all) { all = a; fprintf(stderr, "[design] other players' designs: %s; %u pieces of files have come until now\n", all ? "EVERYONE" : "NOBODY", s_pieces.load()); }
-        if (w.n && !me) { uint8_t ip[4]; np_vlan_ip(ip, 0); me = (uint16_t)(ip[2] << 8 | ip[3]); np_share_init(&s_s, me); s_s.out = cb_out; s_s.way = cb_way; s_s.have = cb_have; s_s.name = cb_name; s_s.heard = cb_heard; s_s.got = cb_got; s_s.bad = cb_bad; np_vlan_side_handler(side_in); }
+        if (w.n && !me) { uint8_t ip[4]; np_vlan_ip(ip, 0); me = (uint16_t)(ip[2] << 8 | ip[3]); np_share_init(&s_s, me); s_s.out = cb_out; s_s.way = cb_way; s_s.have = cb_have; s_s.name = cb_name; s_s.heard = cb_heard; s_s.got = cb_got; s_s.bad = cb_bad; np_vlan_side_to(NP_VLAN_SHARE, side_in); }
         if (me && memcmp(&w, &was, sizeof w)) { At work(THREAD_PRIORITY_NORMAL);
             np_share_room(&s_s, now(), w.ip, w.n, w.host); np_share_quiet(&s_s, w.quiet);
-            if (!w.n) { np_share_mine(&s_s, nullptr, s_owns = 0); left_room(); me = 0; np_vlan_side_handler(nullptr); }
+            if (!w.n) { np_share_mine(&s_s, nullptr, s_owns = 0); left_room(); me = 0; np_vlan_side_to(NP_VLAN_SHARE, nullptr); }
             else { offer_mine(w); std::lock_guard<std::mutex> g(s_lock); for (Offer& o : s_offer) if (o.ip && std::find(w.ip, w.ip + w.n, o.ip) == w.ip + w.n) memset(&o, 0, sizeof o); }
             was = w; again = true; }      /* a design that was coming from somebody who has left: perhaps another one offers it too */
         if (me && again) { At work(THREAD_PRIORITY_NORMAL); s_looked = now(); look(); }
@@ -257,7 +258,7 @@ bool client_on(uint32_t row) { return (int32_t)vm_read32(row) >= 0 && vm_read8(r
 uint16_t ip_at(uint32_t p)
 {
     const uint32_t e = PLAYERS + PLAYER * p; if ((int8_t)vm_read8(OWNER + p) < 0 || vm_read8(e + 0x175u) < 4u) return 0;
-    const uint32_t c = vm_read32(e + 8u), row = CLIENTS + CLIENT * c; return c < 17u && client_on(row) ? ip_text(row + C_TEXT) : 0;
+    const uint32_t c = vm_read32(e + 8u), row = CLIENTS + CLIENT * c; return c < TM_PLACES && client_on(row) ? ip_text(row + C_TEXT) : 0;
 }
 const ns_file* design_file(const Offer& o, uint32_t p, uint32_t veh)      /* under the lock, like the next two; o: his */
 {
@@ -274,7 +275,7 @@ bool hidden_at(const Offer* o, uint32_t veh)      /* is what he drives now switc
 uint8_t tag(const Offer* o, uint32_t veh) { return hidden_at(o, veh) ? 1 : o && o->n ? 0 : 2; }
 void gold(uint32_t e, bool on)      /* the golden skin's program does not look at the picture: off while a design is on */
 {
-    const uint32_t place = vm_read8(e + 0x169u), car = vm_read32(e + 0x170u) == 12u && place < 16u ? vm_read32(0x012BB0F0u + 4u * place) : 0, body = car ? vm_read32(car + 8u) : 0;
+    const uint32_t place = vm_read8(e + 0x169u), car = vm_read32(e + 0x170u) == 12u && place < TM_DRIVERS ? vm_read32(0x012BB0F0u + 4u * place) : 0, body = car ? vm_read32(car + 8u) : 0;
     if (body) vm_write8(body + 0xFu, (uint8_t)(on ? vm_read8(body + 0xFu) | 0x10u : vm_read8(body + 0xFu) & 0xEFu));
 }
 void start()
@@ -292,7 +293,7 @@ void start()
 
 /* What the car of this player shows: a number for the renderer, 0 = factory paint. Asked when a car is dressed (tm_designs_car.cpp); a car he has not
  * driven before gets its design at the next look (tm_designs_frame). Any thread, never waits. */
-uint32_t tm_design_of(uint32_t player, uint32_t veh) { const uint64_t s = player < 16u && s_all ? s_shown[player].load() : 0; return (uint32_t)(s >> 32) == veh ? (uint32_t)s : 0; }
+uint32_t tm_design_of(uint32_t player, uint32_t veh) { const uint64_t s = player < TM_DRIVERS && s_all ? s_shown[player].load() : 0; return (uint32_t)(s >> 32) == veh ? (uint32_t)s : 0; }
 /* The switch "other players' designs" (PC OPTIONS, apply_live). */
 void tm_designs_show(bool all) { s_all = all; { std::lock_guard<std::mutex> g(s_lock); s_look = true; } if (s_up) SetEvent(s_wake_net); }
 
@@ -304,7 +305,7 @@ void tm_designs_frame(ppu_context* ctx, uint32_t type)
     World w; memset(&w, 0, sizeof w);      /* compared as bytes */
     if (type == 1u && np_vlan_state() == NP_VLAN_JOINED && (int32_t)vm_read32(CONNECTED) >= 3) {
         uint8_t my[4]; np_vlan_ip(my, 0); const uint16_t me = (uint16_t)(my[2] << 8 | my[3]);
-        for (uint32_t c = 0; c < 17u; c++) if (client_on(CLIENTS + CLIENT * c)) if (const uint16_t ip = ip_text(CLIENTS + CLIENT * c + C_TEXT); ip && ip != me) w.ip[w.n++] = ip;
+        for (uint32_t c = 0; c < TM_PLACES; c++) if (client_on(CLIENTS + CLIENT * c)) if (const uint16_t ip = ip_text(CLIENTS + CLIENT * c + C_TEXT); ip && ip != me) w.ip[w.n++] = ip;
         uint8_t h[4]; w.host = tm_net_host(h) ? (uint16_t)(h[2] << 8 | h[3]) : 0;
         const uint32_t ph = vm_read32(PHASE); w.quiet = ph >= 4u && ph < 10u;      /* in the room there is time: at full speed */
         /* our own: the cars driven now, then the last ones. A car counts when it has been the same for a second: not each one he only looks at while he chooses */
@@ -313,11 +314,11 @@ void tm_designs_frame(ppu_context* ctx, uint32_t type)
             const uint16_t what = (uint16_t)(v | pad << 12); if (seen[pad].what != what) seen[pad] = { what, t }; if (drove[0] == what || t < seen[pad].at + 1000000) continue; uint16_t* at = std::find(drove, drove + NS_HAVES, what); if (at == drove + NS_HAVES) at--; std::copy_backward(drove, at, at + 1); drove[0] = what; }
         for (uint16_t what : drove) if (const int d = what ? tm_design_for(what >> 12, what & 0xFFFu) : 0; d && tm_design_ready(d) > 0) w.mine[w.nmine].what = what, w.mine[w.nmine++].design = d;
     }
-    uint32_t shows[16] = {}; bool off[16]; std::fill(off, off + 16, true); Name names[16];      /* off: nothing of his may be seen (hidden, the switch, he has gone); names: for the log */
+    uint32_t shows[TM_DRIVERS] = {}; bool off[TM_DRIVERS]; std::fill(off, off + TM_DRIVERS, true); Name names[TM_DRIVERS];      /* off: nothing of his may be seen (hidden, the switch, he has gone); names: for the log */
     { std::unique_lock<std::mutex> g(s_lock, std::try_to_lock); if (!g) { beat = 0; return; }      /* one of the others has it: again in the next frame */
       if (memcmp(&w, &s_world, sizeof w)) { s_world = w; SetEvent(s_wake_net); }
       bool wake = false; for (int i = 0; i < s_files; i++) s_file[i].worn = false;
-      for (uint32_t p = 0; w.n && p < 16u; p++) {
+      for (uint32_t p = 0; w.n && p < TM_DRIVERS; p++) {
           const uint32_t veh = vm_read32(PLAYERS + PLAYER * p + 0x124u); const Offer* his = offer(ip_at(p)); s_tag[p] = tag(his, veh); if (!his) continue;
           off[p] = !s_all || his->hidden; const ns_file* o = design_file(*his, p, veh); if (!o) continue;
           if (File* f = file(*(const Name*)o->name)) { f->worn = true; wake |= f->state == HERE; if (f->state == READY && rsx_live_draw_livery_state(f->no) == 2) { shows[p] = f->no; names[p] = f->name; } }
@@ -326,8 +327,8 @@ void tm_designs_frame(ppu_context* ctx, uint32_t type)
       if (wake) SetEvent(s_wake_paint); }
     /* Came late, changed, switched off: the car's mark stays, what it stands for changes. Said again every time, not only when it changes: the dressing
      * of a car (tm_designs_car.cpp) says it too, and may have said "none" a moment too early. */
-    static std::bitset<TM_DESIGN_CARS> cars[16];      /* the vehicle types on which he wore one: the car he drove before can still lie there as a wreck */
-    for (uint32_t p = 0; p < 16u; p++) {      /* the places of a match; 16 = the player's own cars in the menus, never ours */
+    static std::bitset<TM_DESIGN_CARS> cars[TM_DRIVERS];      /* the vehicle types on which he wore one: the car he drove before can still lie there as a wreck */
+    for (uint32_t p = 0; p < TM_DRIVERS; p++) {      /* the places of a match; one more = the player's own cars in the menus, never ours */
         const uint32_t e = PLAYERS + PLAYER * p, veh = vm_read32(e + 0x124u), d = shows[p]; const uint64_t is = (uint64_t)veh << 32 | d, was = s_shown[p].exchange(is);
         if (vm_read8(e + 0x175u) < 4u) { cars[p].reset(); continue; }      /* somebody on this PC: tm_designs_car.cpp binds what he wears */
         if (off[p] && cars[p].any()) { for (uint32_t v = FIRST; v <= LAST; v++) if (cars[p][v - FIRST]) rsx_live_draw_livery_bind((int)p, (int)v, 0); cars[p].reset(); }
@@ -354,10 +355,10 @@ void func_005D4A18(ppu_context* ctx) { OFF(005D4A18) if (our_row((uint32_t)ctx->
 void func_005D4CA0_lifted(ppu_context* ctx);      /* (list, row, off) */
 void func_005D4CA0(ppu_context* ctx) { OFF(005D4CA0) if (our_row((uint32_t)ctx->gpr[3], (uint32_t)ctx->gpr[4])) ctx->gpr[5] = 0; func_005D4CA0_lifted(ctx); }
 
-/* The page lists the others in this order with these tests, 0x470730 (car+0x8E94: 1 person, 2 computer, 0x10 this PC). 16: none */
+/* The page lists the others in this order with these tests, 0x470730 (car+0x8E94: 1 person, 2 computer, 0x10 this PC). TM_DRIVERS: none */
 static uint32_t nth_other(uint32_t n)
 {
-    for (uint32_t p = 0; p < 16u; p++) { const uint32_t e = PLAYERS + PLAYER * p, f = vm_read32(vm_read32(e + 0x104u) + 0x8E94u); if (!(f & 2u) && (f & 0x11u) != 0x11u && (int32_t)vm_read32(e + 0x4Cu) != -1 && !n--) return p; }
+    for (uint32_t p = 0; p < TM_DRIVERS; p++) { const uint32_t e = PLAYERS + PLAYER * p, f = vm_read32(vm_read32(e + 0x104u) + 0x8E94u); if (!(f & 2u) && (f & 0x11u) != 0x11u && (int32_t)vm_read32(e + 0x4Cu) != -1 && !n--) return p; }
     return 16;
 }
 constexpr uint32_t TEXTS = TM_DESIGN_TEXT_ONLINE;      /* the title (0x40 bytes), 16 rows of 0x30, then the tab's name (build_pause) */
@@ -369,8 +370,8 @@ void func_004705AC(ppu_context* ctx)
     const uint32_t list = vm_read32(self + 0xB8u), first = vm_read32(list + 0x1Cu), rows = vm_read32(list + 0x24u); if ((int32_t)first < 0) return;
     Frame f(ctx);
     { const char* t = "PLAYERS' DESIGNS"; if (!vm_read16(TEXTS)) for (uint32_t i = 0; !i || t[i - 1]; i++) vm_write16(TEXTS + 2u * i, (uint16_t)t[i]); f.call(0x005F4508u, list, TEXTS); }      /* the list's title */
-    for (uint32_t k = 0; k < rows && k < 16u; k++) {
-        const uint32_t p = nth_other(first + k), e = PLAYERS + PLAYER * p, row = p < 16u ? f.call(0x005F3E2Cu, list, k, 0) : 0; if (!row) continue;
+    for (uint32_t k = 0; k < rows && k < TM_DRIVERS; k++) {
+        const uint32_t p = nth_other(first + k), e = PLAYERS + PLAYER * p, row = p < TM_DRIVERS ? f.call(0x005F3E2Cu, list, k, 0) : 0; if (!row) continue;
         static const char* const SAYS[] = { "", "   HIDDEN", "   -" }; const char* s = SAYS[s_tag[p]];
         uint32_t at = TEXTS + 0x40u + 0x30u * k, i = 0; const uint32_t a = at; for (; i < 20u; i++) { const uint8_t c = vm_read8(e + 0xCu + i); if (!c) break; vm_write8(at++, c); }
         for (; *s; s++) vm_write8(at++, (uint8_t)*s); vm_write8(at, 0);
@@ -382,7 +383,7 @@ void func_004708D8(ppu_context* ctx)
     if (!lan()) { func_004708D8_lifted(ctx); return; }
     const uint32_t self = (uint32_t)ctx->gpr[3], list = vm_read32(self + 0xB8u); const int32_t first = (int32_t)vm_read32(list + 0x1Cu); if (first < 0 || !vm_read32(list + 0x24u)) return;
     const uint32_t p = nth_other((uint32_t)first + vm_read8(list + 0x2Du)); bool hide = false;
-    { std::lock_guard<std::mutex> g(s_lock); Offer* o = p < 16u ? offer(ip_at(p)) : nullptr; if (!o) return;      /* nothing was heard from him yet */
+    { std::lock_guard<std::mutex> g(s_lock); Offer* o = p < TM_DRIVERS ? offer(ip_at(p)) : nullptr; if (!o) return;      /* nothing was heard from him yet */
       const uint32_t veh = vm_read32(PLAYERS + PLAYER * p + 0x124u); hide = o->hidden = !hidden_at(o, veh); for (int i = 0; i < o->n; i++) { const Name& n = *(const Name*)o->f[i].name; auto at = std::find(s_hidden.begin(), s_hidden.end(), n); if (hide && at == s_hidden.end()) s_hidden.push_back(n); else if (!hide && at != s_hidden.end()) s_hidden.erase(at); }
       s_look = s_save = true; s_tag[p] = tag(o, veh); }
     SetEvent(s_wake_net); fprintf(stderr, "[design] a player's designs: %s\n", hide ? "hidden" : "shown");

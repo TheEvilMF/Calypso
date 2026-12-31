@@ -1,17 +1,25 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * ps3recomp - the players' network (np_vlan.h): the sockets, the threads and the server around np_path.c, which knows the ways from player to player
  *
  * To the server over TCP, frames and the hello as psnr's (psnr/psnr.h): type u8 | length u16 | request number u32 | body, big-endian. What the server
  * sends unasked has no request number.
- *   HELLO 0x01      psnr's, and behind the version what names this PC: count u8 | each [16] (np_pcid.h)     REFUSED 0x8F with 11: he is kept out: seconds yet u32 (0: for good) | why: length u16, text
+ *   HELLO 0x01      psnr's, and behind the version what names this PC: count u8 | each [16] | 2 u8 | the kind of each u8 (np_pcid.h)
+ *                   -> HELLO_ACK 0x81: user u32 | [4] | token u32 | u8 | names u8 (0 off, 1 he has one, 2 he needs one) | his name [16] | reports u8 (1: it wants MATCH_REPORT)      (a server without names ends before them)
+ *                   REFUSED 0x8F with 11: he is kept out: seconds yet u32 (0: for good) | why: length u16, text; with 12: his name [16] plays on another PC
  *   JOIN_LAN 0x40   the address wished for [4] | user u32, token u32 of the connection that broke, if there was one     -> LAN_JOINED 0x97: the address [4]
  *   LAN_SELF 0x42   how others may reach us: count u8 | { kind u8 | address 4 or 16 | port u16 }      kinds: 0 own network, 1 a door in the router, 2 IPv6
  *   LAN_MEET 0x43   address [4]: bring us together
- *   LAN_PEER 0xA9   <- address [4] | secret [16] | we asked u8 | count u8 | addresses as above, and kind 3 = as the server sees him
+ *   LAN_PEER 0xA9   <- address [4] | secret [16] | we asked u8 | count u8 | addresses as above, and kind 3 = as the server sees him | his name [16], if the server has names
  *   LAN_NOBODY 0xAA <- address [4]: nobody has it
  *   LOBBY_SET 0x44  what our title answers to somebody who looks for rooms (see `rooms`), when it changes and every 5 s; empty: we are not the host of one
  *   LOBBY_LIST 0x45 nothing: which rooms are there
  *   LOBBIES 0xAB    <- last u8 (1: that was all of them) | each room: its host's address [4] | what he says about it: length u16, bytes.   At most 4000 bytes a frame
+ *   LOBBY_DOOR 0x47 our room's number [16] | count u8 | addresses [4] of those we have thrown out      behind every LOBBY_SET, and when there is one more
+ *   NAME_ASK 0x46   take u8 (0 only ask, 1 take it) | name [16]     NAME_SAYS 0xAC <- code u8 (np_vlan_name_says) | take u8 | name [16]
+ *   FILES_ASK 0xAD  <- 1 | number [16]: say your files;  2: they are good;  3 | kinds u16 | why u8 (1 changed, 2 could not be checked)
+ *   FILES_SAY 0x48  1 | state u8 x 8 | sum [32] x 5 | proof [32]: SHA-256 of "CALYPSO FILES 1" | number | user u32 | token u32 | states and sums
+ *   MATCH_REPORT 0x49  what this game saw of the others in the match that is over, as text (np_vlan_report), at most 8192 bytes. No answer. Only to a server whose HELLO_ACK has asked for it: another one ends the connection
  * To the server over UDP, from the same port the players use:
  *   "PSNR" 0x01 user token word u32      how it finds us, every 5 s     <- "PSNR" 0x81 | our address as it sees it [4] or [16] | port | word u32, for the next time (see word()) | our token
  *
@@ -30,14 +38,16 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <windows.h>
+#include <bcrypt.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "bcrypt.lib")
 
-enum { HELLO = 0x01, HEARTBEAT = 0x02, JOIN_LAN = 0x40, LAN_SELF = 0x42, LAN_MEET = 0x43, LOBBY_SET = 0x44, LOBBY_LIST = 0x45, HELLO_ACK = 0x81, REFUSED = 0x8F, LAN_JOINED = 0x97, LAN_PEER = 0xA9, LAN_NOBODY = 0xAA, LOBBIES = 0xAB };
-enum { E_NAME_TAKEN = 8, E_VERSION = 10, E_BANNED = 11 };
+enum { HELLO = 0x01, HEARTBEAT = 0x02, JOIN_LAN = 0x40, LAN_SELF = 0x42, LAN_MEET = 0x43, LOBBY_SET = 0x44, LOBBY_LIST = 0x45, NAME_ASK = 0x46, LOBBY_DOOR = 0x47, FILES_SAY = 0x48, MATCH_REPORT = 0x49, HELLO_ACK = 0x81, REFUSED = 0x8F, LAN_JOINED = 0x97, LAN_PEER = 0xA9, LAN_NOBODY = 0xAA, LOBBIES = 0xAB, NAME_SAYS = 0xAC, FILES_ASK = 0xAD };
+enum { E_NAME_TAKEN = 8, E_VERSION = 10, E_BANNED = 11, E_ELSEWHERE = 12 };
 #define MS(n) ((uint64_t)(n) * 1000u)
 #define S(n)  ((uint64_t)(n) * 1000000u)
 
@@ -45,7 +55,7 @@ static char s_name[256]; static uint16_t s_port = 36100;                        
 static SOCKET s_udp = INVALID_SOCKET, s_udp6 = INVALID_SOCKET; static uint16_t s_here;      /* both on this port */
 static struct sockaddr_in s_via; static uint32_t s_bind;                          /* tests; 0 = not set */
 static volatile LONG s_state = NP_VLAN_CONNECTING, s_have_ip /* the four bytes of our address, 0 = none yet */, s_up, s_over, s_started, s_told /* the program says who the host is */; static int s_off, s_doors = 1, s_six = 1;
-static np_vlan_packet_fn volatile s_packet; static np_vlan_side_fn volatile s_side, s_voice;
+static np_vlan_packet_fn volatile s_packet; static np_vlan_side_fn volatile s_side[7]; static np_vlan_files_fn volatile s_files_fn;
 static HANDLE s_wake, s_ctl;                                                      /* for the network's thread, for the server's */
 static volatile LONG s_ground, s_again, s_self;                                   /* for the server's: the PC's addresses changed; connect anew; there is something new for LAN_SELF */
 
@@ -63,6 +73,14 @@ enum { ROOM = 476 /* the library says 300 bytes at most about a room; what a tit
 static find_t s_search, s_room;                                                  /* the title's last search for rooms; what it says about its own */
 static uint16_t s_there[2][LISTED]; static int s_nthere[2]; static uint64_t s_trust;   /* whose rooms were in the last whole list and in the one that is coming in; from when on a room that is not in a list is really gone (NP_NEVER: there was no list yet) */
 static struct { char why[641]; ULONGLONG until; /* ms, 0: for good */ } s_ban;    /* while s_state is NP_VLAN_BANNED */
+static struct { uint16_t in[32], out[64], turn[32]; int nin, nout, nturn, locked, line; } s_gate;      /* np_vlan_door, np_vlan_line */
+static struct { uint8_t room[16], out[64][4]; int known, n, news; } s_kicked;      /* np_vlan_kick */
+static struct { int is /* NP_NAME_... */; char own[17], ask[17], says[17]; int take, code /* -1: heard already */, says_take; struct { uint16_t ip; char name[17]; } of[256]; int nof; } s_names = { .code = -1 };
+static struct { uint8_t number[16]; int asked; } s_files; static volatile LONG s_files_is;      /* np_vlan_files: what it answers | kinds << 8, both in one value: a thread of the lowest priority reads it, and must never wait for the lock or hold it */
+static volatile LONG s_reports;                                                 /* the server wants to know what the games saw of each other */
+static struct { char* text; uint32_t len; ULONGLONG at; } s_told_of[4]; static int s_ntold;      /* what it has not been told yet, the oldest first; under the lock */
+static volatile LONG s_name_due, s_files_due;                                    /* for the server's thread: there is something to say */
+static const char* volatile s_own_name;                                          /* np_own_name; never written again once it is here */
 static volatile LONG s_want, s_lists;                                            /* the title looks for rooms: 1 not asked yet, 2 asked; how many whole lists it has been given */
 
 static uint8_t* p16(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; return p + 2; }
@@ -193,12 +211,17 @@ static void probe(uint64_t now, int k)
     p32(p32(p32(b + 5, s_user), s_token), s_word[k]); net_out(NULL, to, b, sizeof b);
     if (s_quick[k]) { s_quick[k]--; s_probe[k] = now + MS(250); } else { s_quick[k] = 2; s_probe[k] = now + S(5); }
 }
+/* Which handler a packet of the program's own goes to. */
+static int side_of(uint8_t letter) { return letter == NP_VLAN_VOICE ? 1 : letter == NP_VLAN_DOOR ? 2 : letter == NP_VLAN_JOIN ? 3 : letter == NP_VLAN_WATCH ? 4 : letter == NP_VLAN_REPORT ? 5 : letter == NP_VLAN_CAGE ? 6 : 0; }
+/* Does our title not hear him (np_vlan_door, np_vlan_line)? 0: it does; 1 he was thrown out, 2 he was not let in, 3 it is not his turn. With the lock. */
+static int among(const uint16_t* l, int n, uint16_t a) { for (int i = 0; i < n; i++) if (l[i] == a) return 1; return 0; }
+static int door_shut(uint16_t a) { return among(s_gate.out, s_gate.nout, a) ? 1 : s_gate.locked && !among(s_gate.in, s_gate.nin, a) ? 2 : s_gate.line && !among(s_gate.turn, s_gate.nturn, a) ? 3 : 0; }
 static void datagram_in(box_t* x, const np_addr* from, uint8_t* b, uint32_t len)
 {
     const np_vlan_packet_fn to_title = s_packet; if (len < 11) return;
     if (b[0] == 0xCA) {
-        np_got g; hold(x); const int his = np_net_packet(&s_np, clock_us(), from, b, len, &g); let_go(x); if (!his) return;
-        const uint8_t ip[4] = { 10, 77, (uint8_t)(g.from >> 8), (uint8_t)g.from }; const np_vlan_side_fn side = g.len && *(const uint8_t*)g.data == NP_VLAN_VOICE ? s_voice : s_side;
+        np_got g; hold(x); const int his = np_net_packet(&s_np, clock_us(), from, b, len, &g), shut = his == 1 && door_shut(g.from); let_go(x); if (!his || shut) return;
+        const uint8_t ip[4] = { 10, 77, (uint8_t)(g.from >> 8), (uint8_t)g.from }; const np_vlan_side_fn side = s_side[g.len ? side_of(*(const uint8_t*)g.data) : 0];
         if (his == 2) { if (side) side(ip, g.data, g.len); } else if (to_title && !find(g.data, g.len)) to_title(ip, g.port, g.port + 2, g.data, g.len);
         return; }
     if (memcmp(b, "PSNR", 4)) return;
@@ -275,20 +298,70 @@ static uint32_t about_us(uint8_t* b, const struct sockaddr_in* line)
     for (int i = 0; i < n; i++) { *p = 0; memcpy(p + 1, a[i], 4); p = p16(p + 5, s_here); b[0]++; }
     return (uint32_t)(p - b);
 }
+/* ---- names, and what the program's files are: said between LAN_JOINED and the end of the connection ---- */
+
+/* A name in 16 bytes; 0: it is none (the rule for names: fit() below). */
+static int name_in(char to[17], const uint8_t* b)
+{
+    int n = 0; for (; n < 16 && b[n]; n++) { const int c = b[n]; if (!((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9') && c != '-' && c != '_') break; to[n] = (char)c; }
+    const int ok = n && (n == 16 || !b[n]); if (!ok) n = 0;
+    memset(to + n, 0, (size_t)(17 - n)); return ok;
+}
+/* What he is called from now on; "": nothing the server knows. Whoever has asked np_own_name before keeps a good text. With the lock. */
+static void named(int is, const char* name)
+{
+    static char kept[8][17]; static int k; s_names.is = is; if (is != NP_NAME_HAS) { memset(s_names.own, 0, sizeof s_names.own); s_own_name = NULL; return; }
+    if (s_own_name && !strcmp(s_own_name, name)) return;
+    memcpy(s_names.own, name, 17); k = (k + 1) & 7; memcpy(kept[k], name, 17); s_own_name = kept[k];
+}
+/* Behind HELLO_ACK's 13 bytes. A server without names says nothing there. */
+static void names_are(const uint8_t* b, uint32_t n)
+{
+    char name[17]; InterlockedExchange(&s_reports, n >= 31 && b[30] == 1); BOX(x, , 1, 64, 600); hold(&x); const int is = n < 30 ? 0 : b[13];
+    if (is == 1 && name_in(name, b + 14)) named(NP_NAME_HAS, name); else named(is == 2 ? NP_NAME_NEEDED : NP_NAME_OFF, "");
+    let_go(&x);
+}
+static void name_says(const uint8_t* b, uint32_t len)
+{
+    char name[17]; if (len < 18) return;
+    const int ok = name_in(name, b + 2); BOX(x, , 1, 64, 600); hold(&x); s_names.code = b[0]; s_names.says_take = b[1]; memcpy(s_names.says, name, 17);
+    if (ok && (b[0] == 1 || b[0] == 8)) named(NP_NAME_HAS, name);
+    let_go(&x);
+}
+/* The name of somebody we are brought together with. With the lock. */
+static void name_of(uint16_t ip, const uint8_t* b)
+{
+    char name[17]; if (!name_in(name, b)) return;
+    int i = 0; while (i < s_names.nof && s_names.of[i].ip != ip) i++;
+    if (i == s_names.nof) { if (i == 256) { memmove(s_names.of, s_names.of + 1, sizeof s_names.of - sizeof s_names.of[0]); i = 255; } else s_names.nof++; }      /* the oldest one goes */
+    s_names.of[i].ip = ip; memcpy(s_names.of[i].name, name, 17);
+}
+static void files_ask(const uint8_t* b, uint32_t len)
+{
+    if (b[0] == 3 && len < 4) return;
+    BOX(x, , 1, 64, 600); hold(&x);
+    if (b[0] == 1 && len >= 17) { memcpy(s_files.number, b + 1, 16); if (!s_files.asked) InterlockedExchange(&s_files_is, 3); s_files.asked = 1; InterlockedExchange(&s_files_due, 1); x.ctl = 1; }
+    if (b[0] == 2) InterlockedExchange(&s_files_is, 0);
+    if (b[0] == 3) InterlockedExchange(&s_files_is, (LONG)(g16(b + 1) << 8 | (b[3] == 2 ? 2u : 1u)));
+    let_go(&x);
+    if (b[0] == 3) fprintf(stderr, "[vlan] the server does not let us play with others: our files are %s (kinds %02X)\n", b[3] == 2 ? "not checked" : "changed", (unsigned)g16(b + 1));
+}
+
 /* What the server says unasked, and its list. */
 static void pushed(uint8_t type, const uint8_t* b, uint32_t len)
 {
     if (type == LOBBIES && !s_over) { lobbies(b, len); return; }
+    if (type == NAME_SAYS || type == FILES_ASK) { if (s_over || !len) return; if (type == NAME_SAYS) name_says(b, len); else files_ask(b, len); return; }      /* these begin with no address */
     if (len < 4 || b[0] != 10 || b[1] != 77 || s_over) return;
     const uint16_t ip = (uint16_t)g16(b + 2); BOX(x, , 4, 9000, 2048);
     if (type == LAN_NOBODY) { hold(&x); np_net_nobody(&s_np, clock_us(), ip); let_go(&x); }
     if (type != LAN_PEER || len < 22) return;
     np_cand c[12]; int n = 0; memset(c, 0, sizeof c); const uint8_t* p = b + 22, * end = b + len;
-    for (int i = b[21]; i && n < 12 && p < end; i--) {
-        const int six = *p == 2, l = six ? 16 : 4; if (end - p < 3 + l) break;
-        if (*p <= NP_SEEN && (!six || s_udp6 != INVALID_SOCKET)) { c[n].kind = *p; c[n].a.fam = six ? 6 : 4; memcpy(c[n].a.ip, p + 1, (size_t)l); c[n++].a.port = (uint16_t)g16(p + 1 + l); }
+    int whole = 1; for (int i = b[21]; i; i--) {
+        const int six = p < end && *p == 2, l = six ? 16 : 4; if (end - p < 3 + l) { whole = 0; break; }
+        if (n < 12 && *p <= NP_SEEN && (!six || s_udp6 != INVALID_SOCKET)) { c[n].kind = *p; c[n].a.fam = six ? 6 : 4; memcpy(c[n].a.ip, p + 1, (size_t)l); c[n++].a.port = (uint16_t)g16(p + 1 + l); }
         p += 3 + l; }
-    hold(&x); np_net_meet(&s_np, clock_us(), ip, b + 4, b[20] != 0, c, n); let_go(&x); SecureZeroMemory((void*)(uintptr_t)(b + 4), 16);
+    hold(&x); np_net_meet(&s_np, clock_us(), ip, b + 4, b[20] != 0, c, n); if (whole && end - p == 16) name_of(ip, p); let_go(&x); SecureZeroMemory((void*)(uintptr_t)(b + 4), 16);
 }
 
 static int all_out(SOCKET s, const uint8_t* b, int n) { while (n > 0) { const int k = send(s, (const char*)b, n, 0); if (k <= 0) return 0; b += k; n -= k; } return 1; }
@@ -318,7 +391,7 @@ static SOCKET to_server(const np_addr* to)
     return s;
 }
 /* What goes to the server later on; a full buffer is a dead line. */
-typedef struct { SOCKET s; uint32_t in, out; uint8_t i[4096], o[8192]; } line_t;
+typedef struct { SOCKET s; uint32_t in, out; uint8_t i[4096], o[20480]; } line_t;      /* o: a report of 8 KB, and still room for all the rest while it goes out */
 static int put(line_t* l, uint8_t type, const uint8_t* body, uint32_t len)
 {
     if (l->out + len + 7 > sizeof l->o) return 0;
@@ -347,12 +420,14 @@ static ULONGLONG rooms(line_t* l, rooms_t* r, ULONGLONG tick)
 {
     find_t q, own; const np_vlan_packet_fn to_title = s_packet; BOX(x, , 1, 64, 600); hold(&x);
     const int told = s_told, host = !told || (s_np.host && s_np.host == s_np.me); if (!host || clock_us() - s_room.at > S(told ? 90 : 4)) s_room.len = 0;
-    q = s_search; own = s_room; let_go(&x); ULONGLONG next = tick + 5000;
+    uint8_t d[17 + 64 * 4]; const uint32_t dn = s_kicked.known ? 17u + 4u * (uint32_t)s_kicked.n : 0; const int one_more = s_kicked.news; memcpy(d, s_kicked.room, 16); d[16] = (uint8_t)s_kicked.n; memcpy(d + 17, s_kicked.out, sizeof s_kicked.out); s_kicked.news = 0;
+    q = s_search; own = s_room; let_go(&x); ULONGLONG next = tick + 5000; int says = 0;
     #define AGAIN(t) do { if ((t) < next) next = (t); } while (0)
     if (host && q.len && to_title) { if (tick >= r->asked + 1000) { r->asked = tick; to_title(ASKER, q.from, q.to, q.b, q.len); } AGAIN(r->asked + 1000); }
     const int news = own.len != r->told.len || memcmp(own.b, r->told.b, own.len);
-    if ((news && (!own.len || !r->told.len || tick >= r->said + 2000)) || (own.len && tick >= r->said + 5000)) { if (!put(l, LOBBY_SET, own.b, own.len)) return 0; r->told = own; r->said = tick; }
+    if ((news && (!own.len || !r->told.len || tick >= r->said + 2000)) || (own.len && tick >= r->said + 5000)) { if (!put(l, LOBBY_SET, own.b, own.len)) return 0; r->told = own; r->said = tick; says = 1; }
     else if (news) AGAIN(r->said + 2000);
+    if (dn && r->told.len && (says || one_more) && !put(l, LOBBY_DOOR, d, dn)) return 0;
     if (own.len) AGAIN(r->said + 5000);
     if (s_want == 1 && tick < r->listed + 1000) AGAIN(r->listed + 1000);
     else if (InterlockedCompareExchange(&s_want, 2, 1) == 1) { r->listed = tick; if (!put(l, LOBBY_LIST, own.b, 0)) return 0; }
@@ -371,7 +446,7 @@ static int look_up(void)
         freeaddrinfo(r); BOX(x, , 1, 64, 600); hold(&x); if (a[0].fam || a[1].fam) { s_server = a[0]; s_server6 = a[1]; } let_go(&x); }
     return s_server.fam || s_server6.fam;
 }
-enum { WAIT = 0, BROKE = 1, UPDATE = -1, NAME = -2, BANNED = -3 };
+enum { WAIT = 0, BROKE = 1, UPDATE = -1, NAME = -2, BANNED = -3, ELSEWHERE = -4 };
 /* No server: said once for each reason, not with every try. */
 static const char* s_why;
 static int no_server(const char* why, int e)
@@ -396,7 +471,38 @@ static int banned(const uint8_t* b, uint32_t n)
     if (InterlockedExchange(&s_state, NP_VLAN_BANNED) != NP_VLAN_BANNED) { if (left) fprintf(stderr, "[vlan] the server keeps this player out for %u s yet\n", left); else fprintf(stderr, "[vlan] the server keeps this player out for good\n"); }
     s_why = NULL; return BANNED;
 }
-static uint8_t s_pc[4][16]; static int s_npc;      /* what names this PC: only this thread and the server know it (np_pcid.h) */
+static uint8_t s_pc[4][16], s_pc_kind[4]; static int s_npc;      /* what names this PC: only this thread and the server know it (np_pcid.h) */
+/* Another PC plays under his name. */
+static int elsewhere(const uint8_t* b, uint32_t n)
+{
+    char name[17] = ""; if (n >= 16 && name_in(name, b)) { BOX(x, , 1, 64, 600); hold(&x); named(NP_NAME_HAS, name); let_go(&x); }
+    if (InterlockedExchange(&s_state, NP_VLAN_ELSEWHERE) != NP_VLAN_ELSEWHERE) fprintf(stderr, "[vlan] this player's name is playing on another PC\n");
+    s_why = NULL; return ELSEWHERE;
+}
+/* Is it free, or: it shall be mine. 0: the line takes nothing any more. */
+static int name_ask(line_t* l)
+{
+    uint8_t b[17]; BOX(x, , 1, 64, 600); hold(&x); b[0] = (uint8_t)s_names.take; memcpy(b + 1, s_names.ask, 16); let_go(&x); return put(l, NAME_ASK, b, sizeof b);
+}
+/* What our files are, with a proof that this answer belongs to this question and this connection. */
+static int files_say(line_t* l, uint32_t user, uint32_t token)
+{
+    static const char HEAD[] = "CALYPSO FILES 1"; enum { H = sizeof HEAD - 1, SAY = sizeof(np_files_t) }; _Static_assert(SAY == 168, "states and sums, without gaps");
+    const np_vlan_files_fn fn = s_files_fn; uint8_t p[H + 24 + SAY], b[1 + SAY + 32]; np_files_t f; memset(&f, 0, sizeof f);
+    BOX(x, , 1, 64, 600); hold(&x); const int asked = s_files.asked; memcpy(p + H, s_files.number, 16); let_go(&x); if (!fn || !asked) return 1;
+    fn(&f); memcpy(p, HEAD, H); p32(p32(p + H + 16, user), token); memcpy(p + H + 24, &f, SAY); b[0] = 1; memcpy(b + 1, &f, SAY);
+    BCRYPT_ALG_HANDLE sha = NULL; if (BCryptOpenAlgorithmProvider(&sha, BCRYPT_SHA256_ALGORITHM, NULL, 0) < 0) return 1;
+    const int ok = BCryptHash(sha, NULL, 0, p, sizeof p, b + 1 + SAY, 32) >= 0; BCryptCloseAlgorithmProvider(sha, 0); return !ok || put(l, FILES_SAY, b, sizeof b);
+}
+/* The report of a match whose time has come. Back: when to look again, 0: there is none; ~0: the line takes nothing any more. */
+static ULONGLONG report(line_t* l, ULONGLONG tick)
+{
+    char* text = NULL; uint32_t len = 0; ULONGLONG next = 0; BOX(x, , 1, 64, 600); hold(&x);
+    if (s_ntold && s_told_of[0].at <= tick && !l->out) { text = s_told_of[0].text; len = s_told_of[0].len; s_ntold--; memmove(s_told_of, s_told_of + 1, (size_t)s_ntold * sizeof *s_told_of); }
+    if (s_ntold) next = s_told_of[0].at > tick ? s_told_of[0].at : tick + 500;
+    let_go(&x); if (!text) return next;
+    const int ok = !s_reports || put(l, MATCH_REPORT, (const uint8_t*)text, len); free(text); return ok ? next : ~0ull;
+}
 /* One time on the server, until the connection breaks. */
 static int stay(const char* name)
 {
@@ -405,22 +511,23 @@ static int stay(const char* name)
     if (!look_up()) return no_server("the name is not found (no internet?)", 0);
     InterlockedExchange(&s_again, 0); SOCKET s = s_server.fam ? to_server(&s_server) : INVALID_SOCKET; if (s == INVALID_SOCKET && s_server6.fam) s = to_server(&s_server6);
     if (s == INVALID_SOCKET) return no_server(s_err == WSAECONNREFUSED ? "nobody listens there" : s_err == WSAETIMEDOUT ? "no answer" : "no connection", s_err);
-    /* title [12] | name [16] | port | version | the PC: how many u8, each [16] */
+    /* title [12] | name [16] | port | version | the PC: how many u8, each [16] | 2 | the kind of each u8 */
     memset(b, 0, 28); { const char* t = getenv("PS3_TITLE_ID"); if (!t || !*t) t = "PS3RECOMP"; memcpy(b, t, strnlen(t, 12)); } memcpy(b + 12, name, strnlen(name, 16));
     p16(p16(b + 28, 0), (uint32_t)vl); if (vl) memcpy(b + 32, v, vl);
-    b[32 + vl] = (uint8_t)s_npc; memcpy(b + 33 + vl, s_pc, (size_t)s_npc * 16);
-    uint8_t t = call(s, HELLO, b, 33 + (uint32_t)vl + 16 * (uint32_t)s_npc, b, sizeof b, &n);
+    b[32 + vl] = (uint8_t)s_npc; memcpy(b + 33 + vl, s_pc, (size_t)s_npc * 16); { uint8_t* k = b + 33 + vl + 16 * s_npc; k[0] = 2; memcpy(k + 1, s_pc_kind, (size_t)s_npc); }
+    uint8_t t = call(s, HELLO, b, 34 + (uint32_t)vl + 17 * (uint32_t)s_npc, b, sizeof b, &n);
     if (t == REFUSED && n >= 4) {
         const uint32_t why = g32(b), l = n >= 6 ? g16(b + 4) : 0; closesocket(s);
         if (why == E_VERSION || why == E_NAME_TAKEN) fprintf(stderr, "[vlan] the server refused us: %s (%u)%s%.*s\n", why == E_VERSION ? "another version" : "the name is taken", why, l && l + 6 <= n ? ", it wants " : "", l && l + 6 <= n && l < 64 ? (int)l : 0, b + 6);
         if (why == E_VERSION) { InterlockedExchange(&s_state, NP_VLAN_WRONG_VERSION); return UPDATE; }
         if (why == E_NAME_TAKEN) return NAME;
         if (why == E_BANNED) return banned(b + 4, n - 4);
+        if (why == E_ELSEWHERE) return elsewhere(b + 4, n - 4);
         return no_server("it refused us", (int)why); }
     if (t != HELLO_ACK || n < 12) {
         const int e = t ? 0 : WSAGetLastError(); closesocket(s);
         return no_server(t ? "somebody is there, but does not answer as our server does" : e == WSAETIMEDOUT ? "it takes the connection and then says nothing" : e ? "the connection broke before it answered" : "it closes the connection without a word", e == WSAETIMEDOUT ? 0 : e); }
-    const uint32_t user = g32(b), token = g32(b + 8);
+    const uint32_t user = g32(b), token = g32(b + 8); names_are(b, n);
     const LONG was = s_have_ip; memcpy(b, &was, 4); p32(p32(b + 4, old_user), old_token);
     if (call(s, JOIN_LAN, b, old_user ? 12 : 4, b, sizeof b, &n) != LAN_JOINED || n < 4) { closesocket(s); return no_server("it gave us no address", 0); }
     struct sockaddr_in me; int ml = sizeof me; memset(&me, 0, sizeof me); getsockname(s, (struct sockaddr*)&me, &ml);
@@ -428,6 +535,7 @@ static int stay(const char* name)
     line_t l; l.s = s; l.in = l.out = 0; uint8_t us[1 + 8 * 19]; uint32_t nus = about_us(us, &me); put(&l, LAN_SELF, us, nus); push(&l);
 
     hold(&x); const uint64_t now = clock_us(); s_user = old_user = user; s_token = old_token = token; LONG ip; memcpy(&ip, b, 4); np_net_me(&s_np, now, (uint16_t)g16(b + 2)); np_net_online(&s_np, now, 1);
+    s_files.asked = 0; InterlockedExchange(&s_files_is, 0); InterlockedExchange(&s_files_due, 0); InterlockedExchange(&s_name_due, 0);      /* what the old line was asked, and what it was to ask, is over */
     s_nask = 0; for (int k = 0; k < 2; k++) { s_probe[k] = now; s_quick[k] = 40; s_word[k] = ~0u; }
     InterlockedCompareExchange(&s_want, 1, 2);      /* the old line took the answer with it */
     s_nthere[1] = 0; if (!was) s_trust = NP_NEVER; else if (s_trust != NP_NEVER) s_trust = now + S(8);      /* the server is back: the hosts come back to it one after the other */
@@ -436,10 +544,10 @@ static int stay(const char* name)
     InterlockedExchange(&s_have_ip, ip); InterlockedExchange(&s_state, NP_VLAN_JOINED); lost = 0; s_why = NULL;
     if (s_doors && (s_via.sin_port || (s_server.fam ? !is_private(s_server.ip) : 1))) np_portmap_start(s_here, door);      /* again: it looks whether the door is still open */
 
-    const HANDLE in = CreateEventW(NULL, FALSE, FALSE, NULL); WSAEventSelect(s, in, FD_READ | FD_WRITE | FD_CLOSE); ULONGLONG beat = GetTickCount64() + 5000, look = 0, room = 0; int e = 0; const char* why = NULL; rooms_t r; memset(&r, 0, sizeof r);
+    const HANDLE in = CreateEventW(NULL, FALSE, FALSE, NULL); WSAEventSelect(s, in, FD_READ | FD_WRITE | FD_CLOSE); ULONGLONG beat = GetTickCount64() + 5000, look = 0, room = 0, rep = 0; int e = 0; const char* why = NULL; rooms_t r; memset(&r, 0, sizeof r);
     r.told.len = was != 0;      /* after a break the server can still have the room we had: if there is none any more it has to hear that */
     while (!why) {
-        ULONGLONG tick = GetTickCount64(), at = look && look < beat ? look : beat; if (room < at) at = room; const HANDLE h[2] = { in, s_ctl }; WaitForMultipleObjects(2, h, FALSE, at > tick ? (DWORD)(at - tick) : 0);
+        ULONGLONG tick = GetTickCount64(), at = look && look < beat ? look : beat; if (room < at) at = room; if (rep && rep < at) at = rep; const HANDLE h[2] = { in, s_ctl }; WaitForMultipleObjects(2, h, FALSE, at > tick ? (DWORD)(at - tick) : 0);
         tick = GetTickCount64();
         if (!pull(&l)) { e = WSAGetLastError(); why = e ? "is broken" : "was closed by the server"; break; }
         if (InterlockedExchange(&s_ground, 0)) look = tick + 300;      /* Windows says it several times: wait until it is quiet */
@@ -453,6 +561,8 @@ static int stay(const char* name)
         uint16_t ask[256]; hold(&x); const int na = s_nask; memcpy(ask, s_ask, (size_t)na * 2); s_nask = 0; let_go(&x);
         for (int i = 0; i < na; i++) { const uint8_t a[4] = { 10, 77, (uint8_t)(ask[i] >> 8), (uint8_t)ask[i] }; if (!put(&l, LAN_MEET, a, 4)) why = "takes nothing any more"; }
         if (!(room = rooms(&l, &r, tick))) why = "takes nothing any more";
+        if ((InterlockedExchange(&s_name_due, 0) && !name_ask(&l)) || (InterlockedExchange(&s_files_due, 0) && !files_say(&l, user, token))) why = "takes nothing any more";
+        if ((rep = report(&l, tick)) == ~0ull) why = "takes nothing any more";
         if (tick >= beat) { beat = tick + 5000; if (!put(&l, HEARTBEAT, b, 0)) why = "takes nothing any more"; }
         if (!push(&l)) { e = WSAGetLastError(); why = "is broken"; }
         if (InterlockedExchange(&s_again, 0)) why = "has to be made anew"; }
@@ -471,12 +581,13 @@ static DWORD WINAPI keep(LPVOID unused)
 {
     (void)unused; const char* id = getenv("PS3_NP_ONLINE_ID"); char mine[17] = "", name[17]; fit(mine, id ? id : ""); memcpy(name, mine, sizeof name);      /* never the name of the Windows account */
     if (id && *id && strcmp(id, mine)) fprintf(stderr, "[vlan] on the server \"%.40s\" is called %s: 3 to 16 letters, digits, - and _, a letter first\n", id, mine);
-    s_npc = np_pcid(s_pc);
+    s_npc = np_pcid(s_pc, s_pc_kind, !strncmp(s_name, "127.", 4));
     HANDLE h; NotifyUnicastIpAddressChange(AF_UNSPEC, ground, NULL, FALSE, &h);
     for (int names = 0, tries = 0;;) {
         const int r = stay(name); if (r == UPDATE) return 0;
         if (r == BANNED) {      /* another network changes nothing: every 30 s, and when his time is over */
             const ULONGLONG now = GetTickCount64(), end = s_ban.until; Sleep((end && end < now + 30000 ? end > now + 1000 ? (DWORD)(end - now) : 1000 : 30000) + dice() % 1000); tries = 0; continue; }
+        if (r == ELSEWHERE) { Sleep(10000 + dice() % 1000); tries = 0; continue; }      /* until he stops there */
         if (r == NAME) {      /* somebody else has the name: with a number behind it */
             const size_t l = strlen(name) > 12 ? 12 : strlen(name); snprintf(name + l, sizeof name - l, "%u", 100u + dice() % 900u); if (++names % 8) continue; }
         if (r == BROKE) memcpy(name, mine, sizeof name);
@@ -573,8 +684,48 @@ int np_vlan_send(const uint8_t ip[4], const uint16_t from[2], const uint16_t to[
     const uint16_t port[4] = { from[0], from[1], to[0], to[1] }; BOX(x, , 2, NP_WIRE_MAX + 64, 1024);
     hold(&x); const int r = np_net_send(&s_np, clock_us(), (uint16_t)g16(ip + 2), port, data, len); let_go(&x); return r;
 }
-void np_vlan_side_handler(np_vlan_side_fn fn) { s_side = fn; }
-void np_vlan_voice_handler(np_vlan_side_fn fn) { s_voice = fn; }
+void np_vlan_side_to(uint8_t letter, np_vlan_side_fn fn) { s_side[side_of(letter)] = fn; }
+static int up_to(int n, int most) { return n < 0 ? 0 : n > most ? most : n; }
+void np_vlan_door(int locked, const uint16_t* in, int n, const uint16_t* out, int m)
+{
+    n = up_to(n, 32); m = up_to(m, 64); BOX(x, , 1, 64, 600); hold(&x); s_gate.locked = locked != 0; s_gate.nin = n; s_gate.nout = m; if (n) memcpy(s_gate.in, in, (size_t)n * 2); if (m) memcpy(s_gate.out, out, (size_t)m * 2); let_go(&x);
+}
+void np_vlan_line(int on, const uint16_t* in, int n)
+{
+    n = up_to(n, 32); BOX(x, , 1, 64, 600); hold(&x); s_gate.line = on != 0; s_gate.nturn = n; if (n) memcpy(s_gate.turn, in, (size_t)n * 2); let_go(&x);
+}
+void np_vlan_kick(const uint8_t room[16], const uint8_t (*out)[4], int n)
+{
+    n = room ? up_to(n, 64) : 0; if (!s_started || s_over) return;
+    BOX(x, , 1, 64, 600); hold(&x); s_kicked.known = room != NULL; s_kicked.n = n; if (room) memcpy(s_kicked.room, room, 16); if (n) memcpy(s_kicked.out, out, (size_t)n * 4); s_kicked.news = x.ctl = room != NULL; let_go(&x);
+}
+int np_vlan_name(char out[17]) { BOX(x, , 1, 64, 600); hold(&x); const int is = s_names.is; if (out) memcpy(out, s_names.own, 17); let_go(&x); return is; }
+void np_vlan_name_ask(const char* name, int take)
+{
+    if (s_state != NP_VLAN_JOINED || !name) return;
+    BOX(x, , 1, 64, 600); hold(&x); memset(s_names.ask, 0, sizeof s_names.ask); memcpy(s_names.ask, name, strnlen(name, 16)); s_names.take = take != 0; s_names.code = -1; InterlockedExchange(&s_name_due, 1); x.ctl = 1; let_go(&x);
+}
+int np_vlan_name_says(char name[17], int* take)
+{
+    BOX(x, , 1, 64, 600); hold(&x); const int code = s_names.code; if (name) memcpy(name, s_names.says, 17); if (take) *take = s_names.says_take; s_names.code = -1; let_go(&x); return code;
+}
+int np_vlan_name_of(const uint8_t ip[4], char out[17])
+{
+    out[0] = 0; if (!ip || ip[0] != 10 || ip[1] != 77) return 0;
+    const uint16_t a = (uint16_t)g16(ip + 2); int r = 0; BOX(x, , 1, 64, 600); hold(&x); for (int i = 0; i < s_names.nof && !r; i++) if (s_names.of[i].ip == a) { memcpy(out, s_names.of[i].name, 17); r = 1; } let_go(&x); return r;
+}
+const char* np_own_name(void) { const char* n = s_own_name; if (!n) n = getenv("PS3_NP_ONLINE_ID"); return n ? n : ""; }
+void np_vlan_files_handler(np_vlan_files_fn fn) { s_files_fn = fn; }
+void np_vlan_files_again(void) { if (!s_started || s_over) return; InterlockedExchange(&s_files_due, 1); SetEvent(s_ctl); }
+int np_vlan_reports(void) { return s_reports && !s_over; }
+void np_vlan_report(const char* text, uint32_t len)
+{
+    unsigned chance = 0; char* t = text && len && len <= NP_REPORT_MAX && s_started && !s_over && s_reports ? malloc(len) : NULL; if (!t) return;
+    memcpy(t, text, len); rand_s(&chance); BOX(x, , 1, 64, 600); hold(&x);
+    if (s_ntold == 4) { free(s_told_of[0].text); s_ntold = 3; memmove(s_told_of, s_told_of + 1, 3 * sizeof *s_told_of); }
+    ULONGLONG at = GetTickCount64() + chance % 20000u; if (s_ntold && s_told_of[s_ntold - 1].at > at) at = s_told_of[s_ntold - 1].at; s_told_of[s_ntold].text = t; s_told_of[s_ntold].len = len; s_told_of[s_ntold++].at = at; x.ctl = 1; let_go(&x);
+}
+int np_vlan_files(uint32_t* kinds) { const uint32_t v = (uint32_t)s_files_is; if (kinds) *kinds = v >> 8; return (int)(v & 255u); }
 int np_vlan_side(const uint8_t ip[4], const void* data, uint32_t len)
 {
     if (!s_have_ip || s_over || ip[0] != 10 || ip[1] != 77 || len > 1200) return 0;
@@ -609,8 +760,20 @@ int  np_vlan_send(const uint8_t ip[4], const uint16_t from[2], const uint16_t to
 int  np_vlan_quality(const uint8_t ip[4], np_vlan_quality_t* q) { (void)ip; q->state = 0; q->bars = q->rtt_ms = q->jitter_ms = -1; q->loss_pm = 0; return 0; }
 void np_vlan_look(const uint8_t ip[4]) { (void)ip; }
 int  np_vlan_side(const uint8_t ip[4], const void* data, uint32_t len) { (void)ip; (void)data; (void)len; return 0; }
-void np_vlan_side_handler(np_vlan_side_fn fn) { (void)fn; }
-void np_vlan_voice_handler(np_vlan_side_fn fn) { (void)fn; }
+void np_vlan_side_to(uint8_t letter, np_vlan_side_fn fn) { (void)letter; (void)fn; }
+void np_vlan_door(int locked, const uint16_t* in, int n, const uint16_t* out, int m) { (void)locked; (void)in; (void)n; (void)out; (void)m; }
+void np_vlan_line(int on, const uint16_t* in, int n) { (void)on; (void)in; (void)n; }
+void np_vlan_kick(const uint8_t room[16], const uint8_t (*out)[4], int n) { (void)room; (void)out; (void)n; }
+int  np_vlan_name(char out[17]) { if (out) out[0] = 0; return NP_NAME_UNKNOWN; }
+void np_vlan_name_ask(const char* name, int take) { (void)name; (void)take; }
+int  np_vlan_name_says(char name[17], int* take) { if (name) name[0] = 0; if (take) *take = 0; return -1; }
+int  np_vlan_name_of(const uint8_t ip[4], char out[17]) { (void)ip; out[0] = 0; return 0; }
+const char* np_own_name(void) { return ""; }
+void np_vlan_files_handler(np_vlan_files_fn fn) { (void)fn; }
+void np_vlan_files_again(void) {}
+int  np_vlan_reports(void) { return 0; }
+void np_vlan_report(const char* text, uint32_t len) { (void)text; (void)len; }
+int  np_vlan_files(uint32_t* kinds) { if (kinds) *kinds = 0; return 0; }
 void np_vlan_set_host(const uint8_t ip[4]) { (void)ip; }
 uint32_t np_vlan_lists(void) { return 0; }
 int  np_vlan_listed(const uint8_t ip[4]) { (void)ip; return -1; }

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The brush as the player holds it: six tips with good first values, and the hand - steady, straight, lifted where there is no metal under it.
 //   const s = stroke('spray', { colour: '#b3131a', drips: .6 }), pen = new Pen(car, (x, y) => view.rayAt(cam, x, y), s, { steady: .5 });
 //   pen.down(x, y, pressure); live.begin(s);  each frame: pen.move(..) for every mouse event since the last one (getCoalescedEvents), then live.grow();   pen.up(); live.grow(); a second long live.run(t); doc = live.end();

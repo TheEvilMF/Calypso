@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Which car is this picture of?  A number written into the last 32 bytes of the car's own paint composite (its 2x2 and 1x1 mips). The game's paint job never writes the last
  * 112 bytes (our notes 1), a car file loaded over the place wipes the number: so nobody has to say when a car is gone.
  * Writer: the game side, for EVERY car that is dressed (also without a design: then a design that comes later is only a change in the table). Reader: the renderer, where it hashes the picture. */

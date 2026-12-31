@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 #pragma once
 /*
  * The pages of PC SETTINGS: what a page is made of, for the files that fill one (tm_rows_*.cpp) or lay a page of their own over
@@ -52,10 +53,15 @@ struct TmOver {
     virtual void tick() {}                                     /* with every report of the first pad, about once a frame; call tm_page_redraw when something has changed */
     virtual void closed() {}                                   /* it goes, for whatever reason */
     virtual void point(float x, float y, bool click) {}        /* the mouse moved to x, y (units of the page), or clicked there; the words of the last line (tm_page_hints) are dealt with already */
+    /* only for one that tm_question gives, or that lies there alone */
+    virtual bool types() { return false; }                     /* the keyboard writes: its keys are no buttons while this says so */
+    virtual bool text(unsigned c, bool again) { return false; }      /* a letter of the keyboard, 8, 13 and 27 too; again: the key is held down. Any thread, under the pages' lock. true: taken */
 };
 void tm_page_over(TmOver* o);
+bool tm_page_alone(TmOver* o, int port = -1);      /* the same over the title's menus, without PC SETTINGS under it (MODS): only this player moves it, tm_page_over(nullptr) ends it. false: something of ours is up */
+bool tm_page_is_alone(void);
 bool tm_page_covered(void);      /* a dialog, a text field or the question stands over the page: nothing may shine through it that the page's own picture does not have (the HDR steps' field) */
-TmOver* tm_question(void);       /* the page that stands over everything, also when PC SETTINGS is closed: the question after a change of the screen (tm_rows_display.cpp). nullptr = none; asked with every report of the first pad */
+TmOver* tm_question(void);       /* the page that stands over everything, also when PC SETTINGS is closed: the question after a change of the screen (tm_rows_display.cpp), a text field or a question of ours (tm_ask.cpp), the player's name (tm_name.cpp). nullptr = none; asked with every report of the first pad */
 enum : uint16_t { B_SELECT = 1 << 0, B_START = 1 << 3, B_UP = 1 << 4, B_RIGHT = 1 << 5, B_DOWN = 1 << 6, B_LEFT = 1 << 7, B_L2 = 1 << 8, B_R2 = 1 << 9, B_L1 = 1 << 10, B_R1 = 1 << 11, B_TRI = 1 << 12, B_O = 1 << 13, B_X = 1 << 14, B_SQ = 1 << 15 };
 
 void tm_page_redraw(void);       /* any thread: draws what is up anew, when something changes by itself (seconds, a text) */
@@ -67,6 +73,7 @@ void tm_page_head(Pen& p, const Names& n, const std::wstring& title, const std::
 /* What lies where on the page as it was drawn last, in its units: for the mouse. index: the page or row; BUTTON 0 = yes, OK, 1 = no; PRESS: what a click on a hint of the last line presses. */
 struct TmSpot { enum Kind { TAB, ROW, LEFT, RIGHT, VALUE, BUTTON, PRESS } kind; int index; float x0, y0, x1, y1; };
 const std::vector<TmSpot>& tm_page_spots(void);
+void tm_page_unspot(void);       /* what has been drawn up to here cannot be reached: something of the page's own lies over it */
 void tm_page_spot(TmSpot::Kind kind, int index, float x0, float y0, float x1, float y1);      /* for a page that draws rows of its own (Tab::whole) */
 void tm_page_go(int tab, int row);          /* chooses a page (index of a spot) and a row; -1 = as it is */
 void tm_page_press(uint16_t buttons);       /* as if they were pressed on the pad */

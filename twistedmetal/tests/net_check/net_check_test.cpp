@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Packets of other players without the game: src/tm_net_check.cpp in front of the title's own code (lifted.inc: the library's ways in, 0x00739F5C, 0x0025C078, 0x0025C144, 0x0025BD48 and the
  * sizes 0x00258DD4, cut out of src/recomp). The handlers are stand-ins that go on by the title's sizes. A packet ends where a page begins that nobody may read. net_check_test.py builds and runs it,
  * and once more with TM_NET_CHECK=0, which has to end badly. */
@@ -15,14 +16,17 @@ static void handler(ppu_context* c, uint32_t code);
 extern "C" {
 uint8_t* vm_base; int vm_inline_ok = 1, vm_inline_st_ok = 1; uint32_t ppu_vm_size = 0x02000000u, ppu_hle_inject_base = 0xD0000000u;
 uint32_t g_barrier_sync_watch, g_null_sweep_hi; const unsigned char* g_spu_coh_bits; PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
-uint8_t  (vm_read8)(uint64_t a)  { stray("read", a); }
-uint16_t (vm_read16)(uint64_t a) { stray("read", a); }
-uint32_t (vm_read32)(uint64_t a) { stray("read", a); }
-uint64_t (vm_read64)(uint64_t a) { stray("read", a); }
-void (vm_write8)(uint64_t a, uint8_t)   { stray("write", a); }
-void (vm_write16)(uint64_t a, uint16_t) { stray("write", a); }
-void (vm_write32)(uint64_t a, uint32_t) { stray("write", a); }
-void (vm_write64)(uint64_t a, uint64_t) { stray("write", a); }
+/* What lies behind the first 32 MB: only the tables of 18 places (src/tm_eighteen.h); all else is a stray. */
+extern "C++" template <class T> static T far_read(uint64_t a) { if (a < 0x7F400000u || a + sizeof(T) > 0x7F800000u) stray("read", a); T v = 0; for (size_t i = 0; i < sizeof(T); i++) v = (T)((uint64_t)v << 8 | vm_base[a + i]); return v; }
+extern "C++" template <class T> static void far_write(uint64_t a, T v) { if (a < 0x7F400000u || a + sizeof(T) > 0x7F800000u) stray("write", a); for (size_t i = sizeof(T); i-- > 0; v = (T)((uint64_t)v >> 8)) vm_base[a + i] = (uint8_t)v; }
+uint8_t (vm_read8)(uint64_t a) { return far_read<uint8_t>(a); }
+uint16_t (vm_read16)(uint64_t a) { return far_read<uint16_t>(a); }
+uint32_t (vm_read32)(uint64_t a) { return far_read<uint32_t>(a); }
+uint64_t (vm_read64)(uint64_t a) { return far_read<uint64_t>(a); }
+void (vm_write8)(uint64_t a, uint8_t v) { far_write(a, v); }
+void (vm_write16)(uint64_t a, uint16_t v) { far_write(a, v); }
+void (vm_write32)(uint64_t a, uint32_t v) { far_write(a, v); }
+void (vm_write64)(uint64_t a, uint64_t v) { far_write(a, v); }
 tm_ppu_fn ppu_lookup_function(uint32_t a) { const auto i = fns.find(a); return i == fns.end() ? nullptr : (tm_ppu_fn)i->second; }
 void ppu_register_function(uint64_t a, void (*fn)(ppu_context*)) { fns[(uint32_t)a] = fn; }
 void ps3_indirect_call(ppu_context* c);
@@ -89,7 +93,7 @@ static Row valid(uint32_t most) { Row r; add(r, 1); for (;;) { uint32_t c = roll
 
 int main(int argc, char** argv)
 {
-    vm_base = (uint8_t*)VirtualAlloc(nullptr, ppu_vm_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); FILE* f = fopen(argv[1], "rb"); uint32_t h[3]; while (fread(h, 4, 2, f) == 2) if (fread(vm_base + h[0], 1, h[1], f) != h[1]) return 9; fclose(f);
+    vm_base = (uint8_t*)VirtualAlloc(nullptr, 0x7F800000u, MEM_RESERVE, PAGE_NOACCESS); VirtualAlloc(vm_base, ppu_vm_size, MEM_COMMIT, PAGE_READWRITE); VirtualAlloc(vm_base + 0x7F400000u, 0x400000u, MEM_COMMIT, PAGE_READWRITE) /* the tables of 18 places: src/tm_eighteen.h */; FILE* f = fopen(argv[1], "rb"); uint32_t h[3]; while (fread(h, 4, 2, f) == 2) if (fread(vm_base + h[0], 1, h[1], f) != h[1]) return 9; fclose(f);
 #define F(a) fns[0x##a] = func_##a;
     F(0025C078) F(0025C144) F(0021E7F4) F(0072BDB0) F(0072BE1C) F(0072BF74)
     /* the title's tables: the sizes from its own code, the handlers' descriptors stand in its file one behind the other */

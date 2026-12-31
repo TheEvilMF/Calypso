@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """Makes the full cars the others are shown as (fullcar.py) on the player's PC, from his own disc and, for the new cars, from newcars\\.
 
   python -I othercars_assemble.py <disc> <newcars> <out> [--check] [--jobs n]      e.g.  game\\disc  newcars  othercars

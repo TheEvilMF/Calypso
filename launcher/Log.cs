@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 namespace Calypso;
 
 /// <summary>The launcher's plain text log: Root\runs\launcher.log (next to the game's own logs in runs\play). Falls back to

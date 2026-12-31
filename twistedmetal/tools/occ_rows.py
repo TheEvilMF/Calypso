@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """Puts the calls of src/spu_native/tm_occ_rows.h in front of the pixel loops of the occlusion jobs' regions (src/spu_gen/job_*).
 
 CMakeLists.txt runs it at every configure; a file that has the calls already stays as it is. A loop that does not look

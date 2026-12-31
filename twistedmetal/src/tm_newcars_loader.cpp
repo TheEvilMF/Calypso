@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * Mr. Slam's boom and bucket: how they move in the match. BCUS98106 1.06.
  *
@@ -12,12 +13,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "tm_test_env.h"
+#include "tm_eighteen.h"
 #include "tm_newcars.h"
 
 namespace {
 constexpr uint32_t SLAM = 4, V_ANIMATOR = 0x5064u, V_STATE = 0x8Cu;
 struct Player { int clip; uint32_t at; };
-constexpr Player PLAYERS[] = { { 24, 0x458u }, { 227, 0x50Cu }, { 228, 0x520u } };      /* Mr. Slam: only the first, ever, see above. Minion: all three at once, each moves joints of its own (turret, barrels, recoil) */
+constexpr Player PLAYERS[] = { { 24, 0x458u }, { 227, 0x50Cu }, { 228, 0x520u }, { 74, 0x1ECu } };      /* Mr. Slam: only the first, ever, see above. Minion: all three at once, each moves joints of its own (turret, barrels, recoil). 74 is the title's own place for the shotgun's clip (seat and lid), used for the remote bomb, too (tm_newcars_crew.cpp) */
 
 bool play(ppu_context* ctx, uint32_t v, int clip, float phase)
 {
@@ -34,7 +37,7 @@ bool play(ppu_context* ctx, uint32_t v, int clip, float phase)
 struct Test { bool on; int clip; float place; };
 const Test& test(float d)
 {
-    static Test t{}; static const char* const env = getenv("TM_SLAM_TEST"); static float wait; static bool read;
+    static Test t{}; static const char* const env = tm_test_env("TM_SLAM_TEST"); static float wait; static bool read;
     if (!env || !*env || (read && *env != '@') || (wait -= d) > 0) return t;
     char s[64] = {}; read = true; wait = 1.f;
     if (*env == '@') { if (FILE* f = fopen(env + 1, "rb")) { fread(s, 1, sizeof s - 1, f); fclose(f); } } else snprintf(s, sizeof s, "%s", env);
@@ -46,23 +49,23 @@ const Test& test(float d)
 
 bool tm_newcar_clip(ppu_context* ctx, uint32_t v, int clip, float at) { return tm_newcar_body(v) && play(ctx, v, clip, at); }
 
-/* A pair of wheels in the middle that the physics do not know: they spring half way between the first and the last wheel of their side. The animator has two free places for it (+0x7B8, only car 904 loads clips 41.. there: 67DC0);
+/* A pair of wheels in the middle that the physics do not know: they spring between the first and the last wheel of their side, half way or `rear` of the way to the last one (0..1). The animator has two free places for it (+0x7B8, only car 904 loads clips 41.. there: 67DC0);
  * so ours are loaded here, the same steps: the clip by its number, the place, once into the pose. */
-void tm_newcar_middle(ppu_context* ctx, uint32_t v)
+void tm_newcar_middle(ppu_context* ctx, uint32_t v, float rear)
 {
     const uint32_t a = vm_read32(v + V_ANIMATOR), skel = a ? vm_read32(a + 8u) : 0; if (!skel || vm_read32(v + V_STATE) != 4u || !tm_newcar_body(v)) return;
     for (uint32_t side = 0; side < 2; side++) {
         const uint32_t q = a + 0x7B8u + 0x10u * side; if (!vm_read32(q + 4u)) {
             Frame f(ctx); const int32_t i = (int32_t)f.call(0x0067CB30u, skel, 41u + side); const uint32_t clip = i < 0 ? 0 : f.call(0x0067CC68u, skel, (uint32_t)i); if (!clip) return;
             f.call(0x006790B4u, q, clip); f.call(0x00676ED4u, skel, q, 0); fprintf(stderr, "[newcars] middle wheel %u of %08X springs\n", side, v); }
-        const uint32_t w = v + 0x59F0u + 0x330u + 2u * side * 0x160u; const float p = .5f * (tm_float(w) + tm_float(w + 0x160u)); tm_float(q + 8u, p < 0 ? 0 : p > 1 ? 1 : p); }
+        const uint32_t w = v + 0x59F0u + 0x330u + 2u * side * 0x160u; const float a_ = tm_float(w), b_ = tm_float(w + 0x160u), p = rear == .5f ? .5f * (a_ + b_) : (1 - rear) * a_ + rear * b_; tm_float(q + 8u, p < 0 ? 0 : p > 1 ? 1 : p); }
 }
 
 void tm_newcar_loader(ppu_context* ctx, uint32_t v, float d, int clip, float phase)      /* vehicle +0x54 (tm_newcars_special.cpp), every Mr. Slam, each frame */
 {
     const TmNewCar* c = tm_newcar_body(v); if (!c || c->entry->special != TM_SPECIAL_SLAM) return;
     /* One place for each vehicle. Vehicles go and new ones come at other addresses, match after match: a new one takes the place that has not been asked for the longest. */
-    struct Slot { uint32_t v, animator, asked; float t; bool said, moved; }; static Slot s_all[16]; static uint32_t s_asked; Slot* s = &s_all[0]; for (auto& q : s_all) if (q.v == v) { s = &q; break; } else if (q.asked < s->asked) s = &q;
+    struct Slot { uint32_t v, animator, asked; float t; bool said, moved; }; static Slot s_all[TM_DRIVERS]; static uint32_t s_asked; Slot* s = &s_all[0]; for (auto& q : s_all) if (q.v == v) { s = &q; break; } else if (q.asked < s->asked) s = &q;
     if (s->v != v || s->animator != vm_read32(v + V_ANIMATOR)) *s = Slot{ v, vm_read32(v + V_ANIMATOR) }; s->asked = ++s_asked;
     const Test& t = test(d); s->t += d; bool ok = true;
     if (t.on) { const float whole = 14; clip = t.clip; phase = t.place >= 0 ? t.place : s->t / whole - (float)(int)(s->t / whole); }

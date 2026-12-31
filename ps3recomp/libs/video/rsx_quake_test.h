@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_quake_test.h: for tests only (LD_QUAKE_TEST=<file>): a blow and a crack before the camera instead of the title's, out of words. Included by rsx_quake.h.
  * Places are feet ahead and to the right from where the camera stands when the file is read, again whenever it has changed.
  *   ground=-6.5: how far under the camera the road is     z=12.5: or its height in the world       kind=0: road, earth, sand, grass, stone      shade=0 seed=5

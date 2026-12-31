@@ -221,10 +221,23 @@ int  cellPad_stands_for(void);
 enum { PAD_DRIVE_CAR = 1, PAD_DRIVE_FLIES = 2, PAD_DRIVE_MOUSE_Y = 4, PAD_DRIVE_MOUSE_UP = 8 /* the view only: up, and back down to level */,
        PAD_DRIVE_RIDES = 16 /* the mouse steers something that flies, with the left stick */, PAD_DRIVE_AIMS = 32 /* through a sight: the wheel zooms */,
        PAD_DRIVE_LOOK = 64 /* the title turns the view with cellPad_mouse_look: sideways the mouse moves no right stick */,
-       PAD_DRIVE_DIRECT = 128 /* the title takes the mouse with cellPad_mouse_aim: it moves no stick at all */ };
+       PAD_DRIVE_DIRECT = 128 /* the title takes the mouse with cellPad_mouse_aim: it moves no stick at all */,
+       PAD_DRIVE_WATCH = 256 /* he only watches a match: the keys are s_watch_act's (cellPad.c), whatever his own map says */ };
+/* What somebody can do who watches: the words of input.cfg's lines watch.<key>= and watchpad.<button>= (cellPad.c, s_watch_act). From UP on: ways of the free camera; a controller has the first two of them, its stick the others. */
+enum { PAD_WATCH_NEXT, PAD_WATCH_PREV, PAD_WATCH_CAMERA, PAD_WATCH_FREE, PAD_WATCH_DIRECTOR, PAD_WATCH_MAP, PAD_WATCH_BOARD, PAD_WATCH_NAMES, PAD_WATCH_KILLS, PAD_WATCH_PLATE, PAD_WATCH_CLEAN, PAD_WATCH_KEYS, PAD_WATCH_FAST,
+       PAD_WATCH_UP, PAD_WATCH_DOWN, PAD_WATCH_FORWARD, PAD_WATCH_BACK, PAD_WATCH_LEFT, PAD_WATCH_RIGHT, PAD_WATCH_SLOW, PAD_WATCH_N };
 enum { PAD_ACT_GAS, PAD_ACT_REVERSE, PAD_ACT_BRAKE, PAD_ACT_TURN, PAD_ACT_TURBO, PAD_ACT_JUMP, PAD_ACT_FIRE, PAD_ACT_SIDEARM, PAD_ACT_PREV, PAD_ACT_NEXT, PAD_ACT_SPECIAL, PAD_ACT_TARGET, PAD_ACT_DETONATE, PAD_ACT_FLYUP, PAD_ACT_FLYDOWN,
        PAD_ACT_DASH /* no button: a flick of the controller (pad_more.h). The title's hook is never asked about it. */, PAD_ACT_TALK /* nor about this one: cellPad_talk_held */ };
 #define PAD_ACT_ASK 0xFFFFFFFFu
+/* What takes two buttons on the console, or none is there for, on one of its own. The hook is asked about the first two (its buttons); the others the program does itself, by cellPad_acts and cellPad_act_presses. */
+enum { PAD_ACT_REVTURBO = PAD_ACT_TALK + 1, PAD_ACT_DROP, PAD_ACT_REARVIEW, PAD_ACT_LIGHTS, PAD_ACT_DOORS, PAD_ACT_REARFREEZE, PAD_ACT_SUPERMINE, PAD_ACT_ABSORB, PAD_ACT_MAP };
+/* The actions (bit PAD_ACT_*) held on a port now, by key or by button, and how often each was pressed so far (a press shorter than a picture is not lost). Nothing in menus, on pages and in films. */
+u32 cellPad_acts(u32 port);
+u32 cellPad_act_presses(u32 port, int act);
+/* L3 alone, on this port now: 0 = it is something else, 1 = nothing to the title: it looks back at once, 2 = a short press means something: it looks back when it is held longer. Not asked with rear_view=0 or
+ * when a button has REARVIEW in input.cfg (cellPad_rear_default: 1 = neither). */
+extern int (*cellPad_rear_hook)(u32 port);
+int cellPad_rear_default(void);
 extern int (*cellPad_driving_hook)(void);
 /* input.cfg's pad.* lines count while the player drives; in menus every controller has its usual buttons. Of this port: 1 = he drives, 0 = a page is before him, a film or a scene plays. Without
  * this hook cellPad_driving_hook says it for all of them; without that one the lines always count. */
@@ -232,13 +245,16 @@ extern int (*cellPad_port_drives_hook)(u32 port);
 /* Something plays that CROSS skips: a key pressed freshly while the hook says its bit is CROSS then, and nothing else until it is let go. Keyboard only. */
 enum { PAD_SKIP_ENTER = 1, PAD_SKIP_ESC = 2 };
 extern int (*cellPad_skip_hook)(void);
-extern unsigned long long (*cellPad_action_hook)(int action, unsigned held_ms);
+extern unsigned long long (*cellPad_action_hook)(int action, unsigned held_ms, u32 port);
 /* 1 = a match is there, a paused one too: every controller stays with its player. 0: when port 0 has no controller, the next one a
  * button is pressed on takes it. Without the hook they always stay. */
 extern int (*cellPad_match_hook)(void);
 /* 1 = the right stick of this port turns a view now (flying, a turret): input.cfg's invert_right_y counts. In a car the stick back is
  * reverse. Without the hook it always counts. */
 extern int (*cellPad_view_hook)(u32 port);
+/* The title's own last word on the left stick of this port, as it goes to the title (0 to 255, 128 = the middle, 255 = right, back): for a controller, the keys and the mouse alike. Not while a page of
+ * the program has the pad. Called with every report, on whatever thread asks for it: no more than a few numbers. */
+extern void (*cellPad_left_stick_hook)(u32 port, u8* x, u8* y);
 /* The controller somebody played with on this port is gone. 1 = press START for him once (his match runs and can wait); the title tells him why. */
 extern int (*cellPad_lost_hook)(u32 port);
 /* What must not stay behind the program: its motors stand still. exit() and ps3_stop call it, a title's crash filter should. */
@@ -255,6 +271,7 @@ u32  cellPad_mic_presses(void);                          /* how often the microp
 void cellPad_mic_light(int on);                          /* its light: 1 = the microphone is off. Never called: left alone */
 void cellPad_mouse_move(int dx, int dy);                 /* raw mouse counts, from the window */
 void cellPad_mouse_wheel(int delta);                     /* WM_MOUSEWHEEL's */
+int  cellPad_mouse_notches(void);                        /* how far it was turned since the last call, + = away from the player: for somebody who watches, whose wheel is no key */
 int  cellPad_mouse_taken(void);
 int  cellPad_mouse_look(double* counts, double* way);    /* for a view the title turns itself, once a frame: how far to the right since the last call, times mouse_speed;
                                                             and how far in all directions. 0 = the mouse does something else (a controller plays, mouse_stick) */
@@ -266,6 +283,8 @@ const char* cellPad_key_name(int key);
 int  cellPad_key_down(int key);                          /* a key of the keyboard, for switches in tests */
 const char* cellPad_pad_name_for(u16 button, int driving);      /* the controller's button (its pad.* name) that gives a PS3 button while driving or in a menu */
 int  cellPad_pad_own(void);                              /* 1 = the player's own layout: the buttons while driving are not those of the menus */
+int  cellPad_pad_classic(void);                          /* 1 = some of it names PS3 buttons, not actions: it is meant for the title's classic layout */
+const char* cellPad_pad_name_doing(const char* to);      /* the controller's button with this action in input.cfg, "" = none */
 int  cellPad_prompt_kind(void);
 /* Talking to the other players while a button is held: a key (TALK in input.cfg) or a button of a controller (talk_button). The button keeps its own job: pressed for a moment it is itself, held longer it
  * is this one, and only while cellPad_talk_on is 1. cellPad_talk_arrows 1: BACK held with an arrow means something to the title, so the title gets both and nobody talks. held: from any thread, waits for nobody. key: the key for it while driving or in a menu, 0 = none; button: its pad.* name, "" = none. */
@@ -279,15 +298,26 @@ const char* cellPad_talk_button(void);
 #define CELL_PAD_UI_BUTTONS 0x10000
 typedef int (*cellPad_ui_hook_fn)(u32 port, u16 buttons, u8 left_x, u8 left_y);
 void cellPad_set_ui_hook(cellPad_ui_hook_fn fn);
+/* Somebody who only watches a match has buttons of his own: called with each report no page took, buttons: always the usual ones for what he wants (R1 the next player ...: s_watch_act), whatever key or button of his says it; sticks: left x, y, right x, y (128 = the middle), L2, R2 (255 = all the way). Non-zero: the title sees
+ * START and nothing else of it. */
+typedef int (*cellPad_watch_hook_fn)(u32 port, u16 buttons, const u8 sticks[6]);
+void cellPad_set_watch_hook(cellPad_watch_hook_fn fn);
 extern volatile int cellPad_keys_off;      /* 1: the keyboard is typing, it is no controller for now */
 void cellPad_config_reload(void);   /* input.cfg was changed: read it again */
 /* For a page that changes the keys. The lines of the map in use, the default one's too, as they stand in input.cfg ("drive.W=GAS"); 0 = there are no more. */
 int cellPad_key_line(int i, char* out, u32 cap);
+int cellPad_watch_line(int i, char* out, u32 cap);          /* the keys of one who watches: "watch.E=NEXT" */
+int cellPad_watch_pad_line(int i, char* out, u32 cap);      /* and his buttons, all 16: "RB=NEXT"; START is always the menu */
 unsigned cellPad_keys_sum(void);           /* another number when that map is another one */
 /* Which key is pressed: start = 1 once, then 0 with every report. What is down at the start, or while the game is not in front, counts only after it was let go;
  * ALT counts when it is let go and nothing else was pressed with it. 0 = none yet, > 0 the key (cellPad_key_name knows it), -1 = one without a name in input.cfg. */
 int cellPad_key_pressed(int start);
 int cellPad_key_held(int key);             /* the end of it: 1 = that key is still down, ask again */
+/* The same for the controller, for a page that changes its buttons: line i of the 16 ("LB=L1", "Y=DASH", "A=NONE"); the button pressed on any controller (its line's number + 1, 0 = none yet), start = 1 once;
+ * 1 = some button is still down. */
+int cellPad_pad_line(int i, char* out, u32 cap);
+int cellPad_pad_pressed(int start);
+int cellPad_pad_held(void);
 int cellPad_key_asked(void);               /* 1 = somebody asked for a key a moment ago: the keyboard is no controller, the mouse's buttons and wheel are answers */
 extern volatile unsigned cellPad_press;    /* held on port 0 (or the one it stands in for) beside what the player holds: low byte the first digital word, high byte the second (a click in the title's own menus) */
 extern volatile int cellPad_pointer;       /* 1: the mouse is a pointer on a page of the title's own, its left and right button and its wheel are no keys */

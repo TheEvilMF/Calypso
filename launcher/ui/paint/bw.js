@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // What the pages Paint, Brush, Wear and Flat share, on top of ui.js: palettes, a palette out of a picture, words for parts, candy with a depth, a new layer at once. Styles: bw.css
 import * as ui from './ui.js'; import { io } from './io.js'; import { pick as indices } from './engine/panels.js'; import { clean, newId } from './engine/doc.js';
 const { el, put } = ui; if (!document.querySelector('link[data-bw]')) { const l = Object.assign(el('link'), { rel: 'stylesheet', href: new URL('./bw.css', import.meta.url).href }); l.dataset.bw = 1; document.head.append(l); }

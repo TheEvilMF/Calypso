@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * PC SETTINGS, page DISPLAY: the screen the game is on and how its frames get there; the question after a change of the screen.
  */
@@ -66,11 +67,12 @@ struct Question : TmOver {
     void tick() override { tm_display_shown(rsx_live_draw_overlay_serial()); if (GetTickCount64() - drawn >= 200) tm_page_redraw(); }
 } s_question;
 }
+TmOver* tm_ask_page(void); TmOver* tm_name_page(void);      /* tm_ask.cpp, tm_name.cpp */
 TmOver* tm_question(void)
 {
     static bool was; const bool is = tm_display_asks(s_question.seconds, s_question.left, s_question.now, s_question.back);
     if (is && !was) s_question.yes = false;      /* GO BACK is marked: a press on a black screen goes back too */
-    was = is; return is ? &s_question : nullptr;
+    was = is; if (is) return &s_question; TmOver* const a = tm_ask_page(); return a ? a : tm_name_page();
 }
 
 static const TmPageRows display(TM_PAGE_DISPLAY, 0, [](Tab& t) {

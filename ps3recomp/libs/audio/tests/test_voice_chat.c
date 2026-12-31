@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * voice_chat.c as a whole, its two threads and its clocks, without a game, a net, a microphone or a loudspeaker: a file speaks, the packets go round to ourselves through a stand-in for np_vlan.c
  * (some lost, some twice), a thread asks for sound as the mixer does, and the voice heard is in another file.
@@ -10,7 +11,7 @@
 #include "../voice_chat.c"
 
 static np_vlan_side_fn s_fn; static volatile LONG s_packets, s_bytes, s_lose, s_button; static int s_bad;
-void np_vlan_voice_handler(np_vlan_side_fn fn) { s_fn = fn; }
+void np_vlan_side_to(uint8_t letter, np_vlan_side_fn fn) { if (letter == NP_VLAN_VOICE) s_fn = fn; }
 int  np_vlan_side(const uint8_t ip[4], const void* data, uint32_t len)
 {
     static uint32_t dice = 1; dice = dice * 1664525u + 1013904223u; InterlockedIncrement(&s_packets); InterlockedExchangeAdd(&s_bytes, (LONG)len); const np_vlan_side_fn fn = s_fn; if (!fn) return 0;

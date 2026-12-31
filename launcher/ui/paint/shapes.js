@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Nine plain shapes, computed by the engine, so they are sharp at every size. id, name, kind, p = numbers of engine/shaders.js SHAPE_FS, rows = what can be set: [label, which p, least, most, step, how it is shown].
 const n = v => String(Math.round(v)), svg = b => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g fill="#efe5d8">${b}</g></svg>`), rep = (k, f) => Array.from({ length: k }, (_, i) => f(i)).join('');
 const star = (k, r, cx = 50, cy = 52, R = 44) => `<polygon points="${Array.from({ length: k * 2 }, (_, i) => { const a = i * Math.PI / k - Math.PI / 2, q = i % 2 ? R * r : R; return (cx + Math.cos(a) * q).toFixed(1) + ',' + (cy + Math.sin(a) * q).toFixed(1); }).join(' ')}"/>`;

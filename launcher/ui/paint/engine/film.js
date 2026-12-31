@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Pearl and colour shift whose colours the player picks. Such a layer (or the base) carries `film` beside the finish 'pearl' or 'flip'; without `film` those two stay exactly what they were in older designs, and an older Paint Shop,
 // which does not know the field, shows its own pearl and flip.
 //   film = { b, c: '#rrggbb', amount, glitter: 0..1 }      colour shift: the layer's own colour is what is seen straight on, b half way round, c at the edge.   pearl: b lies over the layer's own colour, c = b

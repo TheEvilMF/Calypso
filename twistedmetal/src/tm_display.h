@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 #pragma once
 /*
  * The screen the game is on and the rate it runs at while the game covers it: changes, the question KEEP IT?, the way back

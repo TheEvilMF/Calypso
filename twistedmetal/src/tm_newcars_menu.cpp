@@ -1,18 +1,22 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The new cars in the menus: lists, order, texts, portraits, and the car that stands there with its driver. BCUS98106 1.06.
  *
  * The pages know a car by its number - 900. How long the lists are, the limits and the tables of names, portraits and tips are ours: TM_ROW_* in tm_newcars.h, up to 128 rows (numbers in the program's code: tools/post_lift.py).
- * The 3D world of the menus keeps its cars in some forty tables of 25 rows that touch each other. Cars 3, 11, 7 .. have no model there, so their rows are lent to ours (show in tm_newcars_list.h): the models in ui/<file>.psarc
- * carry the numbers 903, 911, 907 .., and whoever goes to these tables with a row of ours is sent to that one. Everybody else keeps seeing his own. There is room for seven; a car without a place, or whose model does not come, stands there
- * as his lender: name, portrait, ratings and texts are his own.
+ * The 3D world of the menus keeps its cars in some forty tables of 25 rows that touch each other. Cars 3, 11, 7 .. have no model there, so their rows are lent to ours, to each when somebody looks at him (tm_newcars_show.cpp): whoever goes to
+ * these tables with a row of ours is sent to that one. Everybody else keeps seeing his own. A car whose model is not there leaves an empty place, never another car.
  */
 #include <atomic>
 #include <chrono>
 #include <cstring>
 #include <mutex>
 #include "tm_newcars.h"
+#include "tm_cage_page.h"
+#include "tm_sky_rows.h"
 #include "tm_newcars_art.h"
 #include "tm_newcars_hatch.h"
+#include "tm_newcars_show.h"
+#include "tm_watch.h"
 
 #define LIFTED(X) void func_##X##_lifted(ppu_context*)
 #define ORIGINAL(X) do { func_##X##_lifted(ctx); drain(ctx); } while (0)
@@ -23,7 +27,8 @@ constexpr uint32_t LOOKS_AT = 0x00F525E4u;      /* the car each of the four play
 
 uint32_t r(const ppu_context* ctx, int i) { return (uint32_t)ctx->gpr[i]; }
 uint32_t row_of_lender(uint32_t car) { const TmNewCar* c = tm_newcar(900u + car); return c ? c->lender - 900u : car; }
-uint32_t row_of(uint32_t car) { const uint32_t k = tm_newcar_k(900u + car); return k < TM_NEWCARS_MOST ? tm_newcar_menu_row(k) : car; }
+bool s_lent;      /* a row stands there where otherwise the car does: 6 and 16 are rows of the shelf and cars of ours, too */
+uint32_t row_of(uint32_t car) { if (s_lent) return car; const uint32_t k = tm_newcar_k(900u + car); return k < TM_NEWCARS_MOST ? tm_show_row(k) : car; }
 void copy(uint32_t to, uint32_t from, uint32_t bytes) { for (uint32_t i = 0; i < bytes; i += 4) vm_write32(to + i, vm_read32(from + i)); }
 uint32_t left_in(uint32_t stack) { return vm_read32(stack + 0x10u) - vm_read32(stack + 4u); }      /* free bytes of a MemoryStack */
 uint32_t text8(uint32_t at, const char* a, const char* b, const char* c) { uint32_t n = at; for (const char* s : { a, b, c }) while (*s) vm_write8(n++, (uint8_t)*s++); vm_write8(n, 0); return at; }
@@ -39,15 +44,15 @@ uint32_t text_at(bool trans, uint32_t id) { const uint32_t k = key(trans, id); f
 /* ---- a player looks at the lent row for the time of one call ---- */
 struct Lent {
     uint32_t a, own;
-    explicit Lent(uint32_t player) : a(LOOKS_AT + 4u * (player & 3u)), own(player < 4u ? vm_read32(a) : 0) { if (row_of(own) != own) vm_write32(a, row_of(own)); else own = 0; }
-    ~Lent() { if (own) vm_write32(a, own); }
+    explicit Lent(uint32_t player) : a(LOOKS_AT + 4u * (player & 3u)), own(player < 4u ? vm_read32(a) : 0) { if (const uint32_t row = row_of(own); row != own) vm_write32(a, row), s_lent = true; else own = 0; }
+    ~Lent() { if (own) vm_write32(a, own), s_lent = false; }
     Lent(const Lent&) = delete;
 };
 
 /* Minion's driver stands in the open hatch (tm_newcars_hatch.cpp). `row` = place in the 3D world of the menus */
-bool in_the_hatch(uint32_t row) { return row == tm_newcar_menu_row(TM_MINION_K) && tm_newcar_there(TM_MINION); }
+bool in_the_hatch(uint32_t row) { const TmNewCar* c = tm_newcar(tm_newcar_type(tm_show_car(row))); return c && c->files && c->like == TM_MINION_K; }
 
-uint32_t s_own[4];      /* the same for the second half of a frame: tm_newcars_menu_row .. the end of 3D0CE0 */
+uint32_t s_own[4], s_row[4];      /* the same for the second half of a frame: tm_newcars_menu_row .. the end of 3D0CE0 */
 
 /* ---- where he stands in the menus ---- */
 /* From his entry (tm_newcars_list.h: TmNewCarStand). */
@@ -58,46 +63,7 @@ const struct { uint32_t at, size; } k_table[] = { { PLACE, 0x14 }, { 0x017B65DCu
 /* ---- lists of cars ---- */
 uint32_t s_list[32]; unsigned s_lists;      /* those made here; a page that is gone leaves its address behind until somebody else gets it */
 
-/* ---- the models of the menus ---- */
-constexpr uint32_t GLOBAL = 0x017DFC90u /* memory that lives as long as the program */, UI_WORLD = 0x014E64D4u, LOADING = 0x00F485E0u /* the world that is being loaded */, VIDEO = UI_WORLD + 0x12Cu;
-constexpr uint32_t W_FILES = 0x100u /* {records, count, ..} */, W_IN = 0x3FCu /* 1: all is read */, W_PROGRESS = 0x400u, W_SIZE = 0x404u, FILE_SIZE = 0x2Cu, LIST_MAX = 40;
-constexpr uint32_t PLACES = 7 /* cars with a place of their own: 3 6 7 11 16 22 23 */, HEAD = (PLACES * W_SIZE + LIST_MAX * FILE_SIZE + 0x7Fu) & ~0x7Fu;      /* of our piece of memory: a small world record for each place, then the joined list; behind it the MemoryStack for the files */
-uint32_t s_piece, s_size, s_moved; const TmNewCar* s_at[PLACES] /* who gets a model */; bool s_wait; std::chrono::steady_clock::time_point s_since;
-uint32_t record(uint32_t i) { return s_piece + i * W_SIZE; }
-
-/* The archives of ours are asked for; false: there are none, or no room. They lie in a piece of our own: "UI World Main" has 2 MB left, theirs are more, and a stack that runs over writes into the sounds. */
-bool order_models(ppu_context* ctx)
-{
-    uint32_t main = 0, video = 0, n = 0; for (const TmNewCar*& c : s_at) c = nullptr;
-    for (uint32_t k = 0; k < tm_newcars_n; k++) if (const TmNewCar* c = tm_newcar(tm_newcar_type(k)); c->show != ~0u) { if (n == PLACES) { tm_newcar_no_model(k, "all places are taken"); continue; } s_at[n++] = c; main += c->ui_main + 0x10000u; video += c->ui_video + 0x100u; }
-    Frame f(ctx); for (uint32_t k = 0; k < tm_newcars_n; k++) f.call(0x00084A38u, tm_newcar_type(k), 0);      /* the node that takes his paint: none until his new model is there */
-    if (!n) return false;
-    const auto out = [&](const char* why) { for (const TmNewCar*& c : s_at) if (c) { tm_newcar_no_model(c->k, why); c = nullptr; } return false; };
-    if (!s_piece) {
-        if (left_in(GLOBAL) < main + HEAD + 0x100000u) return out("no room for his model");
-        s_size = main + HEAD; s_piece = f.call(0x004ED728u, GLOBAL, s_size, 0x80u, vm_read32(GLOBAL + 0x1Cu), 0); }
-    if (left_in(VIDEO) < video) return out("no room for his pictures");
-    for (uint32_t i = 0; i < HEAD; i += 4) vm_write32(s_piece + i, 0);
-    f.call(0x004ED9FCu, TM_NC_UISTACK, s_piece + HEAD, s_size - HEAD, vm_read32(UI_WORLD + 0x10Cu + 0x1Cu));
-    for (uint32_t i = 0; i < n; i++) f.call(0x0036D33Cu, text8(record(i), "ui/", s_at[i]->file, ""), TM_NC_UISTACK, VIDEO, record(i), 0x00F11150u, 0x00F11158u);      /* the program's own two: "it is in" and "so far" of a world */
-    s_moved = 0; s_since = std::chrono::steady_clock::now(); return true;
-}
-bool models_in()      /* or nothing has moved for ten seconds: a file that is not whole says nothing at all */
-{
-    uint32_t moved = 0; bool all = true;
-    for (uint32_t i = 0; i < PLACES; i++) if (s_at[i]) { const uint8_t in = vm_read8(record(i) + W_IN); all &= in != 0; moved = moved * 31u + vm_read32(record(i) + W_PROGRESS) + in; }
-    const auto now = std::chrono::steady_clock::now(); if (moved != s_moved) s_moved = moved, s_since = now;
-    return all || now - s_since > std::chrono::seconds(10);
-}
-void join_models()      /* one list of files: what follows makes one world of it, and it goes with it */
-{
-    const uint32_t to = s_piece + PLACES * W_SIZE; uint32_t n = 0;
-    const auto add = [&](uint32_t world) { const uint32_t from = vm_read32(world + W_FILES), m = vm_read32(world + W_FILES + 4u); if (n + m > LIST_MAX) return false; copy(to + n * FILE_SIZE, from, m * FILE_SIZE); n += m; return true; };
-    const bool fits = add(UI_WORLD);
-    for (uint32_t i = 0; i < PLACES; i++) if (s_at[i]) { const char* why = !vm_read8(record(i) + W_IN) ? "it did not come" : !fits || !add(record(i)) ? "the menus' list of files is full" : nullptr; if (why) tm_newcar_no_model(s_at[i]->k, why); }
-    if (!fits) return;
-    vm_write32(UI_WORLD + W_FILES, to); vm_write32(UI_WORLD + W_FILES + 4u, n);
-}
+constexpr uint32_t UI_WORLD = 0x014E64D4u, LOADING = 0x00F485E0u /* the world that is being loaded */, W_IN = 0x3FCu /* 1: all is read */; bool s_wait;
 }   // namespace
 
 /* ---- texts ---- */
@@ -110,11 +76,19 @@ void tm_text_add(const char* set, uint32_t id, const char16_t* text)
     uint32_t i = place_of(k); while (s_text[i].key.load(std::memory_order_relaxed) && s_text[i].key.load(std::memory_order_relaxed) != k) i = (i + 1) % TEXTS;
     s_text[i].at.store(at, std::memory_order_release); if (!s_text[i].key.exchange(k, std::memory_order_acq_rel)) s_texts++;
 }
+uint32_t tm_text_own(const char16_t* text)      /* without a number: where it stands in the title's memory */
+{
+    const std::lock_guard<std::mutex> hold(s_text_mx); uint32_t n = 0; while (text[n++]) {} if (s_room + 2u * n > TM_NC_TEXTS_END) { fprintf(stderr, "[newcars] no room for a text\n"); fflush(stderr); return TM_NC_TEXTS; }
+    const uint32_t at = s_room; s_room += 2u * n; for (uint32_t j = 0; j < n; j++) vm_write16(at + 2u * j, (uint16_t)text[j]); return at;
+}
 LIFTED(0035AE68);
 void func_0035AE68(ppu_context* ctx)      /* (name of the set, number) -> UTF-16. The names of the sets stand in many places: compared by letters */
 {
     uint32_t id = r(ctx, 4); const uint32_t set = r(ctx, 3), four = vm_read32(set);
     const bool trans = four == 0x7472616Eu && vm_read16(set + 4u) == 0x7300u, notrans = four == 0x6E6F7472u && vm_read32(set + 4u) == 0x616E7300u;
+    if (trans) ctx->gpr[4] = id = tm_watch_words(id);      /* who has won, said to somebody who only watches */
+    if (trans && (id == 0x102u || id == 0x103u || id == 0x27Au)) if (const uint32_t at = tm_cage_text((uint32_t)ctx->lr, id)) { ctx->gpr[3] = at; return; }      /* DEATH MATCH: it may be ELECTRIC CAGE */
+    if (trans && !id && tm_sky_rows_here((uint32_t)ctx->lr)) tm_sky_rows_build(ctx);      /* a page GAME SETUP has all its rows: TIME OF DAY and WEATHER behind them */
     if (trans || notrans) if (const uint32_t at = text_at(trans, id)) { ctx->gpr[3] = at; return; }
     if (trans && id - TM_TEXT_SPECIAL < 25u) ctx->gpr[4] = id = 9903u + (id - TM_TEXT_SPECIAL);      /* the pages ask under numbers with room for 128 rows: the game's own 25 stand where they always did */
     else if (trans && id - TM_TEXT_TIPS < 250u) ctx->gpr[4] = id = 17000u + (id - TM_TEXT_TIPS);
@@ -171,17 +145,14 @@ void func_0018306C(ppu_context* ctx)      /* at the start: single pictures. The 
 
 /* ---- the 3D world of the menus ---- */
 
-/* How fast the wheels turn on the vehicle page, turns a second (4CD9B0): the numbers of rows 0 to 21 stand in its code, for the rows of the bosses without wheels it reads 24 zeros that nobody else uses.
- * So Minion's tires stood still there. Slowly enough that his 24 lugs do not seem to stand or to run backwards at 120 pictures a second. */
-constexpr uint32_t WHEELS_TURN = 0x017DA5B0u; constexpr float TURNS = -2.4f;
-
 LIFTED(003D5BD0);
-void func_003D5BD0(ppu_context* ctx)      /* fills the tables: where each car stands, where from it is seen */
+void func_003D5BD0(ppu_context* ctx) { ORIGINAL(003D5BD0); tm_show_places(); }      /* fills the tables: where each car stands, where from it is seen */
+void tm_show_stand(uint32_t k, uint32_t row, bool he_is_there)
 {
-    ORIGINAL(003D5BD0);
-    for (uint32_t k = 0; k < tm_newcars_n; k++) {
-        const TmNewCar& c = *tm_newcar(tm_newcar_type(k)); const TmNewCarStand& s = c.entry->stand; const uint32_t row = c.entry->show; if (!row || c.test) continue;      /* only who has a place of his own */
-        for (const auto& t : k_table) copy(t.at + t.size * row, t.at + t.size * s.like, t.size);
+    const TmNewCar& c = *tm_newcar(tm_newcar_type(k)); static const TmNewCarStand none = {}; const TmNewCarStand& s = c.entry ? c.entry->stand : none; const bool own = s.driver_size > 0; const uint32_t like = own ? s.like : c.lender - 900u;
+    for (const auto& t : k_table) copy(t.at + t.size * row, t.at + t.size * like, t.size);
+    const uint8_t arm = own ? s.arm : vm_read8(0x00F52384u + like); vm_write8(TM_ROW_POSE + row, arm); vm_write8(0x00F52384u + row, arm);
+    if (own) {      /* a car nobody has measured yet stands where his lender does */
         for (const auto& t : k_table) if (s.away != 1.f && t.size == 0x18u && t.at != FACE) for (uint32_t i = 0; i < 3; i++) {
             const float seen = tm_float(PLACE + 0x14u * s.like + 4u * i); tm_float(t.at + 0x18u * row + 4u * i, s.place[i] + (tm_float(t.at + 0x18u * s.like + 4u * i) - seen) * s.away); }
         if (s.cams) { uint32_t n = 0; for (const auto& t : k_table) if (t.size == 0x18u && t.at != FACE) { for (uint32_t i = 0; i < 3; i++) tm_float(t.at + 0x18u * row + 4u * i, s.cams[n][i]); n++; } }
@@ -191,15 +162,21 @@ void func_003D5BD0(ppu_context* ctx)      /* fills the tables: where each car st
             tm_float(PLACE + 0x14u * row + 4u * i, s.place[i]); tm_float(DRIVER + 0xCu * row + 4u * i, s.driver[i]); tm_float(FACE + 0x18u * row + 4u * i, s.driver[i] + before * bigger); }
         if (bigger < .95f) tm_float(FACE + 0x18u * row, tm_float(FACE + 0x18u * row) + .2f);      /* straight away from his face (it looks along -x): so near to a small driver the picture's near limit cut the nose off in the main menu. Tried in the running game */
         tm_float(DRIVER_SIZE + 4u * row, s.driver_size);
-        if (row == 22u || row == 23u) tm_float(WHEELS_TURN + 4u * row, TURNS);
-        if (row == tm_newcar_menu_row(TM_MINION_K)) {      /* he stands upright: camera 0 as for the game's car whose driver does */
+        if (c.like == TM_MINION_K) {      /* he stands upright: camera 0 as for the game's car whose driver does */
             copy(0x00F52420u + 0x10u * row, 0x00F52420u + 0x10u * MINION_FACE, 0x10);      /* where the flame of Sweet Tooth's man burns: for the seated ones .35 ft lower, over his face */
             copy(FACE + 0x18u * row, FACE + 0x18u * MINION_FACE, 0x18); const float as = s.driver_size / tm_float(DRIVER_SIZE + 4u * MINION_FACE);
             for (uint32_t i = 0; i < 3; i++) tm_float(FACE + 0x18u * row + 4u * i, s.driver[i] + as * (tm_float(FACE + 0x18u * MINION_FACE + 4u * i) - tm_float(DRIVER + 0xCu * MINION_FACE + 4u * i))); } }
+    if (!he_is_there) tm_float(DRIVER + 0xCu * row + 8u, tm_float(DRIVER + 0xCu * row + 8u) - 500.f);      /* nobody sits in the air while his car is on its way */
+}
+uint32_t tm_show_beside(uint32_t car, int steps)
+{
+    static uint8_t order[TM_ROWS]; static const uint32_t n = ring(order);
+    for (uint32_t i = 0; i < n; i++) if (order[i] == car) return order[((int)(i + n) + steps) % (int)n];
+    return car;
 }
 LIFTED(003D95DC); LIFTED(003D9B9C); LIFTED(003CFF90); LIFTED(003D9918); LIFTED(003D0CE0);
-void func_003D95DC(ppu_context* ctx) { ctx->gpr[5] = row_of(r(ctx, 5) & 0xFFu); ORIGINAL(003D95DC); }      /* (ui, ., car): show him and nobody else */
-void func_003D9B9C(ppu_context* ctx) { ctx->gpr[5] = row_of(r(ctx, 5) & 0xFFu); ORIGINAL(003D9B9C); }      /* (ui, ., car, player): the same in one part of a split screen */
+void func_003D95DC(ppu_context* ctx) { const uint32_t car = r(ctx, 5) & 0xFFu, row = row_of(car); ctx->gpr[5] = row; ORIGINAL(003D95DC); tm_show_asked(4, car); }      /* (ui, ., car): show him and nobody else */
+void func_003D9B9C(ppu_context* ctx) { const uint32_t car = r(ctx, 5) & 0xFFu; const uint32_t part = r(ctx, 6); ctx->gpr[5] = row_of(car); ORIGINAL(003D9B9C); if (part < 4u) tm_show_asked(part, car); }      /* (ui, ., car, player): the same in one part of a split screen */
 void func_003CFF90(ppu_context* ctx) { const Lent row(r(ctx, 5)); ORIGINAL(003CFF90); }                     /* (which, ., player): another camera */
 void func_003D9918(ppu_context* ctx)      /* (ui, ., player): the state of his side arm's switch. It writes through the pointer without looking */
 {
@@ -210,13 +187,15 @@ void func_003D9918(ppu_context* ctx)      /* (ui, ., player): the state of his s
 /* Every frame of the menus. It begins with the pages, and they compare what a player looks at with what he has chosen: for them it has to stay as it is. Behind them, from tm_newcars_menu_row on, only the tables ask. */
 void tm_newcars_menu_row(ppu_context* ctx)
 {
-    for (uint32_t p = 0; p < 4; p++) if (const uint32_t a = LOOKS_AT + 4u * p, car = vm_read32(a); row_of(car) != car) { s_own[p] = car; vm_write32(a, row_of(car)); }
+    const uint32_t views = [&] { Frame f(ctx); return f.call(0x006C0754u); }();      /* the others look at nothing, and take nobody's place */
+    for (uint32_t p = 0; p < 4 && p < views; p++) { const uint32_t a = LOOKS_AT + 4u * p, car = vm_read32(a), row = row_of(car); if (row != car) { s_own[p] = car; s_row[p] = row; vm_write32(a, row); } }
+    s_lent = true;
     bool stands[4]; for (uint32_t p = 0; p < 4; p++) stands[p] = in_the_hatch(vm_read32(LOOKS_AT + 4u * p)); tm_newcar_hatch(ctx, stands);
 }
 void func_003D0CE0(ppu_context* ctx)
 {
-    ORIGINAL(003D0CE0); tm_newcars_menu_paints(ctx);
-    for (uint32_t p = 0; p < 4; p++) if (const uint32_t a = LOOKS_AT + 4u * p; s_own[p]) { if (vm_read32(a) == row_of(s_own[p])) vm_write32(a, s_own[p]); s_own[p] = 0; }
+    tm_show_frame(ctx); ORIGINAL(003D0CE0); s_lent = false; tm_newcars_menu_paints(ctx);
+    for (uint32_t p = 0; p < 4; p++) if (const uint32_t a = LOOKS_AT + 4u * p; s_own[p]) { if (vm_read32(a) == s_row[p]) vm_write32(a, s_own[p]); s_own[p] = 0; }
 }
 LIFTED(003D3978);
 void func_003D3978(ppu_context* ctx)      /* the world is new: every car is painted, first the one that is looked at. Ours too: a page says LOADING CUSTOM PAINT until its car is done */
@@ -225,14 +204,14 @@ void func_003D3978(ppu_context* ctx)      /* the world is new: every car is pain
     ORIGINAL(003D3978); tm_newcar_hatch_new();
     Frame f(ctx); for (uint32_t k = 0; k < tm_newcars_n; k++) if (own_row(k) != first && tm_newcar_there(tm_newcar_type(k))) f.call(0x003D354Cu, own_row(k), 0);
 }
-/* A world's files are read, then it is built: comes every frame until then (r3 = 1: again). The game's own archive first, so all of it keeps its place; then ours, then both lists as one. */
+/* A world's files are read, then it is built: comes every frame until then (r3 = 1: again). The game's own archive first, so all of it keeps its place; then the car that is looked at, so that he stands there from the first picture on. */
 LIFTED(0020F198);
 void func_0020F198(ppu_context* ctx)
 {
     if (vm_read32(LOADING) == UI_WORLD) {
         const bool in = vm_read8(UI_WORLD + W_IN) != 0;
-        if (in ? order_models(ctx) : s_wait && !models_in()) { if (in) { s_wait = true; vm_write8(UI_WORLD + W_IN, 0); } ctx->gpr[3] = 1; return; }      /* the waiting picture stands as long as W_IN is 0 */
-        if (!in && s_wait) { join_models(); vm_write8(UI_WORLD + W_IN, 1); }
+        if (in ? tm_show_begin(ctx) : s_wait && !tm_show_begun()) { if (in) { s_wait = true; vm_write8(UI_WORLD + W_IN, 0); } ctx->gpr[3] = 1; return; }      /* the waiting picture stands as long as W_IN is 0 */
+        if (!in && s_wait) vm_write8(UI_WORLD + W_IN, 1);
         s_wait = false; }
     ORIGINAL(0020F198);
 }
@@ -244,6 +223,6 @@ void tm_newcars_menu_start(void)
     for (uint32_t k = 0; k < TM_NEWCARS_MOST; k++) if (const TmNewCar* c = tm_newcar(tm_newcar_type(k))) {
         const uint32_t row = own_row(k), lender = c->lender - 900u; tm_text_add("notrans", 1000u + row, c->name);
         const uint32_t drawn = c->like < sizeof k_newcar_special / sizeof *k_newcar_special ? c->like : ~0u; uint32_t n = 0; if (drawn != ~0u) { tm_text_add("trans", TM_TEXT_SPECIAL + row, k_newcar_special[drawn]); while (n < 4 && k_newcar_tip[drawn][n]) { tm_text_add("trans", TM_TEXT_TIPS + 10u * row + n, k_newcar_tip[drawn][n]); n++; } }
-        if (c->files && !c->ui_main && c->entry->show && !c->test) { fprintf(stderr, "[newcars] %s has no model for the menus (ui/%s.psarc): they show car %u\n", c->file, c->file, c->lender); fflush(stderr); }
-        vm_write32(TM_ROW_TIPS + 4u * row, drawn != ~0u ? n : vm_read32(0x00F45034u + 4u * lender)); vm_write8(TM_ROW_POSE + row, c->show != ~0u ? c->entry->stand.arm : vm_read8(0x00F52384u + lender)); if (c->show != ~0u) vm_write8(TM_ROW_POSE + c->show, c->entry->stand.arm), vm_write8(0x00F52384u + c->show, c->entry->stand.arm); }
+        if (c->files && !c->ui_main) { fprintf(stderr, "[newcars] %s has no model for the menus (ui/%s.psarc): his place stays empty\n", c->file, c->file); fflush(stderr); }
+        vm_write32(TM_ROW_TIPS + 4u * row, drawn != ~0u ? n : vm_read32(0x00F45034u + 4u * lender)); vm_write8(TM_ROW_POSE + row, c->entry && c->entry->stand.driver_size > 0 ? c->entry->stand.arm : vm_read8(0x00F52384u + lender)); }
 }

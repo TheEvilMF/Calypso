@@ -8,6 +8,8 @@ const PARTS = [      // name, what for, who made it, license; a fifth word: only
   ['NVAPI', 'NVIDIA Reflex', 'NVIDIA', 'MIT'],
   ['envytools', 'the PS3\u2019s picture memory', 'Marcelina Ko\u015bcielnicka', 'MIT'],
   ['NVIDIA DLSS', 'calm edges on GeForce RTX', '\u00a9 NVIDIA Corporation. NVIDIA RTX\u2122', 'NVIDIA RTX SDKs License', 'dlss'],
+  ['ReShade', 'DLSS 5', 'Patrick Mours', 'BSD 3-Clause', 'dlss5'],
+  ['RenoDX, its DLSS 5 add-on', 'DLSS 5', 'Carlos Lopez Jr., Yukikaze20170315 and contributors', 'MIT', 'dlss5'],
   ['AMD FSR', 'calm edges on every card', '\u00a9 Advanced Micro Devices, Inc.', 'AMD\u2019s license', 'fsr'],
   ['Intel XeSS', 'calm edges, best on Intel', '\u00a9 2025 Intel Corporation', 'Intel Simplified Software', 'xess'],
   ['ATRAC3 decoder', 'the game\u2019s sound', 'FFmpeg, PPSSPP', 'LGPL 2.1'],
@@ -31,6 +33,7 @@ addPage('credits', {
       <h4>Twisted Metal</h4>
       <p>The game was made by Eat Sleep Play and published by Sony Computer Entertainment in 2012. You play it from your own disc.</p>
       <p class="note">Calypso is made by fans, the Calypso team, not by these companies.</p>
+      <p class="note">It is free to play, and free mods are welcome. Copying, changing, sharing or selling it otherwise needs the team\u2019s written permission.</p>
       <p id="crLic" hidden><span class="lnk" data-act="open:licenses">All licenses</span></p>
     </div>`,
   draw() {

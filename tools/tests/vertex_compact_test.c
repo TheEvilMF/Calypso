@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The compact vertex fetch against an older version of itself: every output bit, random draws, then a timing of the
  * draws Twisted Metal's particles are made of. Build: tools\tests\vertex_compact_test.bat <old rsx_vertex_compact.c> */
 #define rsx_vertex_decode_element o_decode_element

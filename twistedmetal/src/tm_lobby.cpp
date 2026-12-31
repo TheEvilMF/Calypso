@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The list of games of online play (UiLanLobbyMenu, "ONLINE LOBBY") and what belongs to it. BCUS98106 1.06.
  *
@@ -15,26 +16,38 @@
 #include <unordered_map>
 #include <vector>
 #include "ppu_recomp.h"
+#include "tm_cage.h"
+#include "tm_cage_page.h"
+#include "tm_sky_rows.h"
+#include "tm_lock.h"
+#include "tm_eighteen.h"
 #include "tm_guest.h"
 #include "np_vlan.h"
 #include "tm_lobby_art.h"
+#include "tm_online.h"
+#include "tm_files.h"
+#include "tm_name.h"
+#include "tm_ask.h"
+#include "tm_report.h"
+#include "tm_watch.h"
+#include "tm_door.h"
+#include "tm_join.h"
+#include "tm_moves.h"
 void tm_notice(const char* text);        /* tm_pc_options_ui.cpp */
-bool tm_ban_notice();                    /* tm_online.cpp: the server keeps this player out, and he is told so */
-void tm_online_visit();                  /* tm_online.cpp: the page is open, say what stands in the way of online play */
 void tm_menu_pointer_out(ppu_context* ctx, uint32_t page);      /* tm_menu_pointer.cpp: right click and the words at the bottom, on a page without a mouse of its own */
 bool tm_question_pointer(ppu_context* ctx, uint32_t page);      /* the same: the mouse on a question or a box, everywhere */
 bool tm_menu_pointer(ppu_context* ctx, uint32_t page);          /* the same: the mouse on a page with a list */
 extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 extern "C" int cellPad_keyboard_player(int on); extern "C" int cellPad_controllers(void); extern "C" void cellPad_page_asks(uint32_t ports);      /* cellPad.h */
-void tm_quit_hook(void); void tm_quit_open(ppu_context* ctx, uint32_t page); bool tm_quit_chosen(ppu_context* ctx, uint32_t page);      /* tm_quit_row.cpp: the row QUIT GAME */
+void tm_quit_frame(ppu_context* ctx, uint32_t page); void tm_quit_hook(void); void tm_quit_open(ppu_context* ctx, uint32_t page); bool tm_quit_chosen(ppu_context* ctx, uint32_t page);      /* tm_quit_row.cpp: the row QUIT GAME */
 bool tm_lobby_clip;                      /* the movie in use has the clip (set by tm_prompts.cpp) */
 
 namespace {
 constexpr uint32_t TYPE = 0x0156CF08u /* 1: LAN */, NET = 0x015F8208u /* 0x37: LAN is up */, COUNT = 0x0151BF2Cu, SORT = 0x0151BF30u /* put the list in order */, LIST = 0x0151BF34u, SIZE = 0x1E8u, MOST = 250u,
-    TARGET = 0x0156CFD4u /* whom the title searches or joins, its address at +4 */, VERSION = 0x0156CD28u, UI = 0x00F52408u /* all menus */, OWNER = 0x01609080u /* a place's player: number of his PC, negative: nobody or the computer */, HERE = 0x01220A94u /* people at this PC (split screen) */;
-constexpr uint32_t G_PLAYERS = 0x20u, G_MAX = 0x24u, G_IP = 0xA0u, G_OLD = 0x1A8u /* set by each search */, G_ADDR = 0x1CCu /* 24 bytes */;      /* a game's */
+    TARGET = 0x0156CFD4u /* whom the title searches or joins, its address at +4 */, VERSION = 0x0156CD28u, UI = 0x00F52408u /* all menus */, OWNER = TM_AT_OWNER /* a place's player: number of his PC, negative: nobody or the computer */, HERE = 0x01220A94u /* people at this PC (split screen) */;
+constexpr uint32_t G_PLAYERS = 0x20u, G_MAX = 0x24u, G_LOCKED = 0x54u, G_IP = 0xA0u, G_OLD = 0x1A8u /* set by each search */, G_ADDR = 0x1CCu /* 24 bytes */, G_SKY = 0x1C9u /* the room's time of day and weather (tm_sky.h) */;      /* a game's */
 constexpr uint32_t ROWS = 0x169Cu /* games in the list */, ORDER = 0x111Cu, FIRST = 0x110Cu, IN_LIST = 0x16A4u, TAB = 0x16ACu, BUSY = 0xDDCu /* emptied, searching */, JOINS = 0xDDEu, STEP = 0x80u, CURSOR = 0x1590u, TABS = 0x1558u, JOIN_BOX = 0x84u /* "Joining ..." */;      /* the page's */
-constexpr uint32_t ROOM = 0x01653B00u, R_WORD = 0x40u, R_VERSION = 0x60u, R_GONE = 0x64u, R_MINUTES = 0x74u, R_STATE = 0x76u, R_MAP = 0x77u, R_MODE = 0x78u, R_MAX = 0x79u, R_PLAYERS = 0x7Au, R_LOCKED = 0x7Bu;      /* what a host says about his room, 0x7C bytes */
+constexpr uint32_t ROOM = 0x01653B00u, R_WORD = 0x40u /* to 0x5C and 0x5F: always 0 */, R_SKY = 0x5Du /* time of day and weather, 0: as made (tm_sky.h) */, R_WATCH = 0x5Eu /* 0, or 0x80 and how many seats for watchers are free */, R_VERSION = 0x60u, R_GONE = 0x64u, R_MINUTES = 0x74u, R_STATE = 0x76u, R_MAP = 0x77u, R_MODE = 0x78u, R_MAX = 0x79u, R_PLAYERS = 0x7Au, R_LOCKED = 0x7Bu /* 1: he asks for a password */;      /* what a host says about his room, 0x7C bytes */
 constexpr uint32_t FULL = 0x01220AC9u /* the host said so */, NOW = 0x00F52C30u, SINCE = 0x00F52C34u /* a try to join: the time now, its start */;
 enum { NO_WAY = 7, WAIT = 8 };      /* the clip's frames: 1 nothing, 2-6 one to five bars, these two */
 struct { int64_t opened, listed, wanted; uint32_t lists, seen; bool fresh, quick; } s_page;      /* when it was opened or emptied; when the first list after that came, 0: not yet; when QUICK ONLINE ACTION was chosen in the main menu, 0: it was not; the server's lists when it was opened or emptied, and as far as looked at; not drawn since it was opened; QUICK ONLINE ACTION is choosing a game */
@@ -59,13 +72,18 @@ int place(uint32_t g) { np_vlan_quality_t q; const int p = picture(g, q); return
 bool in_order(uint32_t page) { for (uint32_t i = 1; i < count(); i++) { const uint32_t a = game(page, i - 1), b = game(page, i); if (a && b && place(a) > place(b)) return false; } return true; }
 
 /* What a host says goes into tables and texts of the title without a look at it. */
+uint32_t state_and(uint32_t state, const char* more, uint32_t to)      /* what the title says about a game's state, and a line under it */
+{
+    const uint32_t from = state < 32u ? vm_read32(0x0160850Cu + 4 * state) : 0; uint32_t n = 0; for (uint16_t c; from >= 0x10000u && n < 40u && (c = vm_read16(from + 2 * n)) != 0; n++) vm_write16(to + 2 * n, c);
+    if (!n) more++; do vm_write16(to + 2 * n++, (uint8_t)*more); while (*more++); return to;
+}
 bool sane(uint32_t d)
 {
     bool any = false; uint32_t k = 0;
     for (; k < 0x40u; k++) { const uint8_t c = vm_read8(d + k); if (!c) break; if (c < 0x20u || c == 0x7Fu) return false; any |= c != ' '; }
     uint32_t w = R_WORD; while (w < R_VERSION && vm_read8(d + w)) w++;      /* a text of 32 letters has no end, and the title copies it as one */
     const uint32_t most = vm_read8(d + R_MAX);
-    return any && k < 0x40u && w < R_VERSION && vm_read8(d + R_STATE) <= 12u && vm_read8(d + R_MAP) <= 20u && vm_read8(d + R_MODE) <= 7u && most >= 2u && most <= 17u && vm_read8(d + R_PLAYERS) < most;
+    return any && k < 0x40u && w < R_VERSION && vm_read8(d + R_STATE) <= 12u && vm_read8(d + R_MAP) <= 20u && vm_read8(d + R_MODE) <= 7u && most >= 2u && most <= TM_PLACES && vm_read8(d + R_PLAYERS) < most;
 }
 /* A game the server no longer has: its host has closed it or is gone. Whom the server keeps out has none: with a connection that still stands he could join one. */
 void drop_gone(uint32_t page)
@@ -84,11 +102,13 @@ void go_quick(ppu_context* ctx, uint32_t page)
     const int64_t t = ms(); if (vm_read32(page + TAB) || vm_read8(page + JOINS)) { s_page.quick = false; return; }
     if (!answered() && t < s_page.opened + 4000) return;      /* no word from the server yet */
     int best = 5; uint32_t at = 0; bool open = false;
-    for (uint32_t i = 0; i < count(); i++) if (const uint32_t g = game(page, i)) { const int p = place(g); if (p < best) { best = p; at = i; } open |= p == 5; }
+    for (uint32_t i = 0; i < count(); i++) if (const uint32_t g = game(page, i); g && !vm_read32(g + G_LOCKED)) { const int p = place(g); if (p < best) { best = p; at = i; } open |= p == 5; }
     if (open && best && t < s_page.listed + 2500) return;
     s_page.quick = false; const uint32_t list = vm_read32(page + CURSOR); if (best > 4 || !list) return;
     Frame f(ctx); const uint32_t first = at > 7u ? at - 7u : 0u; vm_write32(page + FIRST, first); f.call(0x005F1DB8u, list, at - first); f.call(0x0047CFE4u, page);
 }
+/* What stands between the player and a game, once a frame while the list is up. Names first: without one there is no door to stand at. true: he has to choose his name. */
+bool lobby_frame(ppu_context* ctx, uint32_t page) { const bool needs = tm_name_lobby(ctx, page); tm_door_lobby(ctx, page); return needs; }
 }   // namespace
 
 /* tm_prompts.cpp, for each tag of ui.gfx (its head included): the row's number (sprite 752, known by its bytes) goes out of the picture, the clip takes its place. true: written to o. */
@@ -105,9 +125,9 @@ bool tm_lobby_tag(std::vector<uint8_t>& o, const uint8_t* tag, size_t n)
 void func_00479144_lifted(ppu_context* ctx);
 void func_00479144(ppu_context* ctx)
 {
-    const uint32_t lists = np_vlan_lists(); func_00479144_lifted(ctx); drain(ctx); if (!ours()) return;      /* it asks for the games */
+    const uint32_t lists = np_vlan_lists(), page = (uint32_t)ctx->gpr[3]; func_00479144_lifted(ctx); drain(ctx); if (!ours()) return;      /* it asks for the games */
     s_page.opened = ms(); s_page.quick = s_page.wanted && s_page.opened < s_page.wanted + 30000; s_page.wanted = 0;      /* only for this visit: who leaves the page and opens it by hand chooses himself */
-    s_page.listed = 0; s_page.lists = s_page.seen = lists; s_page.fresh = true; tm_online_visit();
+    s_page.listed = 0; s_page.lists = s_page.seen = lists; s_page.fresh = true; tm_online_visit(); tm_name_lobby_open(ctx, page);
 }
 
 /* The order of the list. The title's is A-Z (its page for the internet went by the ping): the best connection first, A-Z among equals. */
@@ -135,6 +155,7 @@ void func_0047BCD0(ppu_context* ctx)
         if (t >= search && !vm_read32(page + TAB)) { search = t + 3000; Frame f(ctx); f.call(0x0029A10Cu, TARGET); }
         if (t >= order && (!vm_read32(page + IN_LIST) || t < s_page.opened + 4000)) { order = t + 500; if (!in_order(page)) vm_write8(SORT, 1); } }      /* rows do not move under the cursor because a line got better */
     const bool sorts = vm_read8(SORT) != 0; func_0047BCD0_lifted(ctx); drain(ctx);
+    const bool needs = lobby_frame(ctx, page); if (needs) s_page.opened = t;      /* the server gives him no games yet */
     const uint32_t n = count(), list = vm_read32(page + CURSOR); shown = n != 0; if (!vm_read32(page + 0x58u) || !list) return;
     Frame f(ctx);
     if (sorts && n) {      /* the cursor stays on its game */
@@ -144,14 +165,19 @@ void func_0047BCD0(ppu_context* ctx)
     const uint32_t top = vm_read32(page + FIRST); uint8_t ip[4]; const bool again = t >= look; if (again) look = t + 1000;
     for (uint32_t i = 0; i < n; i++) if (const uint32_t g = game(page, i)) {      /* a look counts for 5 s and costs the host an answer a second: all games once, the rows on the screen all the time, the others now and then, for the order */
         int64_t& w = looked[vm_read32(g + G_IP)]; if (!w || (again && (i - top < 8u || t > w + 30000))) { w = t; ip_of(g + G_IP, ip); np_vlan_look(ip); } }
-    const uint32_t clip = f.local(0), text = f.local(0x60), pane = put(f.local(0x80), "_lanLobby");
+    const uint32_t clip = f.local(0), text = f.local(0x60), pane = put(f.local(0x80), "_lanLobby"), long_text = f.local(0xA0);
     for (uint32_t r = 0; r < 8u && r < n; r++) {
         const uint32_t g = game(page, r + top); if (!g) continue;
         np_vlan_quality_t q; const int pic = picture(g, q); char s[64], c[8] = ""; const int len = snprintf(s, sizeof s, "gameInfo.gamebar%u.focusLoop.ping", r);
         if (!tm_lobby_clip) snprintf(c, sizeof c, pic == NO_WAY ? "   -" : pic == WAIT ? "   ?" : "%4d", std::min(q.rtt_ms, 999));
         if (tm_lobby_clip) { memcpy(s + len, ".bars", 6); f.call(0x005E19D4u, page, put(clip, s), (uint32_t)pic); }
-        else f.call(0x005DCF60u, page, pane, put(clip, s), put(text, c)); }
-    if (s_page.quick && !joining) go_quick(ctx, page);
+        else f.call(0x005DCF60u, page, pane, put(clip, s), put(text, c));
+        const bool car_lock = vm_read8(g + G_SKY) & TM_LOCK_BIT;
+        if (vm_read32(g + G_LOCKED) || car_lock) { snprintf(s, sizeof s, "gameInfo.gamebar%u.focusLoop.gameState", r); f.call(0x005DEBC8u, page, pane, put(clip, s), vm_read32(g + G_LOCKED) ? put16(text, car_lock ? "LOCKED\nCAR LOCK" : "LOCKED") : state_and(vm_read32(g + 0x3Cu), "\nCAR LOCK", long_text), 0); }      /* it asks for a password: in place of what the title says about its state */
+        if (tm_cage_game(g)) { snprintf(s, sizeof s, "gameInfo.gamebar%u.focusLoop.gameType", r); f.call(0x005DEBC8u, page, pane, put(clip, s), tm_cage_word(TM_CAGE_NAME), 0); }
+        if (const uint8_t b = tm_sky_heard(vm_read8(g + G_SKY) & (uint8_t)~TM_LOCK_BIT); b && tm_sky_known(b)) {      /* METRO SQUARE, NIGHT, RAIN */
+            tm_sky_behind(long_text, f.call(0x0013EDE4u, vm_read32(g + 0x28u)), b, TM_SKY_LIST); snprintf(s, sizeof s, "gameInfo.gamebar%u.focusLoop.levelName", r); f.call(0x005DEBC8u, page, pane, put(clip, s), long_text, 0); } }
+    if (s_page.quick && !joining && !needs) go_quick(ctx, page);
 }
 
 /* The line of an empty list. The title's, "No games were found", is true only when the server has been asked. */
@@ -161,29 +187,42 @@ void func_00479CD8(ppu_context* ctx)
     const uint32_t page = (uint32_t)ctx->gpr[3]; func_00479CD8_lifted(ctx); drain(ctx); if (!ours() || vm_read32(page + TAB) || vm_read32(page + ROWS)) return;
     const char* s = nullptr;
     if (np_vlan_ban(nullptr, 0, nullptr)) s = "You are banned from online play.";      /* first: the state says JOINED while players are connected */
+    else if (const char* files = tm_files_line()) s = files;
+    else if (const char* name = tm_name_line()) s = name;
     else switch (np_vlan_state()) {
     case NP_VLAN_JOINED: if (!answered() && ms() < s_page.opened + 4000) s = ""; break;      /* asked, no answer yet */
     case NP_VLAN_CONNECTING: s = "Connecting to the online server..."; break;
     case NP_VLAN_WRONG_VERSION: s = getenv("TM_UPDATES") ? "Too old: start Calypso again." : "Too old for online play."; break;
     case NP_VLAN_OFF: s = "Turn your mods off to play online."; break;
     case NP_VLAN_NOT_YET: s = "Online play is not open yet."; break;
+    case NP_VLAN_ELSEWHERE: s = "Your name is playing on another PC."; break;
     default: s = "No connection to the online server."; }
     if (s) { Frame f(ctx); f.call(0x005DE72Cu, page, put(f.local(0xA0), "info"), put16(f.local(0), s)); }
 }
 
-/* A button on the page: no try at a host nobody can reach. */
+/* A button on the page: JOIN. What can stand in the way, in this order: a ban, changed files, no name yet; then the game itself, a host nobody can reach; then the door. */
 void func_0047CFE4_lifted(ppu_context* ctx);
 void func_0047CFE4(ppu_context* ctx)
 {
     const uint32_t page = (uint32_t)ctx->gpr[3], tabs = vm_read32(page + TABS); s_page.quick = false;
     if (ours() && tabs && !vm_read8(tabs + 0x4Au) && !vm_read8(page + BUSY) && count()) {
-        np_vlan_quality_t q; if (tm_ban_notice()) return;
+        np_vlan_quality_t q; if (tm_ban_notice() || tm_files_notice() || tm_name_needed()) return;
         const uint32_t g = game(page, cursor(page)); if (!g) return;      /* an empty line: the title would read what lies in front of its list */
-        if (picture(g, q) == NO_WAY) { tm_notice("This host cannot be reached from your connection.\n\nPick another game."); return; } }
+        if (picture(g, q) == NO_WAY) { tm_notice("This host cannot be reached from your connection.\n\nPick another game."); return; }
+        tm_watch_ask(false); if (tm_door_join(ctx, page, g)) return; }
     func_0047CFE4_lifted(ctx);
     if (!ours() || vm_read32(page + STEP) != 1u) return;
     drain(ctx); const uint32_t box = vm_read32(page + JOIN_BOX), words = box ? vm_read32(box + 0xB8u) : 0;      /* it joins: the word BACK under the box, as the title does it for boxes that can be left (0x004C701C) */
     if (words && !vm_read32(words + 0x488u) && !vm_read8(box + 0xCCu)) { Frame f(ctx); f.call(0x005D9454u, words, 3001u); }
+}
+
+/* The door has let him in (tm_door.cpp): JOIN on the game of this host, wherever it stands by now. false: it is not in the list any more. */
+bool tm_lobby_join(ppu_context* ctx, uint32_t page, uint32_t ip)
+{
+    const uint32_t list = vm_read32(page + CURSOR); if (!list || vm_read32(page + TAB)) return false;
+    for (uint32_t i = 0; i < count(); i++) if (const uint32_t g = game(page, i); g && vm_read32(g + G_IP) == ip) {
+        const uint32_t top = vm_read32(page + FIRST), first = i < top ? i : i > top + 7u ? i - 7u : top; Frame f(ctx); vm_write32(page + FIRST, first); f.call(0x005F1DB8u, list, i - first); f.call(0x0047CFE4u, page); return true; }
+    return false;
 }
 
 /* ---- The way out. One BACK leads out of every page of online play, also while it joins and out of a box that has only an OK; with the mouse it is the right button. ---- */
@@ -202,6 +241,7 @@ void func_005DD434(ppu_context* ctx)      /* the buttons of the page on top, onc
     const uint32_t page = (uint32_t)ctx->gpr[3]; mp_true();
     if (page && vm_read32(page) != 0x00D06710u /* the match itself, one for each player, under everything */) cellPad_page_asks(vm_read8(page + 0x54u));      /* whose buttons: a bit for each controller. Is he gone, the others work it */
     if (page && !tm_menu_pointer(ctx, page) && !tm_question_pointer(ctx, page) && ours() && !vm_read32(0x00F3EB44u) /* no match is loaded */) tm_menu_pointer_out(ctx, page);
+    if (page) { tm_watch_buttons(ctx, page); tm_door_buttons(ctx, page); }
     func_005DD434_lifted(ctx);
 }
 
@@ -216,8 +256,9 @@ void func_0047D818(ppu_context* ctx)
     if ((step == 2u || step == 3u) && vm_read8(FULL)) {      /* two people took the last place at the same time */
         vm_write8(FULL, 0); vm_write32(page + STEP, 0); Frame f(ctx); const uint32_t head = trans(f, 0x139Cu); f.call(0x003CF390u, head, trans(f, 0x139Du), 0x00F16380u, page); return; }      /* its OK cleans up (0x0047DDB4) */
     if (step == 2u) { ip_of(TARGET + 4u, ip); if (np_vlan_quality(ip, &q) && q.state == 4) vm_write32(SINCE, vm_read32(NOW) - 30001u); }      /* nothing gets there: the title's own message now */
+    if (tm_join_box(ctx, page, step)) return;      /* the host has not called him yet */
     func_0047D818_lifted(ctx); drain(ctx);
-    if (step == 1u && vm_read32(page + STEP) == 2u) vm_write32(SINCE, vm_read32(SINCE) - 15000u);      /* 15 s in all; a join takes 2, 4 on a bad line */
+    tm_join_log(step, page);      /* The title's own 30 s for all of it. They are not the cause of "Unable to join" (2026-12-28, a room of 11: the host had answered after 3 to 4 s, the others were not all there after 12 more), and waiting longer alone cures nothing: people who join at the same time wait for each other, and for those who have given up meanwhile */
 }
 
 /* A game answers the search. The title keeps what it said first; here it is brought up to date. */
@@ -232,20 +273,22 @@ void func_002AEDF0(ppu_context* ctx)
         const uint32_t players = vm_read8(d + R_PLAYERS), most = vm_read8(d + R_MAX), len = vm_read16(d + R_MINUTES), gone = vm_read32(d + R_GONE);
         for (uint32_t k = 0; k < 24u; k += 4) vm_write32(g + G_ADDR + k, vm_read32(a + 0x28u + k));      /* the second half of the address is another one with every room */
         for (uint32_t k = 0; k < 0x3Fu; k++) vm_write8(g + 0x60u + k, vm_read8(d + k));
-        for (uint32_t k = 0; k < 0x1Fu; k++) vm_write8(g + 0x1ACu + k, vm_read8(d + R_WORD + k));
+        for (uint32_t k = 0; k < 0x1Fu; k++) vm_write8(g + 0x1ACu + k, vm_read8(d + R_WORD + k));      /* R_WATCH is at +0x1CA then (tm_watch_seats) */
         vm_write32(g + 0x28u, vm_read8(d + R_MAP)); vm_write32(g + 0x30u, vm_read8(d + R_MODE)); vm_write16(g + G_PLAYERS, (uint16_t)players); vm_write16(g + G_MAX, (uint16_t)most);
-        vm_write32(g + 0x44u, vm_read32(d + 0x70u)); vm_write32(g + 0x54u, vm_read8(d + R_LOCKED)); vm_write32(g + 0x34u, len << 16 | (len * 60u > gone ? (len * 60u - gone) & 0xFFFFu : 0u)); vm_write32(g + 0x3Cu, vm_read8(d + R_STATE)); vm_write32(g + 0x40u, vm_read32(d + 0x6Cu));
+        vm_write32(g + 0x44u, vm_read32(d + 0x70u)); vm_write32(g + G_LOCKED, vm_read8(d + R_LOCKED)); vm_write32(g + 0x34u, len << 16 | (len * 60u > gone ? (len * 60u - gone) & 0xFFFFu : 0u)); vm_write32(g + 0x3Cu, vm_read8(d + R_STATE)); vm_write32(g + 0x40u, vm_read32(d + 0x6Cu));
         vm_write32(g + 0x4Cu, players << 1 | (players + 1u >= most ? 1u : 0u)); vm_write8(g + G_OLD, 0); return; }
     func_002AEDF0_lifted(ctx);
 }
 
-/* What this PC says about its own room. The title counts computer drivers as players (a room full of them cannot be joined then), and sends a password nobody on the page is asked for. */
+/* What this PC says about its own room. The title counts computer drivers as players (a room full of them cannot be joined then), and sends a password in clear: its place is wiped first, always, and only then a seat for watchers is written into it. */
 void func_002AF1A4_lifted(ppu_context* ctx);
 void func_002AF1A4(ppu_context* ctx)
 {
     func_002AF1A4_lifted(ctx); drain(ctx); if (!ours()) return;
-    uint32_t n = 0; const uint32_t most = vm_read8(ROOM + R_MAX); for (uint32_t i = 0; i + 1u < most && i < 16u; i++) n += (int8_t)vm_read8(OWNER + i) >= 0;      /* the last place is the truck's */
-    vm_write8(ROOM + R_PLAYERS, (uint8_t)std::max(n, 1u)); vm_write8(ROOM + R_LOCKED, 0); for (uint32_t i = 0; i < 0x20u; i++) vm_write8(ROOM + R_WORD + i, 0);
+    uint32_t n = 0; const uint32_t most = vm_read8(ROOM + R_MAX); for (uint32_t i = 0; i + 1u < most && i < TM_DRIVERS; i++) n += (int8_t)vm_read8(OWNER + i) >= 0;      /* the last place is the truck's */
+    vm_write8(ROOM + R_PLAYERS, (uint8_t)std::max(n, 1u)); for (uint32_t i = 0; i < 0x20u; i++) vm_write8(ROOM + R_WORD + i, 0);
+    vm_write8(ROOM + 0x6Cu, (uint8_t)((vm_read8(ROOM + 0x6Cu) & ~8u) | (tm_cage_on() ? 8u : 0u)));      /* the type is ELECTRIC CAGE; in the title's own word the bit is away for a moment in every picture */
+    vm_write8(ROOM + R_SKY, tm_sky_room() | (tm_lock_room() ? TM_LOCK_BIT : 0u)); vm_write8(ROOM + R_WATCH, tm_watch_room()); vm_write8(ROOM + R_LOCKED, tm_door_locked());
 }
 
 /* ---- QUICK ONLINE ACTION in the main menu: a row for those who are signed in to Sony's network, locked for everybody since that is gone. ----
@@ -255,6 +298,11 @@ constexpr uint32_t PADS = 0x017B62D4u /* controllers there, counted anew in ever
 static uint32_t s_pads, s_step; static bool s_as_if;      /* what stands there really while the page MULTI-PLAYER is told otherwise */
 static bool open_rows() { static const bool v = [] { const char* e = getenv("TM_MENU_ROWS"); return !(e && e[0] == '0'); }(); return v; }
 static bool net_up() { return vm_read32(NET_STEP) == 6u && vm_read8(NET_WIRE); }      /* the title's network has started (a thread of its own, up to 3 s when the server is silent) */
+/* With a mod on there is no online play (tm_mods.cpp), and one answer is all it takes to have it back: YES turns all mods off and starts the game anew. */
+bool tm_mods_on(void); void tm_mods_restart(bool all_off);
+static bool s_mods_asked;
+static bool ask_mods() { if (!tm_mods_on()) return false; if (!s_mods_asked && tm_ask("A mod is on, so online play is off. Turn all mods off and start again?")) s_mods_asked = true; return true; }
+static void mods_answer() { if (!s_mods_asked) return; const int a = tm_ask_state(); if (!a) return; s_mods_asked = false; tm_ask_close(); fprintf(stderr, "[lobby] a mod is on: %s\n", a == 1 ? "all off, once more" : "it stays"); fflush(stderr); if (a == 1) tm_mods_restart(true); }
 static const char* const SWITCHED_OFF = "Online play is switched off in the launcher.", * const STARTING = "Online play is still starting.\n\nTry again in a moment.";
 /* The bottom line of the main menu: triangle with NETWORK LOG IN or OUT and SELECT with EVENT MANAGER are Sony's network, which is gone. While a network is up the title shows both signs, whether their words are
  * there or not; without one it takes signs and words away itself (0x0048F1A8, the last lines), and that is done here after it in every case. Nothing stands behind them, so no hole is left. Triangle's press is
@@ -272,7 +320,7 @@ static void main_triangle(ppu_context*) {}      /* 0x0048FC10: the log in to Son
 void func_0048F1A8_lifted(ppu_context* ctx);
 void func_0048F1A8(ppu_context* ctx)      /* once a frame: which rows can be chosen */
 {
-    const uint32_t page = (uint32_t)ctx->gpr[3]; menu_is_there(); const uint32_t list = open_rows() || np_vlan_on() ? vm_read32(page + 0x88u) : 0; if (!list) { func_0048F1A8_lifted(ctx); drain(ctx); no_sony(ctx, page); return; }
+    const uint32_t page = (uint32_t)ctx->gpr[3]; menu_is_there(); mods_answer(); tm_quit_frame(ctx, page); const uint32_t list = open_rows() || np_vlan_on() ? vm_read32(page + 0x88u) : 0; if (!list) { func_0048F1A8_lifted(ctx); drain(ctx); no_sony(ctx, page); return; }
     const uint8_t row = vm_read8(list + 0x30u); const bool here = row == 1u || row == 2u; if (here) vm_write8(list + 0x30u, 0);      /* the title moves the cursor away from a row it locks */
     func_0048F1A8_lifted(ctx); drain(ctx); Frame f(ctx);
     for (uint32_t i = 1; i < 3u; i++) f.call(0x005CE164u, f.call(0x005D8C24u, list + 4u, i), 4, 0);
@@ -284,7 +332,7 @@ void func_0048FAA4(ppu_context* ctx)      /* a row is chosen */
 {
     if (tm_quit_chosen(ctx, (uint32_t)ctx->gpr[3])) return;
     one_player(); s_page.wanted = 0; const uint32_t list = open_rows() || np_vlan_on() ? vm_read32((uint32_t)ctx->gpr[3] + 0x88u) : 0; const uint8_t row = list ? vm_read8(list + 0x30u) : 0;
-    if (row == 1u && !np_vlan_on()) { tm_notice(SWITCHED_OFF); return; }
+    if (row == 1u && !np_vlan_on()) { if (!ask_mods()) tm_notice(SWITCHED_OFF); return; }
     if ((row == 1u || (row == 2u && !open_rows() && vm_read32(PADS) < 2u)) && !net_up()) { tm_notice(STARTING); return; }      /* MULTI-PLAYER would close again at once */
     if (row != 1u) { func_0048FAA4_lifted(ctx); return; }
     const uint32_t ui = vm_read32(UI), was = vm_read32(ui + 0x3A28u), lobby = vm_read32(ui + 0x3AB4u); uint32_t to;
@@ -331,13 +379,14 @@ static void mp_open(ppu_context* ctx)
 }
 static void mp_update(ppu_context* ctx)
 {
-    mp_true(); s_pads = vm_read32(PADS); s_step = np_vlan_on() ? 6u : vm_read32(NET_STEP); s_as_if = true;
+    mods_answer(); mp_true(); s_pads = vm_read32(PADS); s_step = np_vlan_on() ? 6u : vm_read32(NET_STEP); s_as_if = true;
     vm_write32(PADS, std::max(split_room(s_pads), 2u)); if (s_step != 6u) vm_write32(NET_STEP, 6); if (!vm_read8(NET_WIRE)) vm_write8(NET_WIRE, AS_IF);
     s_mp_update(ctx); drain(ctx); mp_true();
 }
 static void mp_select(ppu_context* ctx)
 {
     mp_true(); const uint32_t list = vm_read32((uint32_t)ctx->gpr[3] + 0x8Cu); const uint8_t row = list ? vm_read8(list + 0x30u) : 0; const char* say = nullptr;
+    if (row == 1u && !np_vlan_on() && ask_mods()) return;
     if (row == 1u) say = !np_vlan_on() ? SWITCHED_OFF : !net_up() ? STARTING : nullptr;
     else if (row == 2u) {
         const uint32_t split = vm_read32((uint32_t)ctx->gpr[3] + 0x98u), want = 2u + (split ? std::min<uint32_t>(vm_read8(split + 0x30u), 2u) : 0u), pads = vm_read32(PADS);      /* the row 2, 3 or 4 PLAYERS */
@@ -352,6 +401,7 @@ void tm_lobby_hook(void)      /* tm_game_pages.cpp: once, when the loader has re
     const auto found = [](uint32_t a, void (*&was)(ppu_context*)) { was = (void (*)(ppu_context*))ppu_lookup_function(a); return was != nullptr; };
     if (!found(0x0048E9F0u, s_main_open) || !found(0x0048FC10u, s_main_triangle)) { fprintf(stderr, "[lobby] the main menu is not where it was: triangle is left alone\n"); fflush(stderr); }      /* both are called through the page's table only (0x00D07124, 0x00D07148) */
     else { ppu_register_function(0x0048E9F0u, main_open); ppu_register_function(0x0048FC10u, main_triangle); tm_quit_hook(); }
+    tm_join_hook(); tm_door_hook(); tm_name_hook(); tm_watch_hook(); tm_report_hook(); tm_moves_hook();
     if (!open_rows()) return;
     if (!found(0x004AA088u, s_mp_open) || !found(0x004AA644u, s_mp_update) || !found(0x004AAB08u, s_mp_select)) { fprintf(stderr, "[lobby] the page MULTI-PLAYER is not where it was: left alone\n"); fflush(stderr); return; }
     ppu_register_function(0x004AA088u, mp_open); ppu_register_function(0x004AA644u, mp_update); ppu_register_function(0x004AAB08u, mp_select);

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* ---- Minion's two specials (part of tm_newcars_special.cpp, behind tm_newcars_minion.inc) ---- our notes says what they are, GAME_LOOK.md how they are drawn.
  *   Four Horsemen      the turret swings to the nearest enemy, four shots; out of each a horseman of fire that rides the street down into him: white, red, black, Death.
  *   Mark of the Beast  (alternate) one shell straight up; under the enemy a pentagram burns itself into the road, and 1.2 s after its first line hell opens there.
@@ -8,7 +9,7 @@
 #include "rsx_riders_path.h"
 constexpr float SHOT_AT[4] = { .40f, .78f, 1.16f, 1.75f }, AIMED = .34f /* the turret stands */, VOLLEY = 2.2f /* the whole use */, RIDE_DMG[4] = { 12, 12, 12, 24 }, RIDE_BY[4] = { 6, 6, 6, 12 }, BY_NEAR = 10 /* ft from the hit to his side */, RIDE_FAST = 230, RIDE_FAR = 400, RIDE_TURN = .698f /* 40 degrees a second */, RIDE_REACH = 300,
                 MARK_AT = .7f, MARK_SUCKS = 1.7f, MARK_OPENS = 1.9f, MARK_SHUTS = 2.9f, MARK_GONE = 9, MARK_WIDE = 18, MARK_HIGH = 90, MARK_REACH = 260, MARK_AHEAD = 70, MARK_DMG[2] = { 60, 40 } /* middle, edge */, MARK_UP[2] = { 25, 35 }, MARK_PUSH = 35 /* ft round the ring */;
-constexpr V3 MUZZLE[2] = { { 0, 11.8f, 5.05f }, { 0, 11.8f, 4.26f } }, PIPE{ 2.72f, -7.12f, 7.31f };      /* the car's space, turret ahead, barrels level; the mouths of the exhausts */
+constexpr V3 MUZZLE[2] = { mn_big(0, 11.8f, 5.05f), mn_big(0, 11.8f, 4.26f) }, PIPE = mn_big(2.72f, -7.12f, 7.31f);      /* the car's space, turret ahead, barrels level; the mouths of the exhausts */
 constexpr uint32_t MN = 0x00EE9400u /* ..EE97FF, REGISTER.md 4: free for the cars */, MN_WORDS = MN, MN_RIDER = MN + 0x80 /* a point for each rider: his noise goes with him */, MN_MARK = MN + 0x140 /* two for each mark: its middle, the shell */;
 /* Sounds of the program by their records; all of them come out in every map (audio.md 13). */
 constexpr uint32_t A_SERVO = HYDRAULICS, A_THUMP = 0x19483E8u /* swt_shockwave_launch */, A_SLAB = 0x1947A48u /* tank_car_slam_launch_hit_ground */, A_ROCKET = 0x1946468u /* rpg_launch */, A_AXEL = 0x19454A8u /* axel_shockwave_launch */, A_FIREWAVE = 0x1944CC8u, A_BOMB = 0x192865Cu /* weapon-re-bomb-stg2-explode */,
@@ -24,7 +25,6 @@ uint32_t mn_word(const Special& s) { return MN_WORDS + 0x40u * (volley(s).said =
 void mn_words() { static const char* const W[2] = { "Four Horsemen", "Mark of the Beast" }; if (vm_read16(MN_WORDS + 0x40u) == 'M') return; for (uint32_t i = 0; i < 2; i++) { uint32_t a = MN_WORDS + 0x40u * i; const char* t = W[i]; do vm_write16(a, (uint16_t)(uint8_t)*t), a += 2; while (*t++); } }
 void mn_hurt(Game& f, uint32_t from, uint32_t v, int what, float points, V3 at) { if (Special* s = find(from)) volley(*s).said = what; mn_words(); hurt(f, from, v, T_WIND, points, at); }
 void a3(float (&a)[3], V3 v) { a[0] = v.x; a[1] = v.y; a[2] = v.z; }
-V3 flat(V3 v) { v.z = 0; return v; }
 V3 cross(V3 a, V3 b) { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x }; }
 float smooth(float x) { x = lim(x, 0, 1); return x * x * (3 - 2 * x); }
 uint32_t mn_sound(uint32_t rec) { return rd(rec) == 0xCFB104u ? rec : CRUSH_BANG; }      /* the shots' own table is filled by the program's first shot */
@@ -34,8 +34,7 @@ void loop_set(Game& f, uint32_t& fx, uint32_t rec, float loud, float bend) { if 
 void hush(Game& f, uint32_t point) { f.go(0x629DFCu, { SOUNDS, point, 0 }); }
 /* The turret's place in the car's space -> the world: the mouth of a barrel, and where it points. */
 V3 on_turret(uint32_t v, V3 p, float yaw, float up_) { p = about_x(p, T_PIN, up_); const float a = yaw * .0174533f, c = std::cos(a), s = std::sin(a); return { c * p.x - s * p.y, s * p.x + c * p.y, p.z }; (void)v; }
-V3 muzzle(uint32_t v, int barrel, V3* way = nullptr) { const Turret& t = turret_of(v); const V3 a = on_turret(v, MUZZLE[barrel & 1], t.yaw, t.up), b = on_turret(v, MUZZLE[barrel & 1] - V3{ 0, 5, 0 }, t.yaw, t.up); if (way) *way = unit(out_there(v, a) - out_there(v, b)); return out_there(v, a); }
-float half_of(uint32_t v, V3 way) { const Hull h = hull(v); return std::fabs(dot(side(v), way)) * h.half.x + std::fabs(dot(front(v), way)) * h.half.y; }      /* half the car along a level direction */
+V3 muzzle(uint32_t v, int barrel, V3* way = nullptr) { const Turret& t = turret_of(v); const V3 a = on_turret(v, MUZZLE[barrel & 1], t.yaw, t.up), b = on_turret(v, MUZZLE[barrel & 1] - V3{ 0, 5 * MINION_BIG, 0 }, t.yaw, t.up); if (way) *way = unit(out_there(v, a) - out_there(v, b)); return out_there(v, a); }
 void hill_at(Game& f, V3 p, float wide, V3& up_) { Ground g; const auto by = [&](V3 e) { return ground(f, p + e, 16, g) && !g.moves && std::fabs(g.z - p.z) < .7f * wide ? g.z : p.z; }; const float x = by({ wide, 0, 0 }) - by({ -wide, 0, 0 }), y = by({ 0, wide, 0 }) - by({ 0, -wide, 0 }); up_ = unit(V3{ -x, -y, 2 * wide }); }
 
 /* ---- to the renderer: every frame while a Minion is in the match ---- */
@@ -44,7 +43,7 @@ void show_minions()
     rsx_rider r[12]; int n = 0; for (const auto& k : s_riders) if (k.on) { rsx_rider& q = r[n++]; q = {}; a3(q.at, k.at); a3(q.way, k.way); a3(q.up, k.up); q.age = k.age; q.gone = lim(k.gone, 0, 1); q.which = k.which; q.seed = k.seed; }
     rsx_mark m[4]; int o = 0; for (const auto& k : s_marks) if (k.on) { rsx_mark& q = m[o++]; q = {}; a3(q.at, k.at); a3(q.up, k.up); a3(q.from, k.from); q.heading = k.yaw; q.radius = MARK_WIDE; q.shell = k.t; q.drawn = lim((k.t - MARK_AT) / 1.f, 0, 1); q.suck = lim((k.t - MARK_SUCKS) / .2f, 0, 1); q.burst = k.t - MARK_OPENS; q.cool = lim((k.t - 2.9f) / 6.1f, 0, 1); q.roof = k.roof; q.seed = k.seed; }
     rsx_followed w[4]; int e = 0; for (uint32_t i = 0; i < 4 && i < vm_read8(CAMERAS - 0x1E30u); i++) {      /* each view of this PC behind a car (+0x150 its place in the world, +0x21 whom it follows): he who is hit sees his own car before the fire */
-        const uint32_t cam = CAMERAS + 0x24A0u * i, at = vm_read8(cam + 0x21u), v = at < 16 && rd(cam - 0x1E30u + 0x24A0u) == 1 ? rd(BY_PLAYER + 4 * at) : 0; if (v) { a3(w[e].eye, rv(cam + 0x150u)); a3(w[e++].car, place(v)); } }
+        const uint32_t cam = CAMERAS + 0x24A0u * i, at = vm_read8(cam + 0x21u), v = at < TM_DRIVERS && rd(cam - 0x1E30u + 0x24A0u) == 1 ? rd(BY_PLAYER + 4 * at) : 0; if (v) { a3(w[e].eye, rv(cam + 0x150u)); a3(w[e++].car, place(v)); } }
     rsx_live_draw_followed(rd(FRAME), w, e);
     s_riders_seen = rsx_live_draw_riders(rd(FRAME), r, n, s_muzzles, s_nmuzzles, s_hits, s_nhits, nullptr, 0) != 0; s_marks_seen = rsx_live_draw_marks(rd(FRAME), m, o) != 0;
 }
@@ -70,11 +69,11 @@ void rider_strikes(Game& f, Rider& r, V3 at, uint32_t v)      /* v: whom he has 
 }
 V3 rider_wants(Game& f, const Rider& r, uint32_t e, float rest)      /* where he will be when the rider is there: who goes straight on is met, who turns hard is not */
 { const V3 q = place(e) + flat(speed(e)) * rest; Ground g; return { q.x, q.y, ground(f, q, 60, g) ? g.z : q.z - 3 }; (void)r; }
-void pipes_on(Game& f, Special& s, Volley& q, float secs, float size) { for (int i = 0; i < 2; i++) lasting(f, s, (uint32_t)i, 0x2C, body(s.veh) + 0x10, { PIPE.x * (i ? 1.f : -1.f), PIPE.y, PIPE.z }, size); q.pipes = secs; }      /* short: he who drives looks past them at his riders */
+void pipes_on(Game& f, Special& s, Volley& q, float secs, float size) { for (int i = 0; i < 2; i++) lasting(f, s, (uint32_t)i, 0x2C, body(s.veh) + 0x10, { PIPE.x * (i ? 1.f : -1.f), PIPE.y, PIPE.z }, size * MINION_BIG); q.pipes = secs; }      /* short: he who drives looks past them at his riders */
 void rider_leaves(Game& f, Special& s, Volley& q, int which, float late)
 {
     const uint32_t v = s.veh; const int barrel = which & 1; V3 way; const V3 mouth = muzzle(v, barrel, &way), mid = place(v); Ground g; barrel_shot(v, barrel); const float how = which == 3 ? 1.f : .72f; const uint32_t seed = (q.seed * 4u + (uint32_t)which) * 2654435761u | 1u; const uint32_t odd = (seed & ~1u) | (which & 1u);
-    rsx_muzzle& z = room_for(s_muzzles, s_nmuzzles); a3(z.at, mouth); a3(z.way, way); z.strength = how; z.age = late; z.which = which; z.seed = odd; a3(z.tank, V3{ mid.x, mid.y, ground(f, mid, 14, g) ? g.z : mid.z - 3.5f });
+    rsx_muzzle& z = room_for(s_muzzles, s_nmuzzles); a3(z.at, mouth); a3(z.way, way); z.strength = (.75f + .5f * how) * 2 * MINION_BIG - 1.5f /* the fire is .75 + .5 * strength wide: as wide for his barrels as it was */; z.age = late; z.which = which; z.seed = odd; a3(z.tank, V3{ mid.x, mid.y, ground(f, mid, 14, g) ? g.z : mid.z - 3.5f });
     Rider* k = &s_riders[0]; for (auto& c : s_riders) if (!c.on) { k = &c; break; } else if (c.age > k->age) k = &c; if (k->on) rider_ends(f, *k); Rider& r = *k; r = Rider{}; r.on = true; r.of = v; r.which = which; r.seed = odd; r.gone = -1; V3 out = unit(flat(way));
     r.from = mouth + out * 1.3f; r.from.z = ground(f, V3{ r.from.x, r.from.y, mid.z }, 30, g) ? g.z : mid.z - 3.5f; const uint32_t e = object(f, q.prey);
     if (e) { r.prey = q.prey; r.aimed = true; float rest = len(flat(place(e) - r.from)) / RIDE_FAST; for (int i = 0; i < 2; i++) r.to = rider_wants(f, r, e, alive(e) ? rest : 0), rest = rsx_rider_lands(&r.from.x, &r.to.x, RIDE_FAST); r.land = lim(rest, .12f, RIDE_FAR / RIDE_FAST); }
@@ -154,7 +153,7 @@ void mark_throws(Game& f, Mark& k)      /* whoever is in the pillar, whether he 
 {
     if (Special* s = find(k.of); s && boss_here()) { volley(*s).said = 1; mn_words(); hurt_things(f, k.of, k.at + V3{ 0, 0, 6 }, MARK_WIDE, T_WIND, MARK_DMG[0], 6); }
     each_car([&](uint32_t v) {
-        const uint32_t bit = 1u << (player(v) & 31u); if (k.had & bit || !enemy(k.of, v)) return; const V3 r = place(v) - k.at; const float l = len(flat(r)), high = k.roof > 0 ? k.roof : MARK_HIGH; if (l > MARK_WIDE + 3 || r.z < -5 - .4f * l || r.z > high) return; k.had |= bit;
+        const uint32_t bit = 1u << (player(v) & 31u); if (k.had & bit || !enemy(k.of, v)) return; const V3 r = place(v) - k.at; const float l = len(flat(r)), high = k.roof > 0 ? k.roof : MARK_HIGH; if (l > MARK_WIDE + 3 + longer(v, unit(flat(r))) || r.z < -5 - .4f * l || r.z > high) return; k.had |= bit;
         mn_hurt(f, k.of, v, 1, MARK_DMG[0] + (MARK_DMG[1] - MARK_DMG[0]) * lim(l / MARK_WIDE, 0, 1), k.at); if (rf(v + V_SHIELD) > 0) { tell("the mark of player %u does nothing to player %u: his shield", player(k.of), player(v)); return; }
         burn(f, v, k.of, 0); rumble(f, v); shake(f, v, 1.4f); noise(f, k.of, CAR_HARD, body(v) + 0x40, true); if (hangs(v)) return;      /* a skull or a bucket has him: he stays in it */
         const uint32_t type = rd(v + V_TYPE); const float a = dice(k.seed, 20 + (int)player(v)), b = dice(k.seed, 50 + (int)player(v)); float up_ = (MARK_UP[0] + (MARK_UP[1] - MARK_UP[0]) * a) * (type == 909 ? .3f : too_heavy(v) ? .6f : 1.f); if (k.roof > 0) up_ = lim(up_, 0, std::fmax(k.roof - 9, 3.f));
@@ -198,7 +197,7 @@ void mn_enter(Game& f, Special& s, int was)
     Volley& q = volley(s); const uint32_t v = s.veh; if (s.st < LINK_A) return; const V3 at = place(v) + V3{ 0, 0, 4 }; const Turret& t = turret_of(v); mn_words();
     if (s.st != M_STAR) {      /* he wakes: red slits, lamps, fire out of both pipes */
         const float swing = q.swing; q = Volley{}; q.v = v; q.said = s.st == M_MARK; q.swing = swing; q.prey = s.target; q.from[0] = t.yaw; q.from[1] = t.up; q.aims = true; q.bright = 1; pipes_on(f, s, q, .32f, .42f); const uint32_t m = body(v) + 0x10;
-        for (int i = 0; i < 2; i++) { const float x = i ? 1.f : -1.f; lasting(f, s, 2 + (uint32_t)i, EMBER, m, { 1.9f * x, 7.9f, 2.6f }, .3f); } rumble(f, v); }
+        for (int i = 0; i < 2; i++) { const float x = i ? 1.f : -1.f; lasting(f, s, 2 + (uint32_t)i, EMBER, m, mn_big(1.9f * x, 7.9f, 2.6f), .3f * MINION_BIG); } rumble(f, v); }
     if (s.st == M_RIDE) { q.on = true; q.seen = 3.1f; q.seed = s.target * 13u + player(v) * 5u + 1u; bang(f, v, storm_sound(CLASHES), at, .6f, .4f); s.loop = noise(f, v, A_SERVO, body(v) + 0x40, false); s.humming = true; if (s.loop) louder(f, s.loop, 1.5f, .8f); }
     if (s.st == M_MARK) { q.seen = 4.2f; Mark& k = mark_new(f, s, 0); const V3 a = k.from; const uint32_t p = mark_point(k, 1); wv(p, a, 1); k.loop[0] = loop_on(f, v, A_FIRE, p, .8f, -.4f); bang(f, v, A_THUMP, a, 1, -1); bang(f, v, A_ROCKET, a, .8f, -.9f);      /* the shot stays below what comes: the pillar is the loudest */ barrel_shot(v, 0); q.bright = 1.3f;
         if (on_wheels(v)) speeds(f, v, speed(v) - V3{ 0, 0, 5 }, turning(v) + side(v) * .9f); shake(f, v, .5f); rumble(f, v); near_shake(f, a, .3f, 60); }
@@ -207,7 +206,7 @@ void mn_enter(Game& f, Special& s, int was)
 bool mn_may(const Special& s, int st) { return st != M_STAR || len(skull_place(s) - place(s.veh)) < 700; }      /* a message says so: is it possible? */
 void mn_tick(Game& f, Special& s, float d)
 {
-    volley_on(f, s, d); Volley& q = volley(s); if (q.pipes > 0 && (q.pipes -= d) <= 0) { ended(f, s, 0); ended(f, s, 1); } q.him = q.seen > 0 ? object(f, q.prey) : 0; if (q.him && !alive(q.him)) q.him = 0; if (q.bright > .02f && s.st >= LINK_A) { lamp(f, s, out_there(s.veh, { 0, 12, 2.5f }), V3{ 2.6f, .9f, .35f } * q.bright, 48); lamp(f, s, out_there(s.veh, { 0, -7, 9 }), V3{ 2, 1, .4f } * q.bright, 32, 1); } else { dark(f, s, 0); dark(f, s, 1); }
+    volley_on(f, s, d); Volley& q = volley(s); if (q.pipes > 0 && (q.pipes -= d) <= 0) { ended(f, s, 0); ended(f, s, 1); } q.him = q.seen > 0 ? object(f, q.prey) : 0; if (q.him && !alive(q.him)) q.him = 0; if (q.bright > .02f && s.st >= LINK_A) { lamp(f, s, out_there(s.veh, mn_big(0, 12, 2.5f)), V3{ 2.6f, .9f, .35f } * q.bright, 48 * MINION_BIG); lamp(f, s, out_there(s.veh, mn_big(0, -7, 9)), V3{ 2, 1, .4f } * q.bright, 32 * MINION_BIG, 1); } else { dark(f, s, 0); dark(f, s, 1); }
     if (s.st < LINK_A || s.over) return; const bool mine_ = own(s.veh);
     if (s.st == M_RIDE) { if (!q.on || s.t >= VOLLEY) done(f, s); }
     else if (s.st == M_MARK) {
@@ -233,19 +232,21 @@ bool mn_aim(Game& f, Special& s, Turret& t, float d)
 void mn_look(Special& s, float d)
 {
     if (turret_test(0).still) { s.away = 0; return; }
-    Volley& q = volley(s); const Mark* k = mark_of(s.veh, false); const bool mark = k && k->t < 3.6f, on = alive(s.veh) && q.seen > 0; if (!on && s.away <= 0 && q.swing == 0) return; if (on) { s.off[0] = mark ? 17.f : 12.f; s.off[1] = mark ? 7.f : 6.f; s.off[2] = mark ? 11.f : 3.f; s.off[3] = mark ? 14.f : 10.f; }
+    Volley& q = volley(s); const Mark* k = mark_of(s.veh, false); const bool mark = k && k->t < 3.6f, on = alive(s.veh) && q.seen > 0; if (!on && s.away <= 0 && q.swing == 0) return; constexpr float FURTHER = .5f + .5f * MINION_BIG; if (on) { s.off[0] = mark ? 17.f : 12.f; s.off[1] = mark ? 7.f : 6.f; s.off[2] = mark ? 11.f : 3.f; s.off[3] = mark ? 14.f : 10.f; for (float& o : s.off) o *= FURTHER; }
     float want = 0; if (on) { V3 to{}; bool has = mark; if (mark) to = k->at; else { for (const auto& r : s_riders) if (r.on && r.of == s.veh && r.aimed) to = r.to, has = true; if (!has && q.him) to = place(q.him), has = true; }
         if (has) { const V3 r = to - place(s.veh); const float a = std::atan2(-dot(r, side(s.veh)), dot(r, front(s.veh))), most = len(speed(s.veh)) > 60 ? .9f : 2.7f; want = std::fabs(a) > .42f ? lim(a - std::copysign(.42f, a), -most, most) : 0; } }
     s.away = d > 5 ? 0 : lim(s.away + d / (on ? .5f : -.9f), 0, 1); q.swing = d > 5 ? 0 : q.swing + (want - q.swing) * (1 - std::exp(-(on ? 5.f : 4.f) * d)); if (!on && std::fabs(q.swing) < .004f) q.swing = 0; if (!person(s.veh)) return; const float x = smooth(s.away), c = std::cos(q.swing), n = std::sin(q.swing); const auto turn_ = [&](V3 p) { return V3{ c * p.x - n * p.y, n * p.x + c * p.y, p.z }; };
     for (uint32_t i = 0; i < 4 && i < vm_read8(CAMERAS - 0x1E30u); i++) {
-        const uint32_t cam = CAMERAS + 0x24A0u * i, at = vm_read8(cam + 0x21u), view = rd(cam + 0x174u); if (rd(cam - 0x1E30u + 0x24A0u) != 1 || at > 15 || at != vm_read8(cam + 0x20u) || rd(BY_PLAYER + 4 * at) != s.veh || view < 1 || (view > 3 && view != 5)) continue;
+        const uint32_t cam = CAMERAS + 0x24A0u * i, at = vm_read8(cam + 0x21u), view = rd(cam + 0x174u); if (rd(cam - 0x1E30u + 0x24A0u) != 1 || at >= TM_DRIVERS || at != vm_read8(cam + 0x20u) || rd(BY_PLAYER + 4 * at) != s.veh || view < 1 || (view > 3 && view != 5)) continue;
         const uint32_t row = 0xF382B8u + 0xC0u * rd(s.veh + 0x6Cu) + 0x18u * view; wv(cam + 0x120, turn_(rv(row) + V3{ 0, s.off[3] * x, s.off[2] * x })); wv(cam + 0x130, turn_(rv(row + 0xC) + V3{ 0, -s.off[0] * x, s.off[1] * x })); }
 }
 void no_minion(Game& f, uint32_t v)      /* a car goes away, or a new one takes its place */
 { for (auto& r : s_riders) if (r.on && r.of == v) rider_ends(f, r); for (auto& k : s_marks) if (k.on && k.of == v) mark_ends(f, k); for (auto& q : s_volley) if (q.v == v) q = Volley{}; if (!minion_here()) s_nmuzzles = s_nhits = 0; }
-/* The computer driver: the horsemen at whoever is 40 to 300 ft away in free sight and does not race across; the mark on one who is slow or stands, or on two close together, 40 to 200 ft away. */
+/* The computer driver: the horsemen at whoever is MN_NEAR to 300 ft away in free sight and does not race across; the mark on one who is slow or stands, or on two close together, MN_NEAR to 200 ft away.
+ * MN_NEAR goes from his middle, so it goes with his size: 28 ft before the mouths of his barrels, 10 ft between his bow and the fire of his own mark, as when he was small (then it was 40). */
+constexpr float MN_NEAR = 28.2f + 11.8f * MINION_BIG;
 bool mn_worth(Game& f, const Special& s, uint32_t e, float l, int next)
 {
-    if (next == 2 || l < 40) return false; const V3 v = speed(e), way = unit(flat(place(e) - place(s.veh))); if (!next) return l < RIDE_REACH - 10 && len(flat(v) - way * dot(v, way)) < 55; if (l > 200) return false; if (len(v) < 18) return true;
+    if (next == 2 || l < MN_NEAR) return false; const V3 v = speed(e), way = unit(flat(place(e) - place(s.veh))); if (!next) return l < RIDE_REACH - 10 && len(flat(v) - way * dot(v, way)) < 55; if (l > 200) return false; if (len(v) < 18) return true;
     int near_ = 0; each_car([&](uint32_t c) { near_ += enemy(s.veh, c) && len(place(c) + speed(c) - place(e) - v) < 20; }); (void)f; return near_ > 1 && len(v) < 45;
 }

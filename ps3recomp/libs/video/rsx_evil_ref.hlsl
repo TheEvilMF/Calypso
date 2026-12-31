@@ -38,6 +38,9 @@
 #define SHADE    ev_u[9].z                  /* how much brighter the sun's shadows may become without a fire's light */
 #define NIGHT    ev_u[9].w                  /* how much more smooth floors show at night */
 #define PAINT    ev_u[10].x                 /* sky and horizon on a car's paint by day */
+#define SNOW   ev_u[10].y                    /* 1: snow lies in this picture, and ev_t_motion holds how thick (a, ps_lie of rsx_snowfall.hlsl; ps_over) */
+#define RAIN   ev_u[10].z                    /* 1: it rains: wet paint keeps its colour, the wide band of a bright grey sky would lie on it as a white film */
+#define FLAT   ev_u[10].w                    /* 1: an hour or a weather was chosen: the level's one picture is another level's then, full of lamps that burn nowhere here. A dark smooth place of a road came over the 900 from which on a surface was taken for a clear coat, and showed them, four times as bright: sandy patches on the ground. Then only what is a thing has a coat, and stone takes no more than the picture's colour */
 #define LEAST  ev_u[8].y                    /* ... and never darker than this */
 #define COAT_E 1800.0
 #define SKY    20000.0
@@ -70,7 +73,7 @@ face face_of(float a, float3 albedo2, float3 n, bool thing)
     else { const float dark = 1 - smoothstep(.02, .22, l), floor_ = saturate(n.z * 4 - 3) * smoothstep(.40, .50, a); f.e *= 1 + R_DAMP * dark * dark * floor_; f.gives = lerp(1, lerp(R_PALE, 1.2, dark), floor_); f.wet = dark * dark * floor_; f.gives *= lerp(.7, 1, saturate(n.z * 4 - 3)); }     /* walls less: they stand in the dark for a reason */
     return f;
 }
-bool thing_at(int2 p) { return (ev_t_number.Load(int3(p, 0)).g >> 1) != 0; }      /* a car, a pickup, a person: not the world */
+bool thing_at(int2 p) { return ev_thing(ev_t_number.Load(int3(p, 0)).g); }      /* a car, a pickup, a person: not the world, and not a piece of the world that has one of our numbers for a frame (DLSS, FSR, XeSS): it got a car's clear coat and stood there pale */
 /* drivers and gunners: one gloss (135 of 255) all over, where a car's comes from its picture. Skin and cloth mirror nothing */
 bool person_at(int2 p, float a) { const float4 q = float4(ev_t_spec.Load(int3(p + int2(3, 0), 0)).a, ev_t_spec.Load(int3(p - int2(3, 0), 0)).a, ev_t_spec.Load(int3(p + int2(0, 3), 0)).a, ev_t_spec.Load(int3(p - int2(0, 3), 0)).a); return abs(a * 255 - 135) < .5 && dot(abs(q * 255 - 135) < .5 ? 1 : 0, 1) > 1.5; }
 
@@ -173,7 +176,7 @@ float3 colour_at(float2 cell, float mip)
 float3 level_picture(float3 r, float e, float bright)      /* the title's reflection picture of this level. It is one for the whole map, so under a roof or in a dark yard it would shine wrongly: it only says how the light is spread, how much there is says the screen */
 {
     float w, h, n; ev_cube.GetDimensions(0, w, h, n); if (w < 8) return bright;
-    float3 c = ev_lin(ev_cube.SampleLevel(ev_linear, r, max(0, log2(w * 1.73) - .5 * log2(e + 1) - (e > 900 ? 2.6 : 1.5))).rgb); const float3 all_ = ev_lin(ev_cube.SampleLevel(ev_linear, r, 7).rgb) * .5 + ev_lin(ev_cube.SampleLevel(ev_linear, -r, 7).rgb) * .5; const float3 L = float3(.3, .59, .11);
+    float3 c = ev_lin(ev_cube.SampleLevel(ev_linear, r, max(FLAT > 0 && e < 900 ? 5 : 0, log2(w * 1.73) - .5 * log2(e + 1) - (e > 900 ? 2.6 : 1.5))).rgb); const float3 all_ = ev_lin(ev_cube.SampleLevel(ev_linear, r, 7).rgb) * .5 + ev_lin(ev_cube.SampleLevel(ev_linear, -r, 7).rgb) * .5; const float3 L = float3(.3, .59, .11);
     if (e > 900) c *= 1 + 3 * smoothstep(.25, .8, dot(c, L));      /* its lamps and windows end at white: on a clear coat they are lights again */
     return lerp(dot(c, L), c, .6) * min(bright / max(dot(all_, L), .01), 1.5);
 }
@@ -181,7 +184,7 @@ float3 level_picture(float3 r, float e, float bright)      /* the title's reflec
 float4 ps_mirror(float4 pos : SV_Position) : SV_Target
 {
     const int2 c = int2(pos.xy); const float z = ev_x0.Load(int3(c, 0)).x; if (z > SKY) return 0;
-    const float4 ne = ev_x1.Load(int3(c, 0)); const float e = ne.w; [branch] if (e < 4) return 0;
+    const float4 ne = ev_x1.Load(int3(c, 0)); float e = ne.w; [branch] if (e < 4) return 0; if (FLAT > 0 && e > 899 && !thing_at(int2(cell_px(c)))) e = 899;
     const int4 V = cell_view(); const rays R = ray_set(); const float3 ray = ray_at(R, cell_px(c)), P = ray * z, I = normalize(ray); float3 N = ne.xyz; const float nv = dot(N, -I); if (nv < .02) N = normalize(N - I * (.02 - nv));
     const float u = hash4(c), v = hash4(int2(c.y + 2, c.x + 1)); const float alpha = sqrt(2 / (e + 2)); const float3 H = half_way(float2(u * .9, v), alpha, N); float3 r = reflect(I, H); const float rn = dot(r, N); if (rn < .03) r = normalize(r + N * (.03 - rn));
     /* the way of the ray on the screen: straight there, 1/distance even along it */
@@ -275,28 +278,29 @@ float4 ps_over(float4 pos : SV_Position) : SV_Target
     const float3 more = c - T0; float3 o = T0 - A + A * lerp(1, clamp(aoc / max(was, .02), AO_LEAST, 1), on) * (1 + AO_OPEN * ao * ao); o *= lerp(1, max(aoc, AO_LEAST), AO_ALL * on);
     o += min(more, 0) + max(more, 0) * lerp(1, max(aoc, .1), AO_ADDED * on) + al * a.rgb * BOUNCE * fog;
     /* reflections: the finished ones, moved about by what the fine normals are off the plane */
-    face s = face_of(C.a, B.rgb, N, thing); if (thing && person_at(p.xy, C.a)) s.e = 0; float3 back = 0; float4 m = 0;
+    face s = face_of(C.a, B.rgb, N, thing); if (thing && person_at(p.xy, C.a)) s.e = 0; float bare = 1; [branch] if (SNOW > 0 && !thing) { bare = 1 - SNOW * smoothstep(.04, .30, ev_t_motion.Load(p).a); if (bare < .004) s.e = 0; }      /* snow mirrors nothing, however smooth the wet stone under it is */
+    float3 back = 0; float4 m = 0;
     [branch] if (s.e >= 4) {
         const float nv = saturate(dot(N, -I)); const float3 dn = N - plane; const float2 off = clamp(float2(dot(dn, normalize(R.x)), -dot(dn, normalize(R.y))) * R_BUMP * (thing ? .2 : 1), -10, 10), g = h + off; b = int2(floor(g)); f = g - b; float wm = 0;
         [unroll] for (int i = 0; i < 4; i++) {
             const int2 o2 = int2(i & 1, i >> 1), q = clamp(b + o2, V.xy, V.zw); const float3 Q = ray_at(R, cell_px(q)) * ev_x0.Load(int3(q, 0)).x - P; const float4 nq = ev_x1.Load(int3(q, 0)); const float t = dot(Q, plane) * tol;
             const float w = ((o2.x ? f.x : 1 - f.x) * (o2.y ? f.y : 1 - f.y) + .02) / (1 + 40 * t * t) * (.02 + saturate(dot(plane, nq.xyz))) * (nq.w >= 4 ? 1 : 1e-3); m += w * ev_x3.Load(int3(q, 0)); wm += w;
         }
-        const float day = day_now(), lacquer = thing ? PAINT * day * saturate(s.coat * 1.5) : 0;
+        const float day = day_now(), lacquer = thing ? PAINT * day * saturate(s.coat * 1.5) * (1 - RAIN) : 0;
         [branch] if (lacquer > 0) {      /* old paint is no mirror: by day a wide soft band of sky and horizon, gathered over the panel */
             m *= .1 / max(wm, 1e-6); wm = .1; const float turn_ = ev_noise(pos.xy) * 6.2832;
             [loop] for (int i = 0; i < 16; i++) { const float r_ = sqrt((i + .5) / 16) * min(26, 500 / z), an = i * 2.39996 + turn_; const int2 q = clamp(int2(floor(h + float2(cos(an), sin(an) * .6) * r_ + .5)), V.xy, V.zw); const float4 nq = ev_x1.Load(int3(q, 0)); if (!thing_at(int2(cell_px(q)))) continue;
                 const float3 Q = ray_at(R, cell_px(q)) * ev_x0.Load(int3(q, 0)).x - P; const float t = dot(Q, plane) * tol, w = 1 / (1 + 6 * t * t) * saturate(dot(plane, nq.xyz) * 4 - 3) * (nq.w >= 4 ? 1 : 1e-3); m += w * ev_x3.Load(int3(q, 0)); wm += w; }
         }
         m /= max(wm, 1e-6); const float rough = sqrt(sqrt(2 / (s.e + 2))), so = saturate(pow(max(nv + a.a, 1e-3), exp2(-16 * rough - 1)) - 1 + a.a);      /* a corner that is closed reflects nothing from outside */
-        const float up = 1 - nv; float3 F = sent_back(C.rgb * .5 * R_KEEP, s.e, nv) * s.gives; F = max(F, s.coat * (R_LACK + (1 - R_LACK) * up * up * up * up * up)) * R_ALL; F = min(F, thing ? .6 : .85); if (thing) F *= lerp(.2, 1, saturate(plane.z * 2.5 + 1));      /* the edge of a sill looks down on a lit road: that is no light the eye expects there */
+        const float up = 1 - nv; float3 F = sent_back(C.rgb * .5 * R_KEEP, s.e, nv) * s.gives; F = max(F, s.coat * (R_LACK + (1 - R_LACK) * up * up * up * up * up)) * (R_ALL * bare); F = min(F, thing ? .6 : .85); if (thing) F *= lerp(.2, 1, saturate(plane.z * 2.5 + 1));      /* the edge of a sill looks down on a lit road: that is no light the eye expects there */
        
         /* how bright a mirrored thing may be: at night more on smooth floors (lamps and signs in broken streaks), by day more on paint (sky and horizon), less where it is rusty or dirty */
         const float wide = thing ? 1 + lacquer * 5 : 1 + NIGHT * (1 - day) * saturate(plane.z * 2 - 1) * smoothstep(8, 60, s.e) * saturate(1.7 - z / 32) * 2;      /* not far away: a thin girder shows a row of windows as a row of dots */
         back = m.rgb * F * lerp(so, 1, m.a) * fog * lerp(1, wide, .25); back /= 1 + dot(back, K) / (R_MOST * wide);
         [branch] if (!thing && plane.z > .3) { back = lerp(back, dot(back, K) * o / max(dot(o, K), 1e-5), DAY_GREY * day); }
         /* what is mirrored is not scattered, and wet stone is darker. But hardly more goes than comes: a dry road in the sun stays as bright as it was */
-        const float3 less = (F * (thing ? .3 : .8) + R_WET * s.wet) * (1 - own); o = o * (1 - min(min(less, .9), 1.25 * dot(back, K) / max(dot(o, K), 1e-4))) + back;
+        const float3 less = (F * (thing ? .3 : .8) + R_WET * s.wet * bare) * (1 - own); o = o * (1 - min(min(less, .9), 1.25 * dot(back, K) / max(dot(o, K), 1e-4))) + back;
     }
     /* the balance (ev_t_p is the title's own picture here): black stays black. Everything the light and the reflections have added up to here, against the title's own picture: what stands out passes, what lies evenly over the dark goes */
     { const float3 D = o - T0; const float l = dot(D, K), there = min(bal.g, EVEN_TO); if (l > 0) o = T0 + D * (l / (l + EVEN * there * there / (there + 2 * dot(T0, K) + 1e-5))); }

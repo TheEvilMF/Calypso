@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* pad_hid.c: DualShock 4, DualSense and Switch Pro reports decode to the right buttons, sticks and triggers over USB and
  * Bluetooth, the motion sensor to how fast the front goes up; calibration nonsense is refused; and cellPad.c gives the pads the lowest free ports, releases a pad that
  * goes away and leaves everybody else where he is, and one that shows up twice (Steam, DS4Windows, cable and Bluetooth) plays once. What the pads are told: test_pad_ps.c.

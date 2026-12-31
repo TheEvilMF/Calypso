@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The sound of the new cars. Everything they sound like is lent by cars of the game, no sound file ships; the engine gets a pitch of its own. BCUS98106 1.06, notes: our notes.
  *
@@ -11,6 +12,7 @@
  * The announcer names a car that is destroyed (2696D0, a list of the game's numbers: ours are not in it). For ours the program puts the one line of that kind into his queue that the game never uses, the limousine's: its loudness, its place
  * among the other lines and how long it may wait are those of all cars. When he comes to read it, it gets the name of our file (a tool of ours): the four are sound files of ours: <car>/audio/streams/vo/na_destroyed_<car>.xvag.
  */
+#include "tm_eighteen.h"
 #include "tm_newcars.h"
 #include <chrono>
 #include <cmath>
@@ -131,7 +133,7 @@ FOLDING(00613FB0) FOLDING(0061416C) FOLDING(00614650) FOLDING(0061480C)
 namespace {
 constexpr uint32_t A_PLAYERS = 0x01695380u, A_HERE = 0x01695300u /* the players at this PC, 4 pointers */, A_ONLINE = 0x0156CF24u, A_MODE = 0x016519D6u, A_NOW = 0x017DFD70u /* seconds, 8 bytes */;
 constexpr uint32_t A_QUEUE = 0x01931A48u, A_FIRST = 0x288u /* the line that comes next: +0 the one behind it, +8 its name */, A_BANK = 0x0192DC3Cu, A_LINE = 0x191u, A_NAMES = 0x00F59298u;
-std::timed_mutex s_said_mx; std::vector<int> s_said; float s_when[16];      /* the cars he has been told of, in this order */
+std::timed_mutex s_said_mx; std::vector<int> s_said; float s_when[TM_DRIVERS];      /* the cars he has been told of, in this order */
 std::string line_of(int k) { return std::string("audio/streams/vo/na_destroyed_") + tm_newcar(tm_newcar_type((uint32_t)k))->file + ".xvag"; }
 uint32_t waiting() { const uint32_t name = vm_read32(A_NAMES + 4u * A_LINE); uint32_t n = 0, i = 0; for (uint32_t p = vm_read32(A_QUEUE + A_FIRST); p && i++ < 16u; p = vm_read32(p)) n += vm_read32(p + 8u) == name; return n; }
 uint32_t kind(uint32_t p) { const uint32_t m = vm_read32(p + 0x104u); return m ? vm_read32(m + 0x8E94u) : 0; }      /* 1 plays, 2 a computer driver, 0x10 at this PC */
@@ -140,9 +142,9 @@ void tm_newcars_announcer(ppu_context* ctx)      /* the title's own rule: offlin
 {
     if ((int32_t)vm_read32(A_ONLINE) > 0 || vm_read8(A_MODE) == 0x13u) return;
     const uint64_t u = vm_read64(A_NOW); double d; memcpy(&d, &u, 8); const float t = (float)d;
-    for (uint32_t n = 0; n < 16u; n++) {
-        const uint32_t p = A_PLAYERS + 0x200u * n, by = vm_read8(p + 0x178u), v = vm_read8(p + 0x169u) < 16u ? vm_read32(0x012BB0F0u + 4u * vm_read8(p + 0x169u)) : 0; const TmNewCar* c = tm_newcar(vm_read32(p + 0x124u));
-        if (!c || by >= 16u || by == n || !v || tm_float(p + 0x13Cu) != t /* hit in this moment */ || tm_float(v + 0x28u) > 0 || !(kind(p) & 2u)) continue;
+    for (uint32_t n = 0; n < TM_DRIVERS; n++) {
+        const uint32_t p = A_PLAYERS + 0x200u * n, by = vm_read8(p + 0x178u), v = vm_read8(p + 0x169u) < TM_DRIVERS ? vm_read32(0x012BB0F0u + 4u * vm_read8(p + 0x169u)) : 0; const TmNewCar* c = tm_newcar(vm_read32(p + 0x124u));
+        if (!c || by >= TM_DRIVERS || by == n || !v || tm_float(p + 0x13Cu) != t /* hit in this moment */ || tm_float(v + 0x28u) > 0 || !(kind(p) & 2u)) continue;
         if (s_when[n] != 0 && t >= s_when[n] && t - s_when[n] < 2.0f) continue;      /* asked for more than once */
         const uint32_t q = A_PLAYERS + 0x200u * by, his = vm_read32(q + 0x50u), side = vm_read32(p + 0x50u); bool ours = (kind(q) & 0x13u) == 0x11u;
         for (uint32_t i = 0; !ours && i < 4u; i++) if (const uint32_t h = vm_read32(A_HERE + 4u * i); h && !(vm_read8(h + 0x174u) & 0x80u)) { const uint32_t s = vm_read32(h + 0x50u); if (s == his) ours = true; else if (s == side) break; }

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * Minion in the menus: his driver stands in the open hatch. BCUS98106 1.06.
  *
@@ -17,7 +18,7 @@ namespace {
 #include "tm_newcars_minion_crew.inc"
 constexpr uint32_t UI = 0x00F52408u, SKELETON = 0x017B9BE4u /* 4 players x 4 people */, GAMES = 0x017BB4B0u /* the players of their clips: 4 people x 4 players, 0x14 each; +4 the clip */, PLAYS = 0x017BB9D0u /* the clip a player's people were given */;
 constexpr uint32_t STANDS = 4, WITH_ARM = 33;
-constexpr uint32_t ROOM = 0x7F300000u /* no block of the program and no window of the runtime lies here (tm_newcars.h); a page is there as soon as somebody touches it */, CLIP = 0x28000u;
+constexpr uint32_t ROOM = 0x7F900000u /* ..7FA3FFFF; it was 7F300000 and its last two copies would lie in the tables of tm_eighteen.h (7F400000..7F7FFFFF). No block of the program and no window of the runtime lies here (tm_newcars.h); a page is there as soon as somebody touches it */, CLIP = 0x28000u; static_assert(ROOM >= 0x7F800000u && ROOM + 8u * CLIP <= 0x7FE00000u);
 uint32_t s_from[4][2];      /* the game's clip that each of our eight copies was made of; 0 = none yet */
 uint32_t games(uint32_t i, uint32_t p) { return GAMES + 0xA0u * i + 0x14u * p; }
 uint32_t copy_of(uint32_t rig, uint32_t what) { return ROOM + CLIP * (2u * rig + what); }      /* 0 hands on the ring, 1 with the side arm */

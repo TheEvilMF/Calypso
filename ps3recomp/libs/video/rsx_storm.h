@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_storm.h: a tornado as a body of dust (Twister's Tornado Spin, Tornado Cyclone and Dust Devil). Included once, by rsx_live_draw.c, whose own data it works on.
  *
  * The title's hooks say for each of its frames where storms stand and how far they have come (rsx_live_draw_storms). The finishing chain draws them into the light of the
@@ -192,7 +193,7 @@ static u32 storm_dyes(storm_params* p, const rsx_storm* a, u32 v)
 {
     u32 q = v * RSX_STORMS, i = q; for (; i < (v + 1u) * RSX_STORMS; i++) { if (g_storm.dyed[i].n && g_storm.dyed[i].seed == a->seed) break; if (g_ld_frames - g_storm.dyed[i].last > g_ld_frames - g_storm.dyed[q].last) q = i; }
     if (i < (v + 1u) * RSX_STORMS) q = i; else { g_storm.dyed[q].n = 0; g_storm.dyed[q].seed = a->seed; }
-    g_storm.dyed[q].last = g_ld_frames; u32 map = ld_tm_be_u32(TM_MAP); if (!map || map > 20u) map = vm_base[TM_MAP_NOW]; p->dye[0] = (float)q; p->dye[1] = 0; p->dye[2] = map == 4u ? 1.f : 0.f;
+    g_storm.dyed[q].last = g_ld_frames; u32 map = ld_tm_be_u32(TM_MAP); if (!map || map > 20u) map = vm_base[TM_MAP_NOW]; p->dye[0] = (float)q; p->dye[1] = 0; p->dye[2] = g_wx.kind == WX_SNOW || (map == 4u && !g_wx.no_snow) ? 1.f : 0.f;
     const u32 n = g_storm.dyed[q].n; const float past = p->life[0] - g_storm.dyed[q].age, k = past > 0 ? past / .7f : .01f, first = 1.f / (float)(n + 1u); if (n > 3u && past >= 0 && past < .04f) return n;      /* a look every 25th of a second is enough: the card runs empty before the pieces may read what was just drawn */
     g_storm.dyed[q].n++; g_storm.dyed[q].age = p->life[0]; p->dye[1] = first > k ? first : k < .3f ? k : .3f; return n;
 }

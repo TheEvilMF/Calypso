@@ -1,7 +1,8 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! 2000 players at once, each from a house of his own: do all get in, do the lobby lists fill, how long does everything take? It needs most of the processor, so only on request:
 //! `cargo test --release -- --ignored --nocapture`. The server is one in this process, or the one on 127.0.0.1:$CALYPSO_SERVER_PORT.
 
-use super::sockets::{serve, Guest, Watch};
+use super::sockets::{serve, serve_names, Guest, Watch};
 use super::*;
 use crate::sys::{poll, PollFd, IN as READ};
 use std::io::{Read, Write};
@@ -13,6 +14,8 @@ const CROWD: usize = 100; // players of one thread
 const SECONDS: u64 = 20;
 const HOSTS: usize = 200; // so many players have a room: one in ten
 const ASKED: usize = 13; // so many of the rooms in his list a looker wants to know the connection to
+const EXE: [u8; 32] = [7; 32];
+fn pc(i: usize) -> Vec<(u8, [u8; 16])> { (1..=4).map(|k| (k, std::array::from_fn(|j| if j < 4 { (i as u32).to_be_bytes()[j] } else { k }))).collect() }
 
 /// Milliseconds.
 #[derive(Default)]
@@ -27,10 +30,10 @@ fn show(what: &str, l: &mut [f64], of: usize) -> f64 {
 #[derive(Clone, Copy)]
 enum Act { Beat, Look }
 
-fn crowd(k: usize, port: u16, together: Arc<Barrier>, zero: Instant) -> Tally {
+fn crowd(k: usize, port: u16, named: bool, together: Arc<Barrier>, zero: Instant) -> Tally {
     let ms = || zero.elapsed().as_secs_f64() * 1e3;
     let house = |i: usize| Ipv4Addr::new(127, 1 + (i / 250) as u8, 1 + (i % 250) as u8, 1);
-    let mut all: Vec<Guest> = (k * CROWD..(k + 1) * CROWD).map(|i| Guest::new(&format!("p{i}x"), house(i), port)).collect();
+    let mut all: Vec<Guest> = (k * CROWD..(k + 1) * CROWD).map(|i| if named { let (g, had) = Guest::with_pc(&pc(i), house(i), port); assert_eq!(had, format!("Name{i}")); g } else { Guest::new(&format!("p{i}x"), house(i), port) }).collect();
     for g in &all { g.s.set_nonblocking(true).unwrap(); g.u.set_nonblocking(true).unwrap(); }
     together.wait();
     let begin = ms() + 500.0;
@@ -66,6 +69,7 @@ fn crowd(k: usize, port: u16, together: Arc<Barrier>, zero: Instant) -> Tally {
                     if half[j].len() < n { break; }
                     let f: Vec<u8> = half[j].drain(..n).collect();
                     if f[0] == LAN_PEER && peer(&f[3..]).asked == 1 { t.listed.push(ms() - looked[j].1); }
+                    if f[0] == FILES_ASK && f[3] == 1 { g.files(&f[4..], EXE); }
                     if f[0] != LOBBIES { continue; }
                     let (last, l) = rooms(&f);
                     // he wants to know the connection to those in one of the frames: for that they have to meet. Each looker takes another one: 90 a second who see the list for the first time are more than one host may be asked for
@@ -84,12 +88,44 @@ fn crowd(k: usize, port: u16, together: Arc<Barrier>, zero: Instant) -> Tally {
 #[test]
 #[ignore = "takes half a minute and most of the processor"]
 fn two_thousand() {
-    let port = std::env::var("CALYPSO_SERVER_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or_else(serve);
-    let (zero, together, w) = (Instant::now(), Arc::new(Barrier::new(N / CROWD + 1)), Watch::new());
-    let threads: Vec<_> = (0..N / CROWD).map(|k| { let b = together.clone(); spawn(move || crowd(k, port, b, zero)) }).collect();
+    evening(std::env::var("CALYPSO_SERVER_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or_else(serve), false);
+}
+/// The same with names and files: 5000 names in the register, everybody is asked what his files are, and all the time somebody comes for the first time and takes a name.
+#[test]
+#[ignore = "takes half a minute and most of the processor"]
+fn two_thousand_with_names() {
+    let b = Bans::new("load");
+    b.names("on 1000");
+    let mut t = b.table();
+    t.p.tick(t.now);
+    for i in 0..5000 { t.p.names.ask_for(i as u32 + 1, &format!("Name{i}"), &pc(i), ip(&format!("20.{}.{}.1", i / 250, i % 250))); }
+    assert!(t.p.names.tick(t.now, 1_767_200_000).iter().all(|o| o.1 == 1));
+    let port = serve_names(&b, EXE);
+    let newcomers = spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        let mut l: Vec<f64> = (0..200).map(|i| {
+            let (mut g, had) = Guest::with_pc(&pc(10_000 + i), Ipv4Addr::new(127, 40, 1, 1 + (i % 50) as u8), port);
+            assert_eq!(had, "");
+            g.say(NAME_ASK, &Out::default().u8(1).name(&format!("New{i}")).0);
+            let t = Instant::now();
+            let mut b = [0u8; 21];
+            loop { g.s.read_exact(&mut b[..3]).unwrap(); let n = u16::from_be_bytes([b[1], b[2]]) as usize; g.s.read_exact(&mut b[3..3 + n]).unwrap(); if b[0] == NAME_SAYS { break; } }
+            assert_eq!((b[3], text(&b[5..])), (1, format!("New{i}")));
+            t.elapsed().as_secs_f64() * 1e3
+        }).collect();
+        show("new names", &mut l, 200);
+    });
+    evening(port, true);        // 1900 of them: the server is full with 2000
+    newcomers.join().unwrap();
+    println!("the register has {} KB", b.text("names").len() / 1024);
+}
+fn evening(port: u16, named: bool) {
+    let n = if named { N - CROWD } else { N };
+    let (zero, together, w) = (Instant::now(), Arc::new(Barrier::new(n / CROWD + 1)), Watch::new());
+    let threads: Vec<_> = (0..n / CROWD).map(|k| { let b = together.clone(); spawn(move || crowd(k, port, named, b, zero)) }).collect();
     together.wait();
     let here = zero.elapsed().as_secs_f64();
-    println!("{N} players are in after {here:.1} s");
+    println!("{n} players are in after {here:.1} s");
     let mut all = Tally::default();
     for t in threads {
         let t = t.join().unwrap();
@@ -99,8 +135,8 @@ fn two_thousand() {
     }
     let lists = show("whole lists", &mut all.lists, all.searches);
     let listed = show("meetings with the hosts in them", &mut all.listed, all.asked);
-    println!("{} lists were not complete; {} of {N} are still there", all.short, all.alive);
+    println!("{} lists were not complete; {} of {n} are still there", all.short, all.alive);
     let late = w.late();
     println!("a thread of these players waited up to {late} ms for its turn");
-    assert!(here < 20.0 && all.alive == N && all.short == 0 && lists > 0.99 && listed > 0.98, "{}", if late > 300 { "this PC had no time for it, so that says nothing: again when it is quiet" } else { "" });
+    assert!(here < 20.0 && all.alive == n && all.short == 0 && lists > 0.99 && listed > 0.98, "{}", if late > 300 { "this PC had no time for it, so that says nothing: again when it is quiet" } else { "" });
 }

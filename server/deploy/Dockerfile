@@ -9,8 +9,8 @@ RUN cargo test --release --locked && cargo build --release --locked
 
 FROM scratch
 COPY --from=build /src/target/release/calypso-server /calypso-server
-# nobody: it needs no rights, no home and no file but the one with the version
+# nobody: it needs no rights and no home, only the files in etc and the folder keep (compose.yml)
 USER 65534:65534
-# it keeps nothing, so nothing has to be saved at the end (and as process 1 it would not hear SIGTERM)
+# what it keeps is on the disk before anybody hears of it, so nothing has to be saved at the end (and as process 1 it would not hear SIGTERM)
 STOPSIGNAL SIGKILL
 ENTRYPOINT ["/calypso-server"]

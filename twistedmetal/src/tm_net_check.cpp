@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * A packet of another player is looked through before the title works on it. BCUS98106 1.06.
  *
@@ -21,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "ppu_recomp.h"
+#include "tm_eighteen.h"
 #include "tm_guest.h"
 
 extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
@@ -57,15 +59,20 @@ uint32_t length(uint32_t at)
 void left_out(int why, uint32_t code, int client)
 {
     using namespace std::chrono; static uint32_t many; static steady_clock::time_point next; many++; const auto now = steady_clock::now(); if (now < next) return; next = now + minutes(1);
-    const int place = client >= 0 && client < 17 ? (int8_t)vm_read8(0x016084C4u + 4u * (uint32_t)client) : -1;
+    const int place = client >= 0 && client < (int)TM_PLACES ? (int8_t)vm_read8(TM_AT_PLACES_OF + 4u * (uint32_t)client) : -1;
     fprintf(stderr, "[online] a packet of the player at place %d (number %d) is left out: its message %02X %s; %u so far\n", place, client, code, why == NO_HANDLER ? "does not exist" : "goes on behind the end", many); fflush(stderr);
 }
 
 tm_ppu_fn s_packet[2], s_party, s_in[3];
+}
+void (*tm_net_seen)(int client, uint32_t at, uint32_t len);      /* tm_report.cpp looks at the good ones that can get lost, too */
+namespace {
 template <int K> void packet(ppu_context* ctx)      /* r5 the sender's number, r6 the packet; back: how much was used */
 {
     const uint32_t at = (uint32_t)ctx->gpr[6]; uint32_t code = 0; const int client = (int)ctx->gpr[5];
-    if (at && client != 256 && vm_read8(at) == 1u) if (const int why = walk(at, length(at), code)) { left_out(why, code, client); ctx->gpr[3] = 0; return; }
+    if (at && client != 256 && vm_read8(at) == 1u) {
+        const uint32_t n = length(at); if (const int why = walk(at, n, code)) { left_out(why, code, client); ctx->gpr[3] = 0; return; }
+        if (K == 0 && tm_net_seen) tm_net_seen(client, at, n); }
     s_packet[K](ctx);
 }
 void party(ppu_context* ctx) { if (vm_read32(PARTY + 0x25Cu)) s_party(ctx); else ctx->gpr[3] = 0; }      /* the party's connection */

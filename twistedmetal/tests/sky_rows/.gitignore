@@ -1,0 +1,9 @@
+bench.dll
+bench.obj
+bench.lib
+bench.exp
+room.*
+!room.cpp
+!room.py
+tm_cage_page.obj
+tm_cage_words.obj

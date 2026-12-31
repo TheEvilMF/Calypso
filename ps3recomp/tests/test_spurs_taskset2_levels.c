@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* 70 levels of Twisted Metal, one after the other: what a level opens and never closes is given back (cellSpurs.c, "What a
  * level leaves open"; sys_event.c; spu_workload.c spu_taskset2_forget). The order of the calls is the one of a log: two SPURS
  * ports, the Taskset2, a port for a moment, four semaphores (lv2 queue, lv2 port, SPURS port); at the end the title closes the

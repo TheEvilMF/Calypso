@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Undo and redo, and the working copy on the disk.
 import { LIMIT, checked, ending, unzip, used, zip } from './doc.js';
 // A document is never changed: every step is a new object that shares all layers and strokes that stayed the same. So a step costs a few hundred bytes, whatever is on the car, and undo is only "show the other object".

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The factory look that is nearest to a design: what others see until it has arrived, and what everybody sees with designs switched off.
 //   await baseWords(P) -> { k1: [r, g, b], skin: 0..4, k2: [r, g, b], wheel: [r, g, b] }, 0..255 as the game stores them.   Skins 5..11 are other people's faces or take no colour, 12 (Golden) stays out for good (menus.md 12).
 // Measured, not guessed. The game mixes  out = P + (K - P)(A - P),  K = the car colour where the skin's alpha is 1 and skin colour * A * skin where it is 0: so a factory look is a STRAIGHT LINE in both colours. For every skin of this car

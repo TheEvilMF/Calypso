@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! Lines for whoever looks after the server. A thread of its own writes them: a full disk or a log reader that hangs must not hold up the players.
 
 use crate::sys::Bucket;

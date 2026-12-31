@@ -7,6 +7,7 @@
 
 #include "cellSysutil.h"
 #include "ps3emu/guest_call.h"
+#include "../network/np_vlan.h"      /* np_own_name */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -485,7 +486,7 @@ s32 cellSysutilGetSystemParamString(s32 id, u32 buf_ea, u32 bufsize)
         break;
     }
     case CELL_SYSUTIL_SYSTEMPARAM_ID_CURRENT_USERNAME: {
-        const char* e = getenv("PS3_NP_ONLINE_ID"); const char* s = e && *e ? e : "User";      /* one name everywhere */
+        const char* e = np_own_name(); const char* s = *e ? e : "User";      /* one name everywhere */
         u32 i;
         for (i = 0; s[i] && i < bufsize - 1; i++) vm_write8(buf_ea + i, (uint8_t)s[i]);
         vm_write8(buf_ea + i, 0);

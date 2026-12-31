@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * Online play: how often the cars' data goes out. BCUS98106 1.06.
  *
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include "ppu_recomp.h"
+#include "tm_eighteen.h"
 #include "tm_guest.h"
 extern "C" int np_vlan_on(void);
 
@@ -43,8 +45,8 @@ void func_00265760(ppu_context* ctx)      /* NetCodes' update, once a frame (r3)
 void func_0026F308_lifted(ppu_context* ctx);
 void func_0026F308(ppu_context* ctx)      /* NetCodes, place */
 {
-    static struct { uint8_t n, once; } was[16];
-    const uint32_t net = (uint32_t)ctx->gpr[3], i = (uint32_t)ctx->gpr[4]; func_0026F308_lifted(ctx); drain(ctx); if (i > 15u || !lan()) return;
+    static struct { uint8_t n, once; } was[TM_DRIVERS];
+    const uint32_t net = (uint32_t)ctx->gpr[3], i = (uint32_t)ctx->gpr[4]; func_0026F308_lifted(ctx); drain(ctx); if (i >= TM_DRIVERS || !lan()) return;
     const uint8_t n = vm_read8(net + COUNT); if (n > 6u) return;
     const uint32_t b = net + i * RECORD + SAMPLES + 5u * n + BUTTONS; if (was[i].n != n) was[i] = { n, 0 };
     was[i].once |= vm_read8(b) & 4u; vm_write8(b, vm_read8(b) | was[i].once);
@@ -53,7 +55,7 @@ void func_0026F308(ppu_context* ctx)      /* NetCodes, place */
 /* Another player's input: the title plays one sample a frame, from a packet's first, and holds the last. Here one a sixtieth. */
 static void play(ppu_context* ctx, void (*lifted)(ppu_context*), bool car)      /* NetCodes, place */
 {
-    static struct { float sum; uint8_t at; } s[16]; const uint32_t i = (uint32_t)ctx->gpr[4] & 0xFFu; if (i > 15u || !lan()) { lifted(ctx); return; }
+    static struct { float sum; uint8_t at; } s[TM_DRIVERS]; const uint32_t i = (uint32_t)ctx->gpr[4] & 0xFFu; if (i >= TM_DRIVERS || !lan()) { lifted(ctx); return; }
     const uint32_t r = (uint32_t)ctx->gpr[3] + i * RECORD; const uint8_t n = vm_read8(r + PLAYED); if (!n && s[i].at) s[i].sum = TICK / 2;      /* a new packet; half a sixtieth ahead, so that the last sample is not cut off when the next one comes a little early */
     lifted(ctx); drain(ctx); if (!tick(s[i].sum)) vm_write8(r + PLAYED, n);
     s[i].at = vm_read8(r + PLAYED);

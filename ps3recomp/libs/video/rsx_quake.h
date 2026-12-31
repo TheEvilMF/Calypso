@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_quake.h: the road that Mr. Slam breaks: the blow of his arms (a star of cracks, a crown of slabs, a ring of dust) and the crack his road breaker tears. Included once, by rsx_live_draw.c,
  * behind rsx_skull.h; the camera, the light and the small helpers are those of rsx_storm.h.
  *

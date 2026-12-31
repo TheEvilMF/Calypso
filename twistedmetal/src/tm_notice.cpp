@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * What Calypso itself has to tell the player: messages with an OK in the look of the system's dialogs. They come from any
  * thread (tm_notice, the runtime's ps3_notice) and wait in line; tm_notice_frame shows one after the other. A message waits

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_evil.h: the ground that Evil HD's own passes stand on (our notes).
  * Included by rsx_live_draw.c behind the finishing passes; the render thread only.
  *
@@ -7,7 +8,7 @@
  *   EV_RESOLVE  sun, fog, sky and everything see-through that is lit are in P; next all of it becomes one picture
  *   EV_OPAQUE   the picture in linear light (ev_light), without smoke and fire, before the motion blur
  *   EV_SCENE    the same with smoke and fire, before upscaler, exposure, bloom and tone curve. The HUD comes much later.
- * Nothing here runs, and no call goes to the card, while Evil HD is off. LD_EVIL2=0: never; LD_EVIL2_<PART>=0: without that part.
+ * Nothing here runs, and no call goes to the card, while Evil HD is off and no rain or snow falls (rsx_weather.h; ev_weather: those two run without Evil HD, too). LD_EVIL2=0: never; LD_EVIL2_<PART>=0: without that part.
  * LD_EVIL2_LIVE=<file>: numbers by name (name=value, one a line), read again every 15 frames, also in a paused world: ev_live("name", 1.0f). */
 #ifndef RSX_EVIL_H
 #define RSX_EVIL_H
@@ -22,7 +23,7 @@ enum { EV_SLOTS = 1024, EV_CB = 5632, EV_LIGHTS = 384, EV_LAMPS = 64, EV_FIRES =
 /* one draw of the title that brings light, with its program's constants (lamps: c[] as in RENDERER.md, "lists of lights") */
 typedef struct { u64 prog; u32 n, into, view; float c[40][4]; } ev_lamp;      /* into: the target (0x0AB0000 a lamp, 0x1191400 the sun's shadow); view: whose picture */
 typedef struct {                                        /* as cbuffer ev_frame */
-    float clip[16], world_of[16], clip_last[16], view[16], eye[4], rect[4], size[4], nearfar[4], time[4], sun[4], suncol[4], fog[4], fogp[4][4], cas[4][4][4], casr[4][4], u[16][4], nlamp[4], lamps[EV_LAMPS * 3][4], nfire[4], fire[EV_FIRES][4], nbox[4], box[EV_BOXES * 4][4];
+    float clip[16], world_of[16], clip_last[16], view[16], eye[4], rect[4], size[4], nearfar[4], time[4], sun[4], suncol[4], fog[4], fogp[4][4], cas[4][4][4], casr[4][4]; u32 still[4]; float u[16][4], nlamp[4], lamps[EV_LAMPS * 3][4], nfire[4], fire[EV_FIRES][4], nbox[4], box[EV_BOXES * 4][4];
 } ev_cb;
 typedef char ev_cb_fits[sizeof(ev_cb) <= EV_CB ? 1 : -1];
 typedef struct { ID3D12Resource* r; D3D12_RESOURCE_STATES state; u32 w, h, rtv; DXGI_FORMAT fmt; char name[24]; } ev_tex;      /* a picture of our own */
@@ -263,6 +264,7 @@ static int ev_put(ev_tex* t, int at)
     b = ld_turn(s->tex, D3D12_RESOURCE_STATE_COPY_DEST, now); g.list->lpVtbl->ResourceBarrier(g.list, 1, &b); ev_turn(t, EV_READ); return 1;
 }
 static void ev_stage(int stage, ID3D12Resource* light);
+static int ev_weather(void); static void snowlies_stage(int stage); static void rain_stage(int stage, int first); static void snowfall_stage(int stage); static void fogbank_stage(int stage); static void hoursky_stage(int stage); static void smoke_stage(int stage);      /* rsx_evil_parts.h: rain and snow, also without Evil HD */
 /* The lamps' draws as a list for the shaders (ev_lamp): place in the world and range, colour, way and cone. Where a program keeps them: [place and 1/range, colour, way, cosines] */
 static const struct { u64 prog; int at, colour, way, cone; } g_ev_lamps[] = {
     { 0x04EDE61B024E3095ull, 3, 9, -1, -1 },  { 0x7663A4F3EF7C6951ull, 2, 12, 6, 4 },   { 0xF90914C3C2695D6Dull, 4, 17, 9, 12 },     /* round; cone; cone with a picture */
@@ -309,13 +311,16 @@ static void ev_draw(u32 target, u32 n_tri)
     }
     if (g_ev.phase == 3 && (at == 0x0AB0000u || at == 0x1190000u)) { g_ev.phase = 5; ev_stage(EV_RESOLVE, NULL); }
 }
+static int ev_test_old(void); static void ev_test_say(int n);      /* rsx_evil_parts.h: for tests */
 /* The parts' turn. light: the scene's picture, at the last two stages (there A, P and the depth can be read already) */
 static void ev_stage(int stage, ID3D12Resource* light)
 {
-    const int on = ev_on(), dump = ed_on(); if (!on && !dump) return;
+    const int on = ev_on(), dump = ed_on(), wx = ev_weather(); if (!on && !dump && !wx) return;
     if (!ev_make() || !ev_targets()) return;
     if (g_ld_acc_draw == 0 && g_acc.slot != LD_INVALID_SURFACE && !g_acc.busy) ld_acc_resolve();
-    ev_camera(stage < EV_OPAQUE); g_ev.stage = stage; g_ev.from = stage < EV_OPAQUE ? g_ev.cur : 0; g_ev.to = stage < EV_OPAQUE ? g_ev.cur + 1u : g_ev.views; for (u32 v = g_ev.from; v < g_ev.to; v++) ev_lamps(v);
+    ev_camera(stage < EV_OPAQUE); g_ev.stage = stage;
+    if (stage == EV_GBUF) { u32 st[4]; const int n = ups_world(st); if (ev_test_old()) memset(st, 0, sizeof st); for (int v = 0; v < 4; v++) memcpy(g_ev.f[v].still, st, 16); ev_test_say(n); }      /* which of our numbers are the world's, for all that ask ev_thing */
+    g_ev.from = stage < EV_OPAQUE ? g_ev.cur : 0; g_ev.to = stage < EV_OPAQUE ? g_ev.cur + 1u : g_ev.views; for (u32 v = g_ev.from; v < g_ev.to; v++) ev_lamps(v);
     if (g_gp.on > 0) ld_gp_mark(0xE00000F0u + (u32)stage);
     if (stage == EV_SUN) { ev_keep("albedo", g_ev.sb, EV_T_ALBEDO); ev_keep("spec", g_ev.sc, EV_T_SPEC); }      /* the resolve and the half-size depth draw over them */
     const int post = stage >= EV_OPAQUE; D3D12_RESOURCE_BARRIER b[8]; u32 nb = 0; const u32 list[5] = { g_ev.sa, g_ev.sd, g_ev.sp, g_ev.sb, g_ev.sc }; const int to[5] = { EV_T_A, EV_T_NORMAL, EV_T_P, EV_T_ALBEDO, EV_T_SPEC };
@@ -333,7 +338,9 @@ static void ev_stage(int stage, ID3D12Resource* light)
     if (post) { const D3D12_RESOURCE_BARRIER l = ld_turn(tmfx.t[TF_VEL], pix, EV_READ); g.list->lpVtbl->ResourceBarrier(g.list, 1, &l); }
     g_ev.light = g_ev.own = g_ev.src[EV_T_LIGHT] = light; g_ev.light_new = 0;
     if (stage == EV_SCENE) { for (u32 v = 0; v < 4u; v++) memcpy(g_ev.next[v], g_ev.f[v].clip, 64); g_ev.next_frame = g_ld_frames; }
+    if (wx) { snowlies_stage(stage); if (wx_wet() || stage == EV_RESOLVE) rain_stage(stage, 1); }      /* snow falls out of the same clouds */      /* what the ground is like comes before what lights and mirrors it */
     if (on) for (u32 i = 0; i < g_ev.n_part; i++) g_ev.part[i].run(stage);
+    if (wx) { if (wx_wet()) rain_stage(stage, 0); snowfall_stage(stage); fogbank_stage(stage); hoursky_stage(stage); smoke_stage(stage); }
     if (dump && (stage >= EV_OPAQUE || g_ev.cur + 1u == g_ev.views)) ed_stage(stage);
     for (u32 i = 0; i < nb; i++) { const D3D12_RESOURCE_STATES t = b[i].Transition.StateBefore; b[i].Transition.StateBefore = b[i].Transition.StateAfter; b[i].Transition.StateAfter = t; }
     g.list->lpVtbl->ResourceBarrier(g.list, nb, b);
@@ -345,7 +352,7 @@ static void ev_stage(int stage, ID3D12Resource* light)
 /* The finishing passes' scene picture `t` (one of FULL0, FULL1) at EV_OPAQUE or EV_SCENE: what the parts made of it is copied back into it, so that the chain goes on as ever. */
 static void ev_post(int stage, ID3D12Resource* t)
 {
-    if (!ev_on() && !ed_on()) return;
+    if (!ev_on() && !ed_on() && !ev_weather()) return;
     ev_stage(stage, t); if (!g_ev.light_new) return;
     ev_tex* n = NULL; for (u32 i = 0; i < g_ev.n_pool; i++) if (g_ev.pool[i].r == g_ev.light) n = &g_ev.pool[i];
     D3D12_RESOURCE_DESC a, b; if (n) { t->lpVtbl->GetDesc(t, &a); n->r->lpVtbl->GetDesc(n->r, &b); }

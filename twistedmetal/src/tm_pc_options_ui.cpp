@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The PC OPTIONS page (opened by tm_pc_options.cpp from the game's own Options menu): drawn with Direct2D into a
  * picture the renderer lays over the frame, driven by the pad reports cellPad hands over while the page is open.
@@ -8,6 +9,7 @@
  * mouse and the game are here.
  */
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -39,6 +41,7 @@ u32  cellpad_host_buttons(void);
 typedef struct CellMsgDialogUi { int (*show)(u32, const char*, const int[2], const char* const[2]); int (*poll)(void); void (*hide)(void); } CellMsgDialogUi;
 void cellMsgDialog_set_ui(const CellMsgDialogUi* ui);
 extern volatile int cellPad_keys_off;
+const char* np_own_name(void);      /* np_vlan.h */
 /* ps3recomp/libs/misc/osk_native.h */
 typedef struct { uint64_t token; uint32_t limit, panels, prohibit; uint16_t message[513], initial[513]; } OskNativeRequest;
 typedef struct { void (*open)(const OskNativeRequest*); void (*close)(uint64_t); } OskProgramHost;
@@ -149,6 +152,7 @@ std::vector<Adder>& adders() { static std::vector<Adder> v; return v; }
 std::vector<std::pair<std::string, std::string>> s_began;      /* what the game was started with, for the rows that say NEXT START */
 enum { PADS = 4 };      /* as many as cellPad.c takes */
 bool s_open = false;
+std::atomic<bool> s_alone{ false };      /* s_open, but only for s_over: PC SETTINGS is not under it (tm_page_alone) */
 /* The page belongs to the player who opened it (s_owner, his controller): the others' buttons do nothing. s_wait: a bit for each controller
  * whose buttons belong to nobody until they are all up, because they opened or closed something here. s_x: who pressed X last. */
 int s_owner = 0, s_x = 0, s_silent = 0; u32 s_wait = 0;
@@ -322,7 +326,7 @@ void draw()
     tm_paint(W, H, [&](Pen& p) {
         if (s_top && s_over) rsx_live_draw_hdr_field(0, 0, 0, 0, 0);      /* CALIBRATE lies under it and is not drawn */
         if (s_top) {      /* of the page only its title and its tabs stay, dimmed: nothing else can be pressed */
-            if (s_open) { tm_page_backdrop(p); head(p, nm); }
+            if (s_open) { tm_page_backdrop(p); if (!s_alone) head(p, nm); }
             const float y = p.oy + 150 * p.k; p.whole(); p.box(0, 0, p.W, s_open ? y : p.H, 0x000000, 0.45f); if (s_open) p.box(0, y, p.W, p.H, 0x000000, 0.96f); p.page();
             s_spots.clear(); s_top->draw(p, nm); return; }
         if (s_over) s_over->draw(p, nm); else if (s_open) draw_page(p, nm);
@@ -332,7 +336,7 @@ void draw()
     }, [&](const void* px) { rsx_live_draw_overlay(px, W, H); });
 }
 void follow_window() { u32 w = 0, h = 0; if (!up()) return; rsx_live_draw_window_size(&w, &h); if (w != s_drawn_w || h != s_drawn_h) draw(); }      /* it has another size now */
-void page_shown(bool on) { if (s_open && s_tab < (int)s_tabs.size() && s_tabs[s_tab].shown) s_tabs[s_tab].shown(on); }
+void page_shown(bool on) { if (s_open && !s_alone && s_tab < (int)s_tabs.size() && s_tabs[s_tab].shown) s_tabs[s_tab].shown(on); }
 void turn_to(int tab) { if (tab == s_tab) return; page_shown(false); s_tab = tab; page_shown(true); }
 
 /* ---- the pad ---------------------------------------------------------------------------------------------------- */
@@ -370,7 +374,7 @@ void osk_open(const OskNativeRequest* r)
       s_osk.token = r->token; s_osk.limit = r->limit; s_osk.text.clear(); s_osk.ask.clear(); for (u16& p : s_osk.prev) p = 0xFFFF;
       for (const uint16_t* c = r->message; *c; c++) s_osk.ask += (wchar_t)*c;
       for (const uint16_t* c = r->initial; *c; c++) s_osk.text += (wchar_t)*c;
-      if (s_osk.text.empty() && r->limit <= 32) { const char* e = getenv("PS3_NP_ONLINE_ID"); s_osk.text = tm_wide_text(e && *e ? e : "Calypso").substr(0, r->limit); }     /* one press is enough */
+      if (s_osk.text.empty() && r->limit <= 32) { const char* e = np_own_name(); s_osk.text = tm_wide_text(*e ? e : "Calypso").substr(0, r->limit); }     /* one press is enough */
       if (s_dlg.ours) s_dlg.up = s_dlg.ours = false;      /* a notice makes room */
       s_osk.up = 1; cellPad_keys_off = 1; cellPad_set_ui_hook(on_pad); }
     osk_native_did_open(r->token);
@@ -387,7 +391,8 @@ void osk_close(uint64_t token)
 /* A character of the keyboard (the window's WM_CHAR). 1 = taken. */
 int tm_text_char(unsigned c, bool again)
 {
-    Lock lk(s_mx); if (s_osk.up != 1) return s_osk.up != 0;
+    Lock lk(s_mx); if (s_top && s_top->text(c, again)) return 1; if (!s_top && !s_dlg.up && s_alone && s_over && s_over->types() && s_over->text(c, again)) return 1;
+    if (s_osk.up != 1) return s_osk.up != 0;
     if (c == L'\r' || c == 27) { if (!again) osk_end(c == 27); return 1; }
     if (c == L'\b') { if (!s_osk.text.empty()) s_osk.text.pop_back(); }
     else if (c >= 32 && c != 127 && s_osk.text.size() < s_osk.limit) s_osk.text += (wchar_t)c;
@@ -411,22 +416,27 @@ void page_press(u16 hit)
 }
 bool question(u32 port, u16 b)      /* true: it is up and has the pads: every controller can answer it. Controller 1 looks whether it comes or goes, he always reports */
 {
-    static u16 prev[PADS]; TmOver* const q = port ? s_top : tm_question();
+    static u16 prev[PADS]; static ULONGLONG repeat[PADS]; static bool typed; TmOver* const q = port ? s_top : tm_question(); bool ended = false;
+    if (!port && typed != (q ? q->types() : s_alone && s_over && !s_dlg.up && s_over->types())) { typed = !typed; ended = !typed; cellPad_keys_off = typed || s_osk.up == 1; }
     if (q != s_top) {
         if (q) page_shown(false); s_top = q;
-        if (!q) { page_shown(true); s_prev = 0xFFFF; const bool any = std::any_of(prev, prev + PADS, [](u16 b) { return b != 0; }); for (int p = 0; p < PADS; p++) { s_dlg.pad[p].prev = 0xFFFF; if (any) s_wait |= 1u << p; } }      /* the press that answered it is nobody else's */
+        if (!q) { page_shown(true); s_prev = 0xFFFF; const bool any = ended || std::any_of(prev, prev + PADS, [](u16 b) { return b != 0; }); for (int p = 0; p < PADS; p++) { s_dlg.pad[p].prev = 0xFFFF; if (any) s_wait |= 1u << p; } }      /* the press that answered it is nobody else's */
         for (u16& p : prev) p = 0xFFFF; draw(); }
-    if (!q) return false;
-    const u16 hit = b & ~prev[port]; prev[port] = b; if (!port) q->tick(); if (hit) q->pad(hit, b); return true;
+    if (ended && s_alone) { s_prev = 0xFFFF; for (int p = 0; p < PADS; p++) s_wait |= 1u << p; }
+    if (!q) return ended;      /* this report was made before the keyboard was a controller again: the key that ended it is still down */
+    const u16 dirs = B_UP | B_DOWN | B_LEFT | B_RIGHT; const ULONGLONG now = GetTickCount64(); u16 hit = b & ~prev[port]; prev[port] = b;
+    if (hit & dirs) repeat[port] = now + 380; else if ((b & dirs) && now >= repeat[port]) { hit |= b & dirs; repeat[port] = now + 90; }
+    if (!port) q->tick(); if (hit) q->pad(hit, b); return true;
 }
 int on_pad(u32 port, u16 b, u8 lx, u8 ly)
 {
     if (port == 0) tm_prompts_tick();
     if (port >= PADS) return 0;
-    Lock lk(s_mx); const ULONGLONG now = GetTickCount64(); const u32 me = 1u << port;
+    std::unique_lock<std::recursive_mutex> lk(s_mx, std::defer_lock); if (!s_alone) lk.lock(); else if (!lk.try_lock()) return 1;      /* such a page is drawn by a thread of its own: the game does not wait for it, the next report says the same */
+    const ULONGLONG now = GetTickCount64(); const u32 me = 1u << port;
     if (port == 0) { tm_pointer_tick(up() && !(s_open && s_owner && !s_dlg.up && !s_top && s_osk.up != 1 && cellPad_keyboard_player(-1) && cellPad_stands_for() != s_owner)); follow_window(); }      /* another player's page is not for the mouse */
     static u16 last[PADS]; if (b & ~last[port] & B_X) s_x = (int)port; last[port] = b;      /* the game's Options menu obeys every controller */
-    if (question(port, b | (lx < 50 ? B_LEFT : lx > 205 ? B_RIGHT : 0))) return 1;
+    if (question(port, b | (lx < 50 ? B_LEFT : lx > 205 ? B_RIGHT : 0) | (ly < 50 ? B_UP : ly > 205 ? B_DOWN : 0))) return 1;
     if (s_dlg.up) {                                        /* the system has the pads; dlg_answer takes what they say from here */
         if (lx < 50) b |= B_LEFT; if (lx > 205) b |= B_RIGHT;
         auto& d = s_dlg.pad[port]; d.held = b; d.at = now;
@@ -558,11 +568,23 @@ std::string tm_row_val(const char* key) { Lock lk(s_mx); const Row* r = tm_row(k
 bool tm_row_set(const char* key, const std::string& val) { Lock lk(s_mx); Row* r = tm_row(key); const int i = r ? index_of(r->c, val) : -1; if (i >= 0) change(*r, i); return i >= 0; }
 
 bool tm_page_covered(void) { return s_top || s_dlg.up || s_osk.up == 1; }
-void tm_page_over(TmOver* o) { Lock lk(s_mx); if (!s_open || o == s_over) return; TmOver* was = s_over; if (!was) page_shown(false); s_over = o; if (was) was->closed(); if (!s_over) page_shown(true); draw(); }
+bool tm_page_alone(TmOver* o, int port)
+{
+    Lock lk(s_mx); if (!o || up() || !tm_gfx()) return false;
+    s_open = true; s_alone = true; s_over = o; s_prev = 0xFFFF; s_owner = port >= 0 && port < PADS ? port : s_x; s_silent = 0; s_wait |= 1u << s_owner; rsx_live_draw_window_size(&s_drawn_w, &s_drawn_h); cellPad_set_ui_hook(on_pad); return true;      /* its owner draws it */
+}
+bool tm_page_is_alone(void) { return s_alone; }
+void tm_page_unspot(void) { s_spots.clear(); }
+void tm_page_over(TmOver* o)
+{
+    Lock lk(s_mx); if (!s_open || o == s_over) return; TmOver* was = s_over;
+    if (s_alone && !o) { s_over = nullptr; s_alone = false; s_open = false; s_wait |= 1u << s_owner; if (was) was->closed(); draw(); return; }
+    if (!was) page_shown(false); s_over = o; if (was) was->closed(); if (!s_over) page_shown(true); draw();
+}
 void tm_page_redraw(void) { Lock lk(s_mx); if (up()) draw(); }
 void tm_page_rebuild(void)
 {
-    Lock lk(s_mx); if (!s_open) return;
+    Lock lk(s_mx); if (!s_open || s_alone) return;
     const std::wstring tab = s_tabs[s_tab].name; const std::string key = s_tabs[s_tab].rows[s_row[s_tab]].key;
     build();
     for (size_t i = 0; i < s_tabs.size(); i++) { s_row[i] = std::min(s_row[i], (int)s_tabs[i].rows.size() - 1); if (s_tabs[i].name == tab) s_tab = (int)i; }
@@ -585,7 +607,7 @@ void tm_page_head(Pen& p, const Names& nm, const std::wstring& title, const std:
         const float w = p.width(tabs[i], size, DWRITE_FONT_WEIGHT_BOLD); const bool s = (int)i == on;
         if (s) p.stroke(x - 17, x + w + 17, 132, 34, C_TAB, 1, 31 + (uint32_t)i);
         p.text(tabs[i], x, 131, size, s ? C_LIT : C_DIM); s_spots.push_back({ TmSpot::TAB, (int)i, x - gap / 2, 112, x + w + gap / 2, 152 }); x += w + gap; }
-    p.key(x - gap / 2 + 14, 132, nm.r, C_LIT, false);
+    p.key(std::max(x - gap / 2 + 14, std::min(x - gap + 44, 1212.0f)), 132, nm.r, C_LIT, false);      /* as far from the last page as the other one is from the first: its stroke does not touch the sign */
 }
 const std::vector<TmSpot>& tm_page_spots(void) { return s_spots; }
 void tm_page_spot(TmSpot::Kind kind, int index, float x0, float y0, float x1, float y1) { s_spots.push_back({ kind, index, x0, y0, x1, y1 }); }

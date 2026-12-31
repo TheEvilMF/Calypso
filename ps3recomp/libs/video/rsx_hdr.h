@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 #ifndef RSX_HDR_H
 #define RSX_HDR_H
 /* HDR: the last step to the window while that shows an HDR picture. Included once, by rsx_live_draw.c, whose own data it works

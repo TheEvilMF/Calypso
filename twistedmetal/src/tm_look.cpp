@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * Keyboard and mouse, in a car: moving the mouse sideways turns the view around the car (MOUSE MOVES on its first setting; MOUSE SPEED).
  *
@@ -13,6 +14,10 @@
  *
  * Ground: the title lets its camera sink into it. Every view behind a car, turned or not, goes through one rule against that, as the last step ("Out of the ground").
  *
+ * To look back (REAR VIEW, a button that is held: cellPad.c; the title has none) is the same camera at 180 degrees, with a hard cut both ways. The aim stays ahead: only the picture turns.
+ * It stands ahead of the car, where nobody has just driven free: with a wall there it comes nearer, higher over the roof, and looks out over the car instead of down at it; a house counts as a wall for it (the title's test lets it pass).
+ * Every view of a split screen has a camera of its own here; the mouse is for controller 1's.
+ *
  * The functions here are called directly by the title's code: tools/post_lift.py renames the originals to _lifted. Addresses: 1.06.
  * TM_CAMERA: free (default) = never below the ground nor inside a rock; ground = never below the ground; ps3 = as on the console.
  * TM_POS_LOG (testing): [camera] lines while a view stands higher or nearer than the title has it. 1 = [look] lines four times a second while the view is turned, 3 = with every frame. "wall 1" without "thin": the camera stands behind something.
@@ -25,7 +30,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "tm_watch.h"
+#include "tm_eighteen.h"
 #include "tm_guest.h"
+#include "tm_newcars.h"
+#include "tm_newcars_hatch.h"
+struct TmNewCar; const TmNewCar* tm_newcar_of(uint32_t vehicle);      /* tm_newcars.h: one of the added cars, else 0 */
 #if __has_include("tm_rate.h")      /* the group rate's: the title's steps per picture go by time there, and so does the one here */
 #include "tm_rate.h"
 #else
@@ -43,8 +53,10 @@ void func_000D6D60_lifted(ppu_context* ctx);    /* (ring, view, number, colour, 
 void func_000ABAA8_lifted(ppu_context* ctx);    /* (screen part): the mark on the target of the car with the gunner */
 void func_0099BD50_lifted(ppu_context* ctx);    /* (camera, v2: a ball, its middle and radius): 1 when some of it can be in the camera's picture */
 bool tm_mouse_drives(void);                     /* tm_mouse.cpp */
+void tm_sky_sound_update(ppu_context* ctx);                    /* tm_sky_sound.cpp: rain and wind */
 void tm_music_before(void); void tm_music_after(void);          /* tm_music.cpp: the title's music while the player's own plays */
 bool tm_mouse_page(void);
+bool tm_mouse_car(uint32_t port);               /* the same for any controller, and not the mouse alone */
 void tm_keep_view(bool before);                 /* tm_keep_view.cpp: the view he has chosen stays, around the function that makes the cameras */
 void tm_wide_name(bool before, uint32_t out, bool answer);      /* tm_wide.cpp */
 extern "C" int rsx_live_draw_tm_gpufx(void);    /* rsx_live_draw.c: effects on the graphics card */
@@ -54,6 +66,7 @@ namespace {
 constexpr uint32_t VIEWS = 0x00FBB010u, VIEW_SIZE = 0x24A0u, VIEW_KIND = 0x24A0u, VIEW_SCREEN = 0x9F0u, VIEW_CAR_CAMERA = 0x1E30u;
 constexpr uint32_t CAMERAS = 0x01A41570u, SCREEN_CAMERAS = 0x011AF580u, VEHICLES = 0x012BB0F0u, PAUSED = 0x017DFD98u;
 constexpr uint32_t OVER_ROOF = 0x00F46BD8u;      /* a vehicle's kind - 900, 0x10 each: how high over its place its name stands, just over the roof */
+constexpr uint32_t CONVEX = 0x00EF92E8u;         /* the class of such a shape */
 constexpr uint32_t VIEW_HITS = 0x10u + 0x18A4u + 0x5Cu;      /* the eight marks around the middle, "hit from there": seconds each one stays, clockwise from ahead */
 /* The camera behind a car: view, own car, car it follows, the car's place, how far it goes to a new offset with a frame, the point it looks at (from the car, table: ahead, over it), offset of
  * the camera (table, eased; height), eye, look-at, what it does (1-3, 5: near, middle, far). */
@@ -80,11 +93,30 @@ bool ok(uint32_t p) { return p >= 0x10000u && p < 0xC0000000u; }
 double smooth(double a, double b, double x) { const double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3 - 2 * t); }
 void ease(double& v, double to, double seconds, double dt) { v += (to - v) * (1 - std::exp(-dt / seconds)); }
 
-struct Where { uint32_t c, v, car; int view; };      /* camera behind the car, the view's camera object, the car */
+struct Where { uint32_t c, v, car, pad; int view; };      /* camera behind the car, the view's camera object, the car, his controller */
 struct Cam { P3 right, fwd, up, eye, look; };
 
-bool s_on, s_making, s_here;        /* the turned camera is in use; the title makes cameras and particles; the view stood behind the own car in the frame before */
-volatile bool s_takes;              /* the view stands behind the player's own car: the mouse's way to the side is for it */
+/* A camera that may not stand where it is to stand: how much higher and nearer it stands, since when that is known, and for which place. */
+struct Kept { P3 eye{}; double when = -1, up = 0, in = 0; };
+/* A view whose camera object holds such a camera: the title's own right, forward, up and place are kept here. */
+struct Raised { uint32_t v = 0; bool on = false; uint8_t own[0x40], put[0x40]; Kept k; } s_raised[4];
+bool raised(const Raised& r, uint32_t v) { return r.on && r.v == v && !memcmp(vm_base + v + CAM_RIGHT, r.put, sizeof r.put); }
+P3 given(uint32_t v, uint32_t at)      /* one of the four, as the title made it */
+{
+    for (const Raised& r : s_raised) if (raised(r, v)) { float f[3]; for (int i = 0; i < 3; i++) { uint32_t x; memcpy(&x, r.own + (at - CAM_RIGHT) + 4 * i, 4); x = _byteswap_ulong(x); memcpy(f + i, &x, 4); } return { f[0], f[1], f[2] }; }
+    return rp(v + at);
+}
+
+bool s_making;                      /* the title makes cameras and particles */
+volatile bool s_takes;              /* the view of controller 1 stands behind his own car: the mouse's way to the side is for it */
+int s_rule = -1;                    /* TM_CAMERA: 0 ps3, 1 ground, 2 free */
+unsigned s_casts, s_only; const char* s_log;       /* testing: effects that only a turned picture shows */
+
+/* One view of the screen, and its turned camera. */
+struct View {
+bool s_on, s_here;                  /* the turned camera is in use; the view stood behind the own car in the frame before */
+bool s_mouse, s_behind, s_snap;     /* the mouse turns it; he looks back; the picture has just jumped there or back: the camera is where it belongs at once */
+double s_kept;                      /* the mouse's angle, as long as he looks back */
 int s_level;                        /* frames since it stands where the title's does */
 Where s_w;
 double s_angle;                     /* degrees to the right of "behind the car" */
@@ -95,11 +127,13 @@ double s_along, s_across;           /* slope of the ground, along and across the
 double s_tall;                      /* how high over the car the camera is to stand on level ground */
 double s_out = 1, s_free = 1, s_most = 1, s_near = 1, s_hand = 1, s_grip, s_pace, s_stay, s_held, s_low;      /* walls: how far out the camera stands, 0..1; how far it could in the frame before; never farther than this, and what that was in the frame before; the same where the hand turns the view to; how much of s_out counts; how fast it comes in, parts of the way a second; seconds until it may go out again, while the view stays about where it was; a low ceiling: how much lower */
 P3 s_at, s_go; double s_yaw, s_spin, s_was;   /* where the car was, where the title's camera and this one pointed in the frame before; feet and degrees a second */
-struct Soon { double when, out, angle; }; constexpr int SOON = 128; Soon s_soon[2][SOON]; int s_next; double s_time;      /* what is felt ahead: at that time the camera must be no farther out than this */
+struct Soon { double when, out, angle; }; static constexpr int SOON = 128; Soon s_soon[2][SOON]; int s_next; double s_time;      /* what is felt ahead: at that time the camera must be no farther out than this */
 Cam s_cam, s_drawn, s_before;       /* as it is now; in the scene of this frame; in the scene before */
 uint8_t s_turned[CAM], s_title[CAM]; uint32_t s_in;      /* the camera object's content; the object that holds the turned one right now */
+bool s_cut;                         /* the scene of this frame is the first after a cut to the turned camera */
+struct { uint32_t node; P3 at; } s_carried[7]; float s_goals[2]; uint32_t s_moved, s_moved_car; P3 s_own;      /* marks of the title that were moved */
 int s_hits;                         /* by how many places the marks "hit from there" are turned right now */
-unsigned s_what, s_rays, s_thin, s_only; double s_cost, s_squarely; const char* s_log;       /* testing: what is in the way, effects that only the turned picture shows, the time the walls take */
+unsigned s_what, s_rays, s_thin; double s_cost, s_squarely; ULONGLONG s_said;       /* testing: what is in the way, the time the walls take */
 
 void put(uint32_t at, const P3& p) { const double d[3] = { p.x, p.y, p.z }; for (int i = 0; i < 3; i++) { const float f = (float)d[i]; uint32_t v; memcpy(&v, &f, 4); v = _byteswap_ulong(v); memcpy(s_turned + at + 4 * i, &v, 4); } }
 void lay_over() { memcpy(s_title, vm_base + s_w.v, CAM); memcpy(vm_base + s_w.v, s_turned, CAM); s_in = s_w.v; }
@@ -112,40 +146,27 @@ void take_off(const char* who)
  * camera. With the effects on the graphics card they lie over the scene of their own frame: a turning view would leave them behind. */
 void lay_over_for_marks() { lay_over(); if (rsx_live_draw_tm_gpufx()) memcpy(vm_base + s_in + CAM_TO_SCREEN_BEFORE, s_turned + CAM_TO_SCREEN, 0x40); }
 void take_off_marks() { memcpy(vm_base + s_in, s_title, CAM); s_in = 0; }
-const Cam& shown() { return rsx_live_draw_tm_gpufx() ? s_drawn : s_before; }
+const Cam& shown() const { return rsx_live_draw_tm_gpufx() ? s_drawn : s_before; }
 
-/* A camera that may not stand where it is to stand: how much higher and nearer it stands, since when that is known, and for which place. */
-struct Kept { P3 eye{}; double when = -1, up = 0, in = 0; };
-/* A view whose camera object holds such a camera: the title's own right, forward, up and place are kept here. */
-struct Raised { uint32_t v = 0; bool on = false; uint8_t own[0x40], put[0x40]; Kept k; } s_raised[4];
-Kept s_stand;                       /* the same of the turned camera */
+Kept s_stand;                       /* as s_raised, of the turned camera */
 bool s_even = true;                 /* both stand equally high */
-bool raised(const Raised& r, uint32_t v) { return r.on && r.v == v && !memcmp(vm_base + v + CAM_RIGHT, r.put, sizeof r.put); }
-P3 given(uint32_t v, uint32_t at)      /* one of the four, as the title made it */
+
+/* A view, when it stands behind the own car of a player here. */
+static bool find(uint32_t i, Where& w)
 {
-    for (const Raised& r : s_raised) if (raised(r, v)) { float f[3]; for (int i = 0; i < 3; i++) { uint32_t x; memcpy(&x, r.own + (at - CAM_RIGHT) + 4 * i, 4); x = _byteswap_ulong(x); memcpy(f + i, &x, 4); } return { f[0], f[1], f[2] }; }
-    return rp(v + at);
+    if (i >= std::min<uint32_t>(vm_read8(VIEWS), 4)) return false;
+    const uint32_t base = VIEWS + VIEW_SIZE * i, c = base + VIEW_CAR_CAMERA; if (vm_read32(base + VIEW_KIND) != 1) return false;
+    const uint32_t does = vm_read32(c + C_STATE), own = vm_read8(c + C_CAR), view = vm_read32(c + C_VIEW);
+    if ((does != 1 && does != 2 && does != 3 && does != 5) || own >= (int)TM_DRIVERS || own != vm_read8(c + C_FOLLOWS) || view > 3) return false;
+    const uint32_t car = vm_read32(VEHICLES + 4 * own), v = vm_read32(CAMERAS + 4 * view); if (!ok(car) || !ok(v) || vm_read8(car + V_KIND) != 1) return false;
+    const uint32_t p = vm_read32(car + V_PLAYER), pad = ok(p) ? vm_read32(p + P_PAD) : ~0u; if (pad > 3) return false;
+    /* somebody else holds the camera when it is not where the one behind the car put it */
+    const P3 eye = rp(c + C_EYE), to = rp(c + C_LOOK) - eye, off = given(v, CAM_PLACE) - eye;
+    if (!(len(off) < 0.1) || !(dot(to, given(v, CAM_FWD)) > 0.9999 * len(to))) return false;
+    w = { c, v, car, pad, (int)view }; return true;
 }
 
-/* The view of the player with the keyboard and mouse, when it stands behind his own car. */
-bool find(Where& w)
-{
-    const uint32_t n = std::min<uint32_t>(vm_read8(VIEWS), 4);
-    for (uint32_t i = 0; i < n; i++) {
-        const uint32_t base = VIEWS + VIEW_SIZE * i, c = base + VIEW_CAR_CAMERA; if (vm_read32(base + VIEW_KIND) != 1) continue;
-        const uint32_t does = vm_read32(c + C_STATE), own = vm_read8(c + C_CAR), view = vm_read32(c + C_VIEW);
-        if ((does != 1 && does != 2 && does != 3 && does != 5) || own > 15 || own != vm_read8(c + C_FOLLOWS) || view > 3) continue;
-        const uint32_t car = vm_read32(VEHICLES + 4 * own), v = vm_read32(CAMERAS + 4 * view); if (!ok(car) || !ok(v) || vm_read8(car + V_KIND) != 1) continue;
-        const uint32_t p = vm_read32(car + V_PLAYER); if (!ok(p) || vm_read32(p + P_PAD) != 0) continue;
-        /* somebody else holds the camera when it is not where the one behind the car put it */
-        const P3 eye = rp(c + C_EYE), to = rp(c + C_LOOK) - eye, off = given(v, CAM_PLACE) - eye;
-        if (!(len(off) < 0.1) || !(dot(to, given(v, CAM_FWD)) > 0.9999 * len(to))) return false;
-        w = { c, v, car, (int)view }; return true;
-    }
-    return false;
-}
-
-void still() { s_live = s_leaves = false; s_angle = s_stir = s_way = s_wait = s_rest = s_driven = 0; s_back = -1; }
+void still() { s_behind = s_snap = false; s_kept = 0; s_live = s_leaves = false; s_angle = s_stir = s_way = s_wait = s_rest = s_driven = 0; s_back = -1; }
 void go_back(double seconds) { s_back = 0; s_from = s_angle; s_long = seconds; }
 void on_the_way_back(double dt)
 {
@@ -180,8 +201,15 @@ void tall(bool at_once)
         if (does == 2 || does == 3 || (does == 1 && vm_read8(c + 0xF5u))) to += 10; else if (does == 1 && (int32_t)vm_read32(s_w.car + 0x83E0u) < 0) to = 40; }
     s_tall += (to - s_tall) * (at_once ? 1.0 : tm_rate_mix(std::clamp((double)rf(c + C_STEP), 0.01, 1.0)));
 }
-double roof() { const uint32_t type = vm_read32(s_w.car + V_TYPE) - 900; return type < 25 ? std::min((double)rf(OVER_ROOF + 0x10u * type), 15.0) : 5.0; }
-double start_height() { return std::clamp(s_tall, roof() + 0.5, roof() + 2.5); }      /* over the roof, or as high as the camera when that is little more: walls are felt for from there to the camera */
+/* The added cars have no row in the title's table: they carry the number of the car they are lent from, and its roof is not theirs (Dark Tooth's is 13 ft high, the lender's 4.7). Theirs is the top of their hard shape, one convex body with half its size and its middle. */
+double roof()
+{
+    const uint32_t type = vm_read32(s_w.car + V_TYPE) - 900; if (type < 25 && !tm_newcar_of(s_w.car)) return std::min((double)rf(OVER_ROOF + 0x10u * type), 15.0);
+    if (const TmNewCar* c = tm_newcar_body(s_w.car); c && c->entry->special == TM_SPECIAL_MINION) return mn_height(5.9f) + 0.5;      /* his hard shape ends at the plates, so that he gets into every tunnel; the turret stands over it */
+    const uint32_t body = vm_read32(s_w.car + V_BODY), shape = ok(body) ? vm_read32(body + 0x10u) : 0; if (!ok(shape) || vm_read32(shape) != CONVEX) return 5.0;
+    const double half = rf(shape + 0x28u), top = half + rf(shape + 0x38u); return half > 0.5 && half < 12 ? std::clamp(top + 0.5, 4.0, 20.0) : 5.0;
+}
+double start_height() { return std::clamp(s_tall, roof() + 0.5, roof() + 2.5) + (s_behind ? 0.35 * roof() : 0); }      /* over the roof, or as high as the camera when that is little more: walls are felt for from there to the camera */
 /* The title's camera turned about the car. Slope and walls come in with some angle: at 0 it is the title's own, to the bit. */
 double grown(double angle) { return smooth(0, 15, std::fabs(angle)); }
 Cam turned(double angle, bool walls)
@@ -198,9 +226,11 @@ Cam turned(double angle, bool walls)
     if (walls) {
         const double middle = 0.45 * roof(), half = std::atan(std::clamp((double)rf(v + CAM_LENS + 0xCu), 0.1, 1.5)), below = tilt - up_to(t.eye, 0, middle);      /* how far under the middle of the picture the car is */
         const P3 from = at + P3{ 0, 0, start_height() - s_low }; t.eye.z -= s_low * g;
-        t.eye = from + (t.eye - from) * std::min(1 - (1 - s_out) * s_grip, s_most);
+        const double out = std::min(1 - (1 - s_out) * s_grip, s_most); t.eye = from + (t.eye - from) * out;
         /* From near by it looks down as far as it takes to keep the car in the picture, but never so far that the horizon goes. */
         tilt = std::min(tilt, std::max(up_to(t.eye, 0, middle) + std::max(below, 0.82 * half), -0.8 * half));
+        /* Looking back from near by he wants to see what is behind the car, not its roof: level with the road there, over it. */
+        if (s_behind) tilt += (std::asin(s) - 0.08 - tilt) * (1 - smooth(0.4, 0.8, out));
     }
     if (const double by = tilt - up_to(eye, ahead, over); std::fabs(by) > 1e-7) {
         const P3 f = t.fwd, u = t.up; const double cb = std::cos(by), sb = std::sin(by); t.fwd = f * cb + u * sb; t.up = u * cb - f * sb;
@@ -213,7 +243,7 @@ void rows() { put(CAM_RIGHT, s_cam.right); put(CAM_FWD, s_cam.fwd); put(CAM_UP, 
 struct Hit { unsigned kind; double squarely; };      /* what stopped the ball; 1: hit head on, near 0: only touched on the way past */
 /* How far a ball gets from one place to another, 0..1: the title's own test of this camera (0x74F60). What the ball starts inside of stops it at once, or does not count;
  * but when that is the map, the car leans on a wall: a smaller ball tells how far it is to that (below 0: the start is too close already). */
-constexpr float BALL = 2.2f, SMALL = 0.9f, SMALLER = 0.35f;
+static constexpr float BALL = 2.2f, SMALL = 0.9f, SMALLER = 0.35f;
 double reach(Frame& f, const P3& from, const P3& to, Hit* hit = nullptr, bool inside_stops = false, float ball = 0)
 {
     const uint32_t list = f.local(0); constexpr uint32_t ROOM = 10, ENTRY = 0x50; s_rays++;
@@ -246,11 +276,24 @@ double room(Frame& f, const P3& from, const P3& eye, Hit* hit = nullptr)
     }
     return t;
 }
+/* The same for a house, which the title's test of its camera lets pass (it draws one half see-through that the camera has come behind): 1 = none between. What is no wider than a post does not count.
+ * A fence or a hut stands on the map as a thing with a number of its own (city: the tin fence is 3201). Those count when they are flat, upright and 8 ft wide; lampposts, signs, pillars and trees never are. */
+double house(Frame& f, const P3& from, const P3& eye, Hit& hit)
+{
+    const P3 d = eye - from; const double l = len(d), flat = std::max(std::hypot(d.x, d.y), 1e-6); if (l < 1) return 1; const P3 side = { d.y / flat * 2.5, -d.x / flat * 2.5, 0 }; Land h{}, o{}; s_rays++;
+    double t = 1; const auto stops = [&](const Land& w, unsigned kind) { const double squarely = std::clamp(std::fabs(dot(w.normal, d)) / l, 0.05, 1.0), n = std::max(w.t - BALL / (l * squarely), 0.0); if (n < t) { t = n; hit = { kind, squarely }; } };
+    if (land(f, from, eye, h, WALLS)) { s_rays += 2; if (land(f, from + side, eye + side, o, WALLS) || land(f, from - side, eye - side, o, WALLS)) stops(h, 1); }
+    double after = -1; const P3 wide = side * 1.6; s_rays++;
+    for (int i = 0; i < 3 && land(f, from, eye, h, THINGS, after) && h.t < t; i++) {
+        const auto goes_on = [&](const P3& by) { Land q{}; double a = -1; for (int k = 0; k < 3 && land(f, from + by, eye + by, q, THINGS, a); k++) { if (q.kind == h.kind && dot(q.normal, h.normal) > 0.9 && std::fabs(dot(q.at - h.at, h.normal)) < 1.5) return true; a = q.t + 1e-4; } return false; };
+        s_rays += 2; if (goes_on(wide) && goes_on(wide * -1)) { stops(h, h.kind); break; } after = h.t + 1e-4; }
+    return t;
+}
 /* Something in the way brings the camera closer. It is felt for where the car will be in 0.2 and in 0.5 seconds, too, and remembered until then: the camera comes in steadily and is there in time. */
 void walls(ppu_context* ctx, double dt)
 {
     static const double k_ahead[2] = { 0.2, 0.5 };
-    const P3 at = rp(s_w.c + C_PLACE), way = rp(s_w.v + CAM_FWD), moved = at - s_at; const double yaw = DEG * std::atan2(way.x, way.y), turning = dt > 0 ? std::remainder(s_angle - s_was, 360.0) / dt : 0;
+    const P3 at = rp(s_w.c + C_PLACE), way = rp(s_w.v + CAM_FWD), moved = at - s_at; const double yaw = DEG * std::atan2(way.x, way.y), turning = dt > 0 && !s_snap ? std::remainder(s_angle - s_was, 360.0) / dt : 0;
     if (len(moved) < 20 && dt > 0) { ease(s_go.x, moved.x / dt, 0.05, dt); ease(s_go.y, moved.y / dt, 0.05, dt); ease(s_go.z, moved.z / dt, 0.05, dt); ease(s_spin, std::remainder(yaw - s_yaw, 360.0) / dt, 0.05, dt); }
     else { s_go = {}; s_spin = 0; memset(s_soon, 0, sizeof s_soon); }
     s_at = at; s_yaw = yaw; s_was = s_angle; s_time += dt; double out = 1, need = 0, far_out = 1, low = 0, most = 1, hand = 1; s_what = s_rays = s_thin = 0;
@@ -261,7 +304,8 @@ void walls(ppu_context* ctx, double dt)
         const P3 inside = at + P3{ 0, 0, 2.5 }, over = at + P3{ 0, 0, start_height() };
         const double up = reach(f, inside, over); if (up < 1) low = (1 - std::max(up, 0.0)) * (over.z - inside.z) + 0.05;
         const P3 from = over - P3{ 0, 0, low }; Hit hit{};
-        const auto feel = [&](double angle, const P3& shift) { P3 eye = turned(angle, false).eye; eye.z -= low; far_out = len(eye - from); const double t = room(f, from + shift, eye + shift, &hit); if (t < 1) s_what = hit.kind; return t; };
+        const auto feel = [&](double angle, const P3& shift) { P3 eye = turned(angle, false).eye; eye.z -= low; far_out = len(eye - from); double t = room(f, from + shift, eye + shift, &hit);
+            if (s_behind) { Hit h{}; if (const double w = house(f, from + shift, eye + shift, h); w < t) { t = w; hit = h; } } if (t < 1) s_what = hit.kind; return t; };
         if (std::fabs(turning) > 20) hand = std::max(feel(s_angle + std::clamp(turning * 0.12, -30.0, 30.0), {}), 0.0);      /* it may do anything next: not remembered */
         const int last = (s_next + SOON - 1) % SOON;
         if ((len(s_go) > 1 || std::fabs(s_spin) > 2) && s_time + k_ahead[0] - s_soon[0][last].when > 0.0039) {
@@ -275,6 +319,8 @@ void walls(ppu_context* ctx, double dt)
         if (seen) vm_write8(node + 0xFu, vm_read8(node + 0xFu) | 0x40u);
         QueryPerformanceCounter(&q1); QueryPerformanceFrequency(&qf); s_cost = 1e6 * (double)(q1.QuadPart - q0.QuadPart) / (double)qf.QuadPart;
     }
+    if (s_snap) {      /* the picture jumps here: nothing comes in or goes out step by step */
+        s_snap = false; memset(s_soon, 0, sizeof s_soon); s_free = s_out = std::clamp(out, 0.0, 1.0); s_near = s_most = std::clamp(most, 0.0, 1.0); s_hand = 1; s_low = low; s_grip = grown(s_angle); s_pace = s_stay = 0; return; }
     /* Nothing counts that was in the way only once, neither here nor ahead of the hand: the edge of a post now and then. */
     most = std::clamp(most, 0.0, 1.0); const double now[3] = { out, most, hand }; double soon = std::max(hand, std::min(s_free, s_hand)); if (soon < 1) need = (s_out - soon) / 0.12;
     out = std::max(out, std::min(s_free, s_hand)); most = std::max(most, std::min(s_near, s_hand)); s_free = now[0]; s_near = now[1]; s_hand = now[2];
@@ -296,13 +342,12 @@ void walls(ppu_context* ctx, double dt)
  * The title has no such rule. On a slope, or with the car on its side, its camera sinks below the ground, the far one most of all. The ground is still drawn, but it lies above the camera then, and
  * nothing was ever built below it: a large part of the picture is black. So the picture's camera is raised as far as the front edge of the picture needs, or brought nearer to the car when it stands inside a
  * rock, and goes on looking at the same point. What the title keeps in mind (C_EYE, C_LOOK) stays as it is. Only the map counts, no cars and nothing that breaks. (The rule: Simon SAR's port.) */
-constexpr double GROUND = 0.35 /* steeper than about 70 degrees is a wall */, FREE = 0.5 /* between ground and picture */, MOST = 60, FALL = 25 /* a second: how a lift ends */, NEAREST = 9 /* or it stands in the car */, BACK = 60 /* a second */, DEEP = 300;
-int s_rule = -1;                    /* TM_CAMERA: 0 ps3, 1 ground, 2 free */
-unsigned s_casts;                   /* testing */
-
-struct Land { double t; P3 at, normal; };
+static constexpr double GROUND = 0.35 /* steeper than about 70 degrees is a wall */, FREE = 0.5 /* between ground and picture */, MOST = 60, FALL = 25 /* a second: how a lift ends */, NEAREST = 9 /* or it stands in the car */, BACK = 60 /* a second */, DEEP = 300;
+struct Land { double t; P3 at, normal; unsigned kind = 1; };
+enum What { MAP, WALLS /* of the map: only what is too steep to drive on */, THINGS /* that stand on it, their upright sides: no cars, weapons, trees, and none of the invisible ends of the map */ };
+static bool solid(uint32_t k) { return k != 1 && k != 92 && k != 93 && k != 3736 /* no one sees those three */ && k != 4502 && k != 4503 /* trees */ && !(k >= 900 && k <= 923) && !(k >= 160 && k <= 332) && !(k >= 1300 && k <= 1348); }
 /* The first piece of the map on the way. A piece has one side and is found from there only. All surfaces count (the lower half of r10 is 0): the mark that the title's own test of this camera asks for is on hardly any ground. */
-bool land(Frame& f, const P3& from, const P3& to, Land& h)
+static bool land(Frame& f, const P3& from, const P3& to, Land& h, What what = MAP, double after = -1)
 {
     const uint32_t list = f.local(0); constexpr uint32_t ROOM = 8, ENTRY = 0x50; bool any = false; s_casts++;
     const auto two = [](double a, double b) { const float x = (float)a, y = (float)b; uint32_t i, j; memcpy(&i, &x, 4); memcpy(&j, &y, 4); return (uint64_t)i << 32 | j; };
@@ -310,18 +355,19 @@ bool land(Frame& f, const P3& from, const P3& to, Land& h)
     f.c->gpr[3] = two(from.x, from.y); f.c->gpr[4] = two(from.z, 1); f.c->gpr[5] = two(to.x, to.y); f.c->gpr[6] = two(to.z, 1); f.c->fpr[1] = 0; f.c->gpr[8] = list; f.c->gpr[9] = ROOM; f.c->gpr[10] = 0xFFFF00000000ull;
     const uint32_t n = std::min(f.run(0x00642738u), ROOM);
     for (uint32_t i = 0; i < n; i++) {
-        const uint32_t e = list + i * ENTRY; const double t = rf(e + 0x10u); if (!vm_read8(e) || vm_read16(e + 8) != 1 || !(t >= 0 && t <= 1) || (any && t >= h.t)) continue;
-        any = true; h = { t, rp(e + 0x20u), rp(e + 0x30u) }; }
+        const uint32_t e = list + i * ENTRY; const double t = rf(e + 0x10u), up = rf(e + 0x38u); if (!vm_read8(e) || !(t >= 0 && t <= 1) || t <= after || (any && t >= h.t)) continue;
+        const uint32_t kind = vm_read16(e + 8); if (what == THINGS ? !solid(kind) || std::fabs(up) > GROUND : kind != 1 || (what == WALLS && up > GROUND)) continue;
+        any = true; h = { t, rp(e + 0x20u), rp(e + 0x30u), kind }; }
     return any;
 }
 /* How far the front edge of the picture reaches towards a face: the lowest of its four corners. */
-double edge(const P3& eye, const P3& look, uint32_t v, const P3& n)
+static double edge(const P3& eye, const P3& look, uint32_t v, const P3& n)
 {
     const double half = rf(v + CAM_LENS + 0xCu), wide = half / rf(v + CAM_LENS); const P3 d = look - eye, f = d * (1 / len(d)); const double l = std::max(std::hypot(f.x, f.y), 1e-6);
     const P3 r = { f.y / l, -f.x / l, 0 }, u = cross(r, f); return std::max(rf(v + CAM_LENS + 0x10u) * (std::fabs(dot(u, n)) * half + std::fabs(dot(r, n)) * wide - dot(f, n)), 0.0);
 }
 /* A lift comes at once, or the hole would show; it ends slowly, or the picture would jump at the edges of the ground's pieces. */
-void stand(ppu_context* ctx, const Cam& t, uint32_t v, Kept& k)
+static void stand(ppu_context* ctx, const Cam& t, uint32_t v, Kept& k)
 {
     static LARGE_INTEGER freq; LARGE_INTEGER q; if (!freq.QuadPart) QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&q); const double now = (double)q.QuadPart / (double)freq.QuadPart, dt = now - k.when;
     const bool same = k.when >= 0 && dt >= 0 && dt < 0.25 && len(t.eye - k.eye) < 20; const double front = rf(v + CAM_LENS + 0x10u); const P3 d = t.eye - t.look; const double far_away = len(d); double in = 0, up = 0;
@@ -342,14 +388,14 @@ void stand(ppu_context* ctx, const Cam& t, uint32_t v, Kept& k)
     if (same) up = std::max(up, k.up - FALL * dt);
     k = { t.eye, now, up, in };
 }
-void put_up(Cam& t, const Kept& k)
+static void put_up(Cam& t, const Kept& k)
 {
     if (!(k.up > 0 || k.in > 0)) return;
     const P3 d = t.eye - t.look, to = t.eye + t.fwd * std::max(-dot(d, t.fwd), 1.0); const double l = len(d); if (k.in > 0 && l > NEAREST) t.eye = t.look + d * (std::max(l - k.in, NEAREST) / l);
     t.eye.z += k.up; const P3 f = to - t.eye; t.fwd = f * (1 / len(f)); const P3 r = t.right - t.fwd * dot(t.right, t.fwd); t.right = r * (1 / len(r)); t.up = cross(t.right, t.fwd);
 }
 /* The title has made the views' cameras. */
-void raise_views(ppu_context* ctx)
+static void raise_views(ppu_context* ctx)
 {
     if (s_rule < 0) { const char* e = getenv("TM_CAMERA"); s_rule = !e || !*e || !strcmp(e, "free") ? 2 : !strcmp(e, "ground") ? 1 : 0; }
     if (!s_rule) return; LARGE_INTEGER q0, q1, qf; QueryPerformanceCounter(&q0); s_casts = 0; double up = 0, in = 0;
@@ -367,13 +413,13 @@ void raise_views(ppu_context* ctx)
 
 void say(ppu_context* ctx)
 {
-    static ULONGLONG said; const ULONGLONG t = GetTickCount64(); if (!s_log || (s_log[0] != '3' && t - said < 250)) return;
-    said = t; bool wall; { Frame f(ctx, 0x600u); wall = reach(f, rp(s_w.c + C_PLACE) + P3{ 0, 0, start_height() - s_low }, s_cam.eye, nullptr, false, SMALLER) < 1; }      /* a small ball does not get from the car to the camera */
+    const ULONGLONG t = GetTickCount64(); if (!s_log || (s_log[0] != '3' && t - s_said < 250)) return;
+    s_said = t; bool wall; { Frame f(ctx, 0x600u); wall = reach(f, rp(s_w.c + C_PLACE) + P3{ 0, 0, start_height() - s_low }, s_cam.eye, nullptr, false, SMALLER) < 1; }      /* a small ball does not get from the car to the camera */
     LARGE_INTEGER q, f; QueryPerformanceCounter(&q); QueryPerformanceFrequency(&f);
     const P3 d = rp(s_w.c + C_PLACE) + P3{ 0, 0, 0.45 * roof() } - s_cam.eye; const double deep = dot(d, s_cam.fwd) * rf(s_w.v + CAM_LENS + 0xCu);      /* seen: where the middle of the car is in the picture, 1 = its edge */
-    fprintf(stderr, "[look] %.2f angle %.2f rest %.2f speed %.1f out %.3f low %.2f thing %u %.2f rays %u thin %u wall %d slope %.2f %.2f cost %.0f us eye %.2f %.2f %.2f fwd %.3f %.3f %.3f car %.2f %.2f %.2f view %u tall %.1f seen %.2f %.2f only %u\n", 1e3 * (double)q.QuadPart / (double)f.QuadPart, s_angle, s_rest, rf(s_w.car + V_SPEED),
+    fprintf(stderr, "[look] %.2f angle %.2f rest %.2f speed %.1f out %.3f low %.2f thing %u %.2f rays %u thin %u wall %d slope %.2f %.2f cost %.0f us eye %.2f %.2f %.2f fwd %.3f %.3f %.3f car %.2f %.2f %.2f pad %u view %u tall %.1f roof %.1f seen %.2f %.2f only %u\n", 1e3 * (double)q.QuadPart / (double)f.QuadPart, s_angle, s_rest, rf(s_w.car + V_SPEED),
         s_out, s_low, s_what, s_squarely, s_rays - 1, s_thin, wall, s_along, s_across, s_cost, s_cam.eye.x, s_cam.eye.y, s_cam.eye.z, s_cam.fwd.x, s_cam.fwd.y, s_cam.fwd.z, rf(s_w.c + C_PLACE), rf(s_w.c + C_PLACE + 4), rf(s_w.c + C_PLACE + 8),
-        vm_read32(s_w.c + C_STATE), s_tall, deep > 0 ? dot(d, s_cam.right) / deep * rf(s_w.v + CAM_LENS) : 9.0, deep > 0 ? dot(d, s_cam.up) / deep : 9.0, s_only); fflush(stderr);
+        s_w.pad, vm_read32(s_w.c + C_STATE), s_tall, roof(), deep > 0 ? dot(d, s_cam.right) / deep * rf(s_w.v + CAM_LENS) : 9.0, deep > 0 ? dot(d, s_cam.up) / deep : 9.0, s_only); fflush(stderr);
 }
 
 /* Around the middle of the screen "ahead" is ahead of the car: in a turned picture that is somewhere else. */
@@ -391,7 +437,7 @@ void rise(ppu_context* ctx, bool look)
     put_up(s_cam, s_stand);
 }
 /* Names, bars and marks of a view that is not turned: the title asks from C_EYE whether something hides a car. A raised camera sees over it. */
-void names_from_above(ppu_context* ctx, uint32_t c)
+static void names_from_above(ppu_context* ctx, uint32_t c)
 {
     const uint32_t view = vm_read32(c + C_VIEW); if (view > 3 || vm_read32(c - VIEW_CAR_CAMERA + VIEW_KIND) != 1 || !raised(s_raised[view], s_raised[view].v)) { func_000B4C98_lifted(ctx); return; }
     const P3 was = rp(c + C_EYE); wp(c + C_EYE, rp(s_raised[view].v + CAM_PLACE)); func_000B4C98_lifted(ctx); wp(c + C_EYE, was);
@@ -401,27 +447,31 @@ void names_from_above(ppu_context* ctx, uint32_t c)
 void jump_back() { s_on = false; }
 
 /* Before the scene: the mouse up to this moment, and the turned camera. False: the title's camera serves. */
-bool before_scene(ppu_context* ctx)
+bool before_scene(ppu_context* ctx, uint32_t number, double dt, bool mouse, double counts, double way)
 {
-    static LARGE_INTEGER freq, last; LARGE_INTEGER now; if (!freq.QuadPart) { QueryPerformanceFrequency(&freq); s_log = getenv("TM_POS_LOG"); }
-    QueryPerformanceCounter(&now); const double dt = std::min((double)(now.QuadPart - last.QuadPart) / (double)freq.QuadPart, 0.1); last = now;
     if (s_hits) { turn_hits(-s_hits); s_hits = 0; }
-    double counts, way; Where w; const bool paused = vm_read8(PAUSED) || vm_read8(PAUSED + 2);
-    const bool mouse = cellPad_mouse_look(&counts, &way), drives = tm_mouse_drives(), here = find(w), same = s_here && here && w.c == s_w.c && w.v == s_w.v && w.car == s_w.car;
-    s_here = here; s_takes = mouse && drives && here;
-    if (!same || (!s_takes && !s_on)) {
+    Where w; const bool paused = vm_read8(PAUSED) || vm_read8(PAUSED + 2), here = find(number, w), same = s_here && here && w.c == s_w.c && w.v == s_w.v && w.car == s_w.car, takes = mouse && here && w.pad == 0;
+    const bool behind = here && (paused ? same && s_behind : ((cellPad_acts(w.pad) >> PAD_ACT_REARVIEW) & 1u) && tm_mouse_car(w.pad));
+    s_here = here; s_mouse = takes; s_cut = false;
+    if (!same || (!takes && !behind && !s_on)) {
         if (s_log && s_angle != 0) { fprintf(stderr, "[look] given up at %.1f degrees: %s\n", s_angle, !here ? "another camera" : !same ? "another car" : "the mouse has another job"); fflush(stderr); }
         if (s_on) jump_back(); still();
     }
     if (here) { s_w = w; if (!same || !paused) tall(!same); }
-    if (!s_takes && !s_on) return false;
-    if (!paused && s_takes) { s_leaves = false; if (tm_mouse_page()) counts = way = 0; steer(dt, counts, way, std::fabs(rf(w.car + V_SPEED))); }
+    if (!takes && !behind && !s_on) return false;
+    if (behind != s_behind) {      /* there and back: a cut. (Never while the game stands.) */
+        if (behind) { s_kept = s_angle; s_angle = 180; s_back = -1; s_live = false; } else { s_angle = takes ? s_kept : 0; s_stir = s_way = s_wait = 0; }
+        s_behind = behind; s_snap = true; if (s_log) { fprintf(stderr, "[look] pad %u %s\n", w.pad, behind ? "looks back" : "looks ahead again"); fflush(stderr); }
+        if (s_angle == 0) { if (s_on) jump_back(); still(); return false; } }
+    if (behind) {}
+    else if (!paused && takes) { s_leaves = false; if (tm_mouse_page()) counts = way = 0; steer(dt, counts, way, std::fabs(rf(w.car + V_SPEED))); }
     else if (!paused) { if (!s_leaves) { s_leaves = true; s_live = false; go_back(0.3); } on_the_way_back(dt); }      /* the car takes off as a robot, a controller takes over: no cut, the camera behind the car goes on */
     if (!s_on) {
         if (s_angle == 0) return false;
         memcpy(s_turned, vm_base + w.v, CAM); s_on = true; s_out = s_free = s_most = s_near = s_hand = 1; s_low = s_grip = s_stay = s_pace = s_was = 0; s_at = { 1e9, 0, 0 }; ground(dt, true); s_drawn = turned(0, false);      /* the scene before showed what the title's camera saw */
         s_stand = s_raised[w.view].k; put_up(s_drawn, s_stand);
     }
+    s_cut = s_snap;
     s_level = s_angle == 0 && std::min(s_out, s_most) > 0.999 && s_even ? s_level + 1 : 0; if (s_level > 3) { s_on = false; return false; }
     memcpy(s_turned + CAM_LENS, vm_base + w.v + CAM_LENS, CAM - CAM_LENS); s_before = s_drawn;
     if (!paused) { ground(dt, false); walls(ctx, dt); s_cam = turned(s_angle, true); rise(ctx, true); rows(); s_turned[CAM_ROWS_NEW] = 1; }
@@ -439,13 +489,13 @@ bool mark(P3& at, double far_away)
     at = eye + (rp(v + CAM_RIGHT) * in.x + rp(v + CAM_FWD) * in.y + rp(v + CAM_UP) * in.z) * (l / m); return true;
 }
 double distance(const P3& p) { return std::max(len(p - rp(s_w.v + CAM_PLACE)), 1.0); }
-constexpr double AHEAD = 200;      /* a mark without a target shows where a shot goes: that far ahead */
+static constexpr double AHEAD = 200;      /* a mark without a target shows where a shot goes: that far ahead */
 
 /* A mark that the title stands into the world, though it is drawn with the parts of the screen: to where the turned picture shows that place.
  * Once only: when the title did not move it again it is there already. */
 void carry(int number, uint32_t node, const Cam& seen, uint32_t drawn_with)
 {
-    static struct { uint32_t node; P3 at; } done[7]; auto& d = done[number]; if (!ok(node) || !(vm_read8(node + 0xFu) & 0x80u)) return;
+    auto& d = s_carried[number]; if (!ok(node) || !(vm_read8(node + 0xFu) & 0x80u)) return;
     const P3 at = rp(node + 0x40u); if (d.node == node && len(at - d.at) == 0) return;
     const P3 r = rp(drawn_with + CAM_RIGHT), f = rp(drawn_with + CAM_FWD), u = rp(drawn_with + CAM_UP); const auto turn = [&](const P3& p) { return r * dot(p, seen.right) + f * dot(p, seen.fwd) + u * dot(p, seen.up); };
     for (uint32_t row = node + 0x10u; row < node + 0x40u; row += 0x10u) wp(row, turn(rp(row)));
@@ -462,52 +512,30 @@ void gun_marks()
 /* The arrows beside the two bars of the mode with the goal of each team: a part of a full turn, clockwise from the car's front. */
 void goal_arrows()
 {
-    static float done[2]; if (vm_read8(0x016519D5u) != 6) return;
+    if (vm_read8(0x016519D5u) != 6) return;
     for (uint32_t i = 0; i < 2; i++) {
-        const uint32_t bar = 0x01698608u + 0x488u * (uint32_t)s_w.view + 8u + 0x74u * (8u + i); if (!vm_read8(bar + 0x34u) || rf(bar + 0x68u) == done[i]) continue;
-        const double part = rf(bar + 0x68u) - s_angle / 360; wf(bar + 0x68u, part - std::floor(part)); done[i] = rf(bar + 0x68u);
+        const uint32_t bar = 0x01698608u + 0x488u * (uint32_t)s_w.view + 8u + 0x74u * (8u + i); if (!vm_read8(bar + 0x34u) || rf(bar + 0x68u) == s_goals[i]) continue;
+        const double part = rf(bar + 0x68u) - s_angle / 360; wf(bar + 0x68u, part - std::floor(part)); s_goals[i] = rf(bar + 0x68u);
     }
 }
-}   // namespace
-
-bool tm_look_takes(void) { return s_takes; }      /* tm_mouse.cpp: sideways the mouse turns the view and moves no stick */
-
-void func_00672AC8(ppu_context* ctx) { const bool on = before_scene(ctx); if (on) lay_over(); func_00672AC8_lifted(ctx); if (on) take_off("the scene"); }
-void func_0010B79C(ppu_context* ctx) { s_making = true; func_0010B79C_lifted(ctx); s_making = false; if (s_in) take_off("the particles"); }
-void func_0004A78C(ppu_context* ctx)
+/* The title has made its cameras: this one anew, from them. */
+void after_cameras(ppu_context* ctx, uint32_t number)
 {
-    tm_keep_view(true); func_0004A78C_lifted(ctx); tm_keep_view(false); raise_views(ctx); if (!s_on || !s_making) return;
-    Where w; if (!find(w) || w.c != s_w.c || w.car != s_w.car) { jump_back(); return; }      /* the title's camera went elsewhere: the car is wrecked, a weapon has the view */
+    Where w; if (!find(number, w) || w.c != s_w.c || w.car != s_w.car) { jump_back(); return; }      /* the title's camera went elsewhere: the car is wrecked, a weapon has the view */
     gun_marks(); goal_arrows();
     memcpy(s_turned + CAM_LENS, vm_base + w.v + CAM_LENS, CAM - CAM_LENS); s_cam = turned(s_angle, true); rise(ctx, false); rows(); lay_over();
 }
-void func_00621EF8(ppu_context* ctx) { const bool on = s_on && !s_in; if (on) lay_over(); tm_music_before(); func_00621EF8_lifted(ctx); tm_music_after(); if (on) take_off("the ears"); }
-void func_000B4C98(ppu_context* ctx)
+void names(ppu_context* ctx)
 {
-    const uint32_t c = (uint32_t)ctx->gpr[3] - VIEW_SCREEN + VIEW_CAR_CAMERA; if (!s_on || s_in || c != s_w.c) { names_from_above(ctx, c); return; }
-    uint8_t was[0x20]; memcpy(was, vm_base + c + C_EYE, sizeof was);      /* it reads the eye and the look-at here too */
+    const uint32_t c = s_w.c; uint8_t was[0x20]; memcpy(was, vm_base + c + C_EYE, sizeof was);      /* it reads the eye and the look-at here too */
     wp(c + C_EYE, s_cam.eye); wp(c + C_LOOK, s_cam.look); lay_over_for_marks();
     func_000B4C98_lifted(ctx);
     take_off_marks(); memcpy(vm_base + c + C_EYE, was, sizeof was);
     carry(6, vm_read32(0x010F6BC4u + 0x30u * (uint32_t)s_w.view), s_cam, s_w.v);      /* the arrow to a team's goal: it stands before the camera of now */
     s_hits = -(int)std::lround(s_angle / 45); turn_hits(s_hits);      /* drawn next, turned back before anything else uses them */
 }
-float tm_newcars_name_up(float x, float y, float z);      /* tm_newcars_special.cpp */
-void func_001382B8(ppu_context* ctx)
+void ring_on_target(uint32_t ring)      /* (made) */
 {
-    const uint32_t at_ = (uint32_t)ctx->gpr[4]; const float z_ = rf(at_ + 8), up_ = tm_newcars_name_up(rf(at_), rf(at_ + 4), z_); if (up_ > 0) wf(at_ + 8, z_ + up_);
-    const uint32_t screen = (uint32_t)ctx->gpr[5]; const bool on = s_on && !s_in && ok(screen) && (int8_t)vm_read8(screen + 0x174u) == s_w.view;
-    const uint32_t out = (uint32_t)ctx->gpr[3]; tm_wide_name(true, out, false);
-    if (on) lay_over_for_marks(); func_001382B8_lifted(ctx); if (on) take_off_marks();
-    if (up_ > 0) {      /* never higher on the screen than right under the program's line "Soul Dragger 26 damage": held before one's own nose the name would stand in the middle of it */
-        wf(at_ + 8, z_); const uint32_t rect = 0x01A41520u + 16u * (ok(screen) ? vm_read8(screen + 0x174u) & 3u : 3u); constexpr float UNDER = 152;
-        if (rf(out + 8) == 1 && rf(rect + 12) - 8388608.f > 700 && rf(out + 4) < UNDER) wf(out + 4, UNDER); }
-    tm_wide_name(false, out, (uint32_t)ctx->gpr[3] == 1);
-}
-void func_000D6D60(ppu_context* ctx)
-{
-    const uint32_t ring = (uint32_t)ctx->gpr[3]; const int view = (int)(ctx->gpr[4] & 255);
-    func_000D6D60_lifted(ctx); if (!s_on || s_in || view != s_w.view || !ok(ring)) return;
     const uint32_t node = vm_read32(ring + 0x38u), v = s_w.v; if (!ok(node) || !(vm_read8(node + 0xFu) & 0x80u)) return;
     double far_away = AHEAD;
     if (vm_read8(ring + 0x81u)) {      /* it has a target: a launcher (or one of its parts) or a thing, each with its node; on the two tallest things it lies higher */
@@ -521,23 +549,111 @@ void func_000D6D60(ppu_context* ctx)
     if (mark(at, far_away)) { wp(node + 0x40u, at); wp(ring + 0x70u, at - P3{ 0, 0, 0.5 }); }      /* +70: where the number beside it goes */
     else { vm_write8(node + 0xFu, vm_read8(node + 0xFu) & 0x7Fu); wp(ring + 0x70u, rp(v + CAM_PLACE) + rp(v + CAM_FWD) * 20 + rp(v + CAM_RIGHT) * 4000); }      /* far beside the screen */
 }
+void gunner_mark()
+{
+    const uint32_t node = vm_read32(s_w.car + 0x2FD0u), launcher = vm_read32(s_w.car + 0x2E20u); if (!ok(node) || !(vm_read8(node + 0xFu) & 0x80u)) return;
+    P3 at = s_own = rp(node + 0x40u); const uint32_t n = ok(launcher) ? vm_read32(launcher + 0x3D4u) : 0;
+    if (mark(at, ok(n) ? distance(rp(n + 0x40u)) : AHEAD)) { wp(node + 0x40u, at); s_moved = node; s_moved_car = s_w.car; } else vm_write8(node + 0xFu, vm_read8(node + 0xFu) & 0x7Fu);
+}
+} s_view[4];
+}   // namespace
+
+bool tm_look_behind(uint32_t view) { return view < 4 && s_view[view].s_on && s_view[view].s_behind; }      /* tm_newcars_dtooth.inc: this player looks back just now */
+bool tm_look_takes(void) { return s_takes; }      /* tm_mouse.cpp: sideways the mouse turns the view and moves no stick */
+
+bool tm_look_cut(uint32_t copy)      /* tm_wide.cpp: a camera of the renderer's table is one of ours, and its picture has jumped: nothing of before moves in it */
+{
+    for (const View& v : s_view) if (v.s_cut && v.s_on && !memcmp(vm_base + copy + CAM_PLACE, v.s_turned + CAM_PLACE, 12)) return true;
+    return false;
+}
+
+void func_00672AC8(ppu_context* ctx)
+{
+    static LARGE_INTEGER freq, last; LARGE_INTEGER now; if (!freq.QuadPart) { QueryPerformanceFrequency(&freq); s_log = getenv("TM_POS_LOG"); }
+    QueryPerformanceCounter(&now); const double dt = std::min((double)(now.QuadPart - last.QuadPart) / (double)freq.QuadPart, 0.1); last = now;
+    double counts = 0, way = 0; bool mouse = cellPad_mouse_look(&counts, &way), takes = false; mouse = tm_mouse_drives() && mouse;
+    bool on[4]; for (uint32_t i = 0; i < 4; i++) { on[i] = s_view[i].before_scene(ctx, i, dt, mouse, counts, way); takes |= s_view[i].s_mouse; }
+    s_takes = takes;
+    for (int i = 0; i < 4; i++) if (on[i]) s_view[i].lay_over();
+    func_00672AC8_lifted(ctx);
+    for (int i = 0; i < 4; i++) if (on[i]) s_view[i].take_off("the scene");
+}
+void func_0010B79C(ppu_context* ctx) { s_making = true; func_0010B79C_lifted(ctx); s_making = false; for (View& v : s_view) if (v.s_in) v.take_off("the particles"); }
+/* THE SHAKE of a view, all of it (12-30, his word: "still needs to come down a bit"): 0x00075290 moves the camera by strength x this number x seconds left / 2, whoever asked for it, the title's own hits (0x0007F13C, 0x0007F190) or the added cars. The title has .8; .56 is
+ * about 30 per cent less to be seen at 60 pictures a second. It gives its last way back into the next picture, so a strength over 1 / this number (with .8: 1.25) would grow with every picture: with .56 nothing does. The motors of the pad are not in here. */
+static void calm() { constexpr uint32_t AT = 0x00075250u; constexpr float WAS = .8f, LESS = .7f; if (std::fabs(rf(AT) - WAS) < 1e-4f) { wf(AT, WAS * LESS); fprintf(stderr, "[look] the shake of the views: %.0f %%\n", LESS * 100); } }
+void func_0004A78C(ppu_context* ctx)
+{
+    calm();
+    tm_keep_view(true); func_0004A78C_lifted(ctx); tm_keep_view(false);
+    if (tm_watch_view()) { tm_watch_camera(ctx); for (View& v : s_view) v.s_on = false; return; }      /* he only watches: his camera is tm_watch_cam.cpp's (it rises by itself), and nobody looks back */
+    View::raise_views(ctx); if (!s_making) return;
+    for (uint32_t i = 0; i < 4; i++) if (s_view[i].s_on) s_view[i].after_cameras(ctx, i);
+}
+void func_00621EF8(ppu_context* ctx)
+{
+    bool on[4]; for (int i = 0; i < 4; i++) { on[i] = s_view[i].s_on && !s_view[i].s_in; if (on[i]) s_view[i].lay_over(); }
+    tm_music_before(); func_00621EF8_lifted(ctx); tm_music_after(); tm_sky_sound_update(ctx); for (int i = 0; i < 4; i++) if (on[i]) s_view[i].take_off("the ears");
+}
+void func_000B4C98(ppu_context* ctx)
+{
+    const uint32_t c = (uint32_t)ctx->gpr[3] - VIEW_SCREEN + VIEW_CAR_CAMERA; for (View& v : s_view) if (v.s_on && !v.s_in && c == v.s_w.c) { v.names(ctx); return; }
+    View::names_from_above(ctx, c);
+}
+float tm_newcars_name_up(float x, float y, float z);      /* tm_newcars_special.cpp */
+void func_001382B8(ppu_context* ctx)
+{
+    const uint32_t at_ = (uint32_t)ctx->gpr[4]; const float z_ = rf(at_ + 8), up_ = tm_newcars_name_up(rf(at_), rf(at_ + 4), z_); if (up_ > 0) wf(at_ + 8, z_ + up_);
+    const uint32_t screen = (uint32_t)ctx->gpr[5]; View* on = nullptr; if (ok(screen)) for (View& v : s_view) if (v.s_on && !v.s_in && (int8_t)vm_read8(screen + 0x174u) == v.s_w.view) on = &v;
+    const uint32_t out = (uint32_t)ctx->gpr[3]; tm_wide_name(true, out, false);
+    if (on) on->lay_over_for_marks(); func_001382B8_lifted(ctx); if (on) on->take_off_marks();
+    if (up_ > 0) {      /* never higher on the screen than right under the program's line "Soul Dragger 26 damage": held before one's own nose the name would stand in the middle of it */
+        wf(at_ + 8, z_); const uint32_t rect = 0x01A41520u + 16u * (ok(screen) ? vm_read8(screen + 0x174u) & 3u : 3u); constexpr float UNDER = 152;
+        if (rf(out + 8) == 1 && rf(rect + 12) - 8388608.f > 700 && rf(out + 4) < UNDER) wf(out + 4, UNDER); }
+    tm_wide_name(false, out, (uint32_t)ctx->gpr[3] == 1);
+}
+void func_000D6D60(ppu_context* ctx)
+{
+    const uint32_t ring = (uint32_t)ctx->gpr[3]; const int view = (int)(ctx->gpr[4] & 255);
+    func_000D6D60_lifted(ctx); if (ok(ring)) for (View& v : s_view) if (v.s_on && !v.s_in && view == v.s_w.view) { v.ring_on_target(ring); return; }
+}
 void func_000ABAA8(ppu_context* ctx)
 {
     /* The title eases this one from where it stood in the frame before: that has to be its own place. (Not when the car is gone: the mark went with it.) */
-    static uint32_t moved, car; static P3 own;
-    const auto there = [](uint32_t a) { for (uint32_t i = 0; i < 16; i++) if (vm_read32(VEHICLES + 4 * i) == a) return vm_read32(a + V_TYPE) == 912; return false; };
-    if (moved) { if (there(car) && vm_read32(car + 0x2FD0u) == moved) wp(moved + 0x40u, own); moved = 0; }
-    func_000ABAA8_lifted(ctx); if (!s_on || s_in || !there(s_w.car) || vm_read32(s_w.car + 0x2FE8u) != (uint32_t)s_w.view) return;
-    const uint32_t node = vm_read32(s_w.car + 0x2FD0u), launcher = vm_read32(s_w.car + 0x2E20u); if (!ok(node) || !(vm_read8(node + 0xFu) & 0x80u)) return;
-    P3 at = own = rp(node + 0x40u); const uint32_t n = ok(launcher) ? vm_read32(launcher + 0x3D4u) : 0;
-    if (mark(at, ok(n) ? distance(rp(n + 0x40u)) : AHEAD)) { wp(node + 0x40u, at); moved = node; car = s_w.car; } else vm_write8(node + 0xFu, vm_read8(node + 0xFu) & 0x7Fu);
+    const auto there = [](uint32_t a) { for (uint32_t i = 0; i < TM_DRIVERS; i++) if (vm_read32(VEHICLES + 4 * i) == a) return vm_read32(a + V_TYPE) == 912; return false; };
+    for (View& v : s_view) if (v.s_moved) { if (there(v.s_moved_car) && vm_read32(v.s_moved_car + 0x2FD0u) == v.s_moved) wp(v.s_moved + 0x40u, v.s_own); v.s_moved = 0; }
+    func_000ABAA8_lifted(ctx); for (View& v : s_view) if (v.s_on && !v.s_in && there(v.s_w.car) && vm_read32(v.s_w.car + 0x2FE8u) == (uint32_t)v.s_w.view) v.gunner_mark();
 }
 void func_0099BD50(ppu_context* ctx)
 {
     /* Effects are asked for while the title's camera is in its place. One that only the turned picture shows would never be made: what the player looks at loses its health without a hit to be seen. */
-    const bool ask = s_on && !s_in && (uint32_t)ctx->gpr[3] == s_w.v; const auto ball = ctx->vr[2];
+    const View* ask = nullptr; for (const View& v : s_view) if (v.s_on && !v.s_in && (uint32_t)ctx->gpr[3] == v.s_w.v) { ask = &v; break; }
+    const auto ball = ctx->vr[2];
     func_0099BD50_lifted(ctx); if (!ask || (uint32_t)ctx->gpr[3]) return;
     /* So the same question about that one. Its planes are all the function reads; they stand below the stack meanwhile (it has no frame of its own). */
-    const uint32_t planes = ((uint32_t)ctx->gpr[1] - 0x300u) & ~15u; memcpy(vm_base + planes, s_turned + CAM_PLANES, 0x60);
+    const uint32_t planes = ((uint32_t)ctx->gpr[1] - 0x300u) & ~15u; memcpy(vm_base + planes, ask->s_turned + CAM_PLANES, 0x60);
     ctx->vr[2] = ball; ctx->gpr[3] = planes - CAM_PLANES; func_0099BD50_lifted(ctx); s_only += (uint32_t)ctx->gpr[3] != 0;
+}
+
+/* ---- For the cameras of somebody who only watches (tm_watch_cam.cpp), with the same rays. ---- */
+double tm_look_room(ppu_context* ctx, uint32_t car, const double from[3], const double eye[3])      /* how far out a camera can stand on this way, 0..1; the car itself (0: none) is not in the way */
+{
+    Frame f(ctx, 0x600u); const uint32_t node = ok(car) ? vm_read32(car + V_NODE) : 0; const uint8_t seen = ok(node) ? vm_read8(node + 0xFu) & 0x40u : 0; if (seen) vm_write8(node + 0xFu, vm_read8(node + 0xFu) & ~0x40u);
+    const double t = s_view[0].room(f, { from[0], from[1], from[2] }, { eye[0], eye[1], eye[2] }); if (seen) vm_write8(node + 0xFu, vm_read8(node + 0xFu) | 0x40u); return std::clamp(t, 0.0, 1.0);
+}
+bool tm_look_ground(ppu_context* ctx, const double at[3], double above, double below, double* z)      /* the ground under (or a little over) this place */
+{
+    Frame f(ctx, 0x400u); View::Land h{}; if (!View::land(f, { at[0], at[1], at[2] + above }, { at[0], at[1], at[2] - below }, h) || h.normal.z <= View::GROUND) return false; *z = h.at.z; return true;
+}
+bool tm_look_slide(ppu_context* ctx, const double from[3], double to[3], double room, double go[3])      /* flies from `from` to `to`, never nearer than `room` to the map: along a wall instead of into it; go: its speed, what goes into the wall is taken away. true: something was in the way */
+{
+    Frame f(ctx, 0x400u); const P3 a = { from[0], from[1], from[2] }; P3 b = { to[0], to[1], to[2] }, v = { go[0], go[1], go[2] }; bool any = false;
+    for (int i = 0; i < 4; i++) {
+        const P3 d = b - a; const double l = len(d); if (l < 1e-6) break; View::Land h{}; if (!View::land(f, a, b + d * (room / l), h)) break; any = true; if (i == 3 || !(len(h.normal) > 0.5)) { b = a; v = {}; break; }
+        const double in = std::min(room, std::max(dot(a - h.at, h.normal), 0.5) + 0.05) - dot(b - h.at, h.normal); if (in <= 0) break; b = b + h.normal * in; if (const double w = dot(v, h.normal); w < 0) v = v - h.normal * w; }      /* one that came too near along the wall goes out a little with every picture, not at once */
+    to[0] = b.x; to[1] = b.y; to[2] = b.z; go[0] = v.x; go[1] = v.y; go[2] = v.z; return any;
+}
+bool tm_look_clear(ppu_context* ctx, const double from[3], const double to[3])      /* nothing of the map between the two */
+{
+    Frame f(ctx, 0x400u); View::Land h{}; return !View::land(f, { from[0], from[1], from[2] }, { to[0], to[1], to[2] }, h);
 }

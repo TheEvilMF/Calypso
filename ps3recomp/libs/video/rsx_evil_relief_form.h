@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The text of one of the title's programs for solid things (the four pictures of the G-buffer at once) -> the same program with relief, grain and an uneven highlight. Plain C, one rule for
  * all of them, no list of programs. Called by ld_text_ps right after the translation.
  *

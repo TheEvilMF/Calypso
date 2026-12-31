@@ -1,3 +1,4 @@
+@rem Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 @echo off
 rem libs\network\np_share.c (files from player to player) on its own, no socket and no game. Into build\:
 rem   sim.exe [hard] [part of a name]     rooms on simulated lines, the match's packets beside the files: what arrives when, and what the match feels of it

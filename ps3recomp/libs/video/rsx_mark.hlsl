@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The Mark of the Beast, Minion's second special (rsx_mark.h): the star that burns itself into the ground, the pillar of hellfire with the ram's skull in it, stones, dust and embers, its light, the crack that cools. World in feet, z up; light as the scene of the title has it, before exposure and tone curve. rsx_mark_hlsl.h is made from this file by tools/hlsl_text.py. */
 cbuffer S : register(b0) {
     float4 eye;       /* w: a clock, seconds */

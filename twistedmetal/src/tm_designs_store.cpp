@@ -1,6 +1,7 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* The store of the player's own designs: <root>\designs\designs (only the launcher writes it), chosen (launcher and game), last (the game). Formats: our notes 4.1.
  * A thread of its own looks at the files once a second and writes them; whoever asks here gets his answer out of memory. Unknown lines are kept, broken ones skipped,
- * a design whose picture files are missing is factory paint. */
+ * a design whose picture files are missing is factory paint. One that has only its .cdz (out of the launcher's Showcase) gets its pictures here, those that somebody wears first. */
 #define NOMINMAX
 #include <windows.h>
 #include <algorithm>
@@ -88,7 +89,7 @@ struct Store {
     std::vector<Choice> chosen, mine;      /* mine: made in this game and not in the file yet */
     uint32_t last = 0; std::atomic<uint32_t> changed{ 1 }; HANDLE wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     /* only the keeper's */
-    std::string dir = tm_root() + "designs\\"; File designs = { "designs", {}, {}, 0 }, choices = { "chosen", {}, {}, 0 }; uint32_t last_written = 0; ULONGLONG not_before = 0;      /* after a failed write */
+    std::string dir = tm_root() + "designs\\"; File designs = { "designs", {}, {}, 0 }, choices = { "chosen", {}, {}, 0 }; uint32_t last_written = 0; ULONGLONG not_before = 0;      /* after a failed write */ std::vector<int> hopeless;      /* designs whose pictures cannot be made: not tried again in this game */
 
     bool again(File& f)      /* true: the text is another one than before */
     {
@@ -141,7 +142,18 @@ struct Store {
         if (e && !not_before) fprintf(stderr, "[design] own: designs\\ cannot be written (Windows error %d): what is chosen now counts until the game ends\n", e);
         not_before = e ? GetTickCount64() + 30000 : 0;
     }
-    static DWORD WINAPI keeper(void* p) { for (Store* s = (Store*)p;;) { WaitForSingleObject(s->wake, 1000); s->write(); s->look(); } }
+    bool make()      /* one design; true: there was one, so there may be another */
+    {
+        TmDesign d; bool found = false;
+        { std::lock_guard<std::mutex> g(lock);
+          for (int worn = 1; !found && worn >= 0; worn--) for (size_t i = 0; !found && i < list.size(); i++) {
+              const TmDesign& x = list[i]; if (there[i] || std::find(hopeless.begin(), hopeless.end(), x.number) != hopeless.end()) continue;
+              const auto wears = [&](const Choice& c) { return c.design == x.number; }; if (worn && std::none_of(chosen.begin(), chosen.end(), wears) && std::none_of(mine.begin(), mine.end(), wears)) continue;
+              if (picture_there(x.cdz)) { d = x; found = true; } } }
+        if (!found) return false;
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); if (!tm_design_make(d)) hopeless.push_back(d.number); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL); return true;      /* look() finds them */
+    }
+    static DWORD WINAPI keeper(void* p) { for (Store* s = (Store*)p;;) { const bool more = s->make(); WaitForSingleObject(s->wake, more ? 0 : 1000); s->write(); s->look(); } }
     void start() { std::string t; uint32_t v; if (read_file(dir + "last", t, nullptr) == 1) { View r = t, l; if (line(r, l) && number(l, 900u, 899u + TM_DESIGN_CARS, v)) last = last_written = v; } look(); }
 
     /* below: with the lock */

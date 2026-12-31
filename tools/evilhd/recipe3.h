@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The third recipe of the Evil HD pack: what the surfaces of the world and the cars get (the game's materials; HUD and menus keep recipe 2).
 //   colour   4x where the original is small (evilhd_from_files.py, write_uses), else 2x. Real-ESRGAN says what lies inside each texel of the original, the original
 //            keeps its value (down(new) = original), its own finest grain goes on in the new, finer octaves (only where it is the same all over: own_grain), what the

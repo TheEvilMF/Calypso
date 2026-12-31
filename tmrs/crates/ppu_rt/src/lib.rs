@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! Support runtime for the Rust-lifted PowerPC (PPU) code of Twisted Metal.
 //!
 //! This is the Rust counterpart of the helper code the C lifter emits at the

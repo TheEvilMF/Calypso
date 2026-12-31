@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Do two decoders give the same pictures? Decodes one film of the disc with the game's own vdec_mf.cpp and writes a number for every picture; run it on Windows (Media Foundation) and under
  * Wine (calypso_film.dll) and compare the two files. H.264 is exact: every picture has to be the same, bit for bit.
  *   film_same.exe <film.pam or .avi> <out.txt> [picture to keep] [its .pgm]

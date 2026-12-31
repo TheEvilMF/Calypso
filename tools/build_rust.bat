@@ -1,3 +1,4 @@
+@rem Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 @echo off
 rem Rust build of the port: the lifted game code comes from tmrs (Rust), the
 rem harness and the ps3recomp runtime are the same as the reference build.

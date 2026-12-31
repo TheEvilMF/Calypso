@@ -331,6 +331,9 @@ ADDRESS_PATCHES = True
 #   after        '00272804': 'tm_name'
 #                    a function of ours right behind the instruction at this address, in all bodies. It gets all registers and may change them all.
 #                    Not in front of a call (before_call does that) and not behind a jump.
+#   shift        '0029C1F8': ("what for", 0x7E031AF0)
+#                    the address this instruction loads from, stores to or makes gets this many bytes added: a table or a field that
+#                    has moved to another place (tools/eighteen.txt). In all bodies the instruction was lifted into.
 GROUPS_TITLE = 'BCUS98106_0106'
 
 
@@ -1023,7 +1026,24 @@ def blink_sites(lines):
     return out
 
 RECOMP = 'src/recomp'
-KINDS = 'overrides', 'trace', 'numbers', 'before_call', 'blinks', 'at', 'after'
+KINDS = 'overrides', 'trace', 'numbers', 'before_call', 'blinks', 'at', 'after', 'shift'
+SHIFT = re.compile(r'(?:vm_(?:read|write)\d+\(\(?|uint64_t (?:_r|result) = )(?:_a|~?ctx->gpr\[\d+\])(?=[ ),])')      # the added part goes right behind this
+
+
+def eighteen():
+    """tools/eighteen.txt: more people in a match than the title's tables have room for. A line, parts with a TAB between: address, kind, the entry, what for"""
+    g = collections.defaultdict(dict); twice = []
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'eighteen.txt'), encoding='utf-8') as f:
+        for n, line in enumerate(f, 1):
+            if not line.strip() or line.startswith('#'):
+                continue
+            a, kind, *e, what = line.rstrip('\r\n').split('\t')
+            if a in g[kind]:
+                twice.append(f'eighteen.txt, line {n}: {a} {kind} is there twice')
+            g[kind][a] = (what, int(e[0], 16)) if kind == 'shift' else (what, *e) if kind == 'at' else e[0] if kind == 'after' else what
+    if twice:
+        raise Stop(twice)
+    return dict(g)
 HEAD = re.compile(r'void func_([0-9A-F]{8})(_lifted)?\(ppu_context\* ctx\) \{')
 CALL = '        ctx->lr = 0x%s; func_'
 HOOK = '        { extern void %s(ppu_context*); %s(ctx); }'
@@ -1071,7 +1091,7 @@ def tables(title):
     """TITLES[title] and the tables of the groups in one, every entry in its full form, and which group wrote it
     ('' for TITLES): (table, {kind: {address: group}}). Raises Stop."""
     t = dict(TITLES[title]); owner = {k: {} for k in KINDS}; bad = named_twice(); hooks = {}
-    parts = [('', {k: TITLES[title].get(k, {}) for k in KINDS})] + (list(GROUPS.items()) if title == GROUPS_TITLE else [])
+    parts = [('', {k: TITLES[title].get(k, {}) for k in KINDS})] + ([*GROUPS.items(), ('eighteen.txt', eighteen())] if title == GROUPS_TITLE else [])
     t.update({k: {} for k in KINDS})
     for g, part in parts:
         for k, entries in part.items():
@@ -1095,6 +1115,10 @@ def tables(title):
                     elif k == 'at':
                         what, was, now = v
                         if not all(isinstance(x, str) for x in v) or was == now or int(a, 16) & 3:
+                            raise ValueError
+                    elif k == 'shift':
+                        what, d = v
+                        if not isinstance(what, str) or not 0 < abs(d) < 0x80000000 or int(a, 16) & 3:
                             raise ValueError
                     elif k == 'after':
                         if call_in_full(v)[1] != 1 or int(a, 16) & 3:
@@ -1315,9 +1339,9 @@ class Patch:
 
     def by_address(self, places):
         """at, after: the instruction's line is found beside the program itself, as those of rate_places.txt are."""
-        at, after = ({int(a, 16): v for a, v in self.t[k].items()} for k in ('at', 'after')); found = collections.Counter()
-        last, places.last = places.last, max([places.last, *at, *after])
-        for b, text in self.bodies(self.reach([*at, *after])).items():
+        at, after, shift = ({int(a, 16): v for a, v in self.t[k].items()} for k in ('at', 'after', 'shift')); found = collections.Counter(); moved = 0
+        last, places.last = places.last, max([places.last, *at, *after, *shift]); places.put = at      # what an earlier run may have put there
+        for b, text in self.bodies(self.reach([*at, *after, *shift])).items():
             path, start, _ = self.at[b]; eol = self.eol[path]; lines = text.rstrip('\r').split(eol); offset = [0]
             for s in lines:
                 offset.append(offset[-1] + len(s) + len(eol))
@@ -1325,8 +1349,16 @@ class Patch:
                 where, _ = places.walk(int(b, 16), lines)
             except rate_places.Odd as e:
                 self.bad.append(f'at, after, func_{b}: {e}'); continue
-            for a in sorted({*at, *after} & {a for a, k in where.items() if k}):
+            for a in sorted({*at, *after, *shift} & {a for a, k in where.items() if k}):
                 k = where[a]; s = lines[k]; found[a] += 1
+                if a in shift:
+                    what, d = shift[a]; more = rate_places.added(d); there = [m.end() for m in SHIFT.finditer(s)]
+                    if len(there) != 1:
+                        self.wrong('shift', f'{a:08X}', f'"{what}": {len(there)} addresses in its line in func_{b}: {s.strip()[:160]}')
+                    elif not s.startswith(more, there[0]):
+                        if rate_places.ADDED.match(s, there[0]):
+                            self.wrong('shift', f'{a:08X}', f'"{what}": moved by another amount by an earlier run, that takes a fresh lift')
+                        self.edit(path, start + offset[k] + there[0], 0, more); moved += 1
                 if a in at:
                     what, was, now = at[a]; there = [m.start() for m in re.finditer(r'(?<![\w.-])' + re.escape(was) + r'(?![\w.])', s)]
                     if s.count(now) == 1 and not there:
@@ -1342,7 +1374,9 @@ class Patch:
                     elif behind != hook:
                         self.edit(path, start + offset[k + 1], 0, hook + eol, f'{after[a]} behind {a:X} in func_{b}')
         places.last = last
-        for kind, t in ('at', at), ('after', after):
+        if moved:
+            self.did.append(f'shift: {len(shift)} addresses moved, {moved} lines')
+        for kind, t in ('at', at), ('after', after), ('shift', shift):
             for a in t:
                 if not found[a]:
                     self.wrong(kind, f'{a:08X}', 'none of the lifted functions has a line for it')

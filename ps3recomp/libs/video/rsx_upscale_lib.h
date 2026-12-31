@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_upscale_lib.h: which of the three libraries runs (rsx_upscale_engine.h), and how it gets there without holding the game up.
  * Opening a library (0.1 to 27 s) and making its pipelines happens on a thread of its own; until it is done the picture is the one without.
  * An engine is made for one set of sizes: another step of the same library rests ten frames (none of them is on the card any more), is
@@ -8,7 +9,7 @@
 #define RSX_UPSCALE_LIB_H
 #include "rsx_upscale_engine.h"
 
-typedef struct { int kind, quality; u32 rw, rh, ow, oh; } upl_set;      /* kind: UPS_DLSS ..; quality: UPS_NATIVE ..; sizes of the scene and of the finished picture */
+typedef struct { int kind, quality, model; u32 rw, rh, ow, oh; } upl_set;      /* kind: UPS_DLSS ..; quality: UPS_NATIVE ..; model: of DLSS, 11 K, 12 L, 13 M, 0 = the one for the step and the card (model_of); sizes of the scene and of the finished picture */
 typedef struct {
     ID3D12Device* dev; ID3D12CommandQueue* queue;
     void (*drain)(void);                                                 /* everything recorded so far is on the queue */
@@ -25,5 +26,4 @@ const upl_set* upl_frame(const upl_host* h, u32 frame, const upl_set* want);
 void upl_draw(const upl_host* h, const up_frame* f);
 /* Milliseconds of the card for the last known call, 0: none. */
 float upl_ms(void);
-void upl_model(int dlss);                                                /* test: 11 K, 13 M, 0 by itself */
 #endif

@@ -1,3 +1,4 @@
+@rem Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 @echo off
 rem Players' own paint jobs, without a title:   tests\livery\build.bat   then
 rem   test_livery_card.exe [<colour.dds> <finish.dds>]                                      rsx_livery.c on a device of its own

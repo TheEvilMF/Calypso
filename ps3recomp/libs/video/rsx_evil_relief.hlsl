@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // rsx_evil_relief.hlsl: relief, grain and highlight inside the title's own programs for solid things (rsx_evil_relief.h). tools/evil_bench/hlsl2h.py makes rsx_evil_relief_hlsl.h of it.
 // Stands before the program's main; rsx_evil_relief_form.h writes the calls into the program. Feet, from the eye. t = depth below the surface's own plane along the line of sight, in feet.
 // rl[0..2].xyz: place = w * (x * [0] + y * [1] + [2])   rl[3]: towards the sun, 1 = there is one   rl[4]: the eye, 1 = a body with bones

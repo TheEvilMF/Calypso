@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * ps3recomp - players' own paint jobs at a draw: a part of rsx_live_draw.c (included there, once, before texture_srv_slot; it needs the texture cache and the descriptor helpers, which are static).
  * The number that stands in a car's picture goes into the cache's entry; which design that is, is asked at every draw (rsx_livery_place). So a design that comes, goes or changes touches neither

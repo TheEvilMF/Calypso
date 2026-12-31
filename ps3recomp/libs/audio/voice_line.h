@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * One other player's voice, from the packets as the net brings them (late, twice, in the wrong order, not at all, or made up by somebody who means harm) to an even
  * stream of sound. A packet waits just as long as this player's packets have been late lately; his clock and ours need not agree. Only the arithmetic, like

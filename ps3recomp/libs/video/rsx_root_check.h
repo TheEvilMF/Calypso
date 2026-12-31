@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * ps3recomp - what every draw has in its hands, for tests only: nothing of this runs without LD_ROOT_CHECK=1.
  *

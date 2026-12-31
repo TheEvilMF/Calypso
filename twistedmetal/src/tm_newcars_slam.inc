@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* ---- Mr. Slam (part of tm_newcars_special.cpp) ----
  *   Grand Slam     the bucket drops to the road and he lunges; the first car that touches it is scooped into it, hauled up before the cab and beaten on the road three times, then flung ahead. One too heavy to lift
  *                  (or a shape of its own) is beaten with the bucket three times. Nobody caught: one weak blow, and he is kicked back.
@@ -47,10 +48,27 @@ V3 spin_to(const Pose& from, const Pose& to)      /* the turn from one to the ot
 /* The car's hard shape: half its size, and its middle seen from its origin. One convex body says it itself, and so do the two long trucks, whose shape is of another class: with the size that suits for the rest the bucket
  * passed under Darkside from behind without a catch (2026-12-25). Sweet Tooth's box holds the flames of his head, 13 ft up: he keeps the size that suits. */
 struct Hull { V3 half, mid; };
-Hull hull(uint32_t v)
+Hull hard(uint32_t v)      /* the shape itself: on it one stands */
 {
     const uint32_t t = rd(v + V_TYPE), b = rigid(v), s = b ? rd(b + 0x10u) : 0, c = s ? rd(s) : 0; const bool truck = t == 900 || t == 909; if (const uint32_t at = c == 0xEF92E8u ? s + 0x20u : truck && c == 0xEF8DB0u ? s + 0x30u : 0) { const Hull h{ rv(at), rv(at + 0x10u) }; if (h.half.x > 1 && h.half.x < 9 && h.half.y > 2 && h.half.y < 24 && h.half.z > .5f && h.half.z < 9 && len(h.mid) < 8) return h; }
     return t == 921 ? Hull{ { 4.8f, 3.9f, 3.9f }, {} } : truck ? Hull{ { 6.5f, 20.5f, 5.5f }, { 0, 0, 3 } } : Hull{ { 4.4f, 9.2f, 3 }, { 0, 0, .8f } };
+}
+Hull hull(uint32_t v)
+{
+    /* Minion's wheels and plates stand out over his hard shape, which is no wider than Darkside's so that he gets through where Darkside does: whoever measures him for a bucket, a web, a coat, a hit goes by what one sees of him. */
+    if (const TmNewCar* c = tm_newcar_body(v); c && c->entry->special == MINION) { constexpr float low = mn_height(-2.2f), top = mn_height(5.9f); return { { 4.85f * MINION_BIG, 11.1f * MINION_BIG, .5f * (top - low) }, { 0, .9f * MINION_BIG, .5f * (top + low) } }; }
+    return hard(v);
+}
+float half_of(uint32_t v, V3 way) { const Hull h = hull(v); return std::fabs(dot(side(v), way)) * h.half.x + std::fabs(dot(front(v), way)) * h.half.y; }      /* half the car along a level direction */
+/* So many reaches are measured to a car's middle, for cars that are 15 to 25 ft long: of Minion (46 ft), Darkside and Dark Tooth (42 ft) 20 ft could stand in it, and nothing happened. How much further than the longest (24.8 ft) and the widest (14.4 ft)
+ * of the others this one stands out in the direction `way`: it comes on top of such a reach. 0 for all the others: for them nothing is different (tests/reach). */
+constexpr float LONGEST = 12.6f, WIDEST = 7.4f;
+float longer(uint32_t v, V3 way) { const Hull h = hull(v); return std::fabs(dot(side(v), way)) * std::fmax(h.half.x - WIDEST, 0.f) + std::fabs(dot(front(v), way)) * std::fmax(h.half.y - LONGEST, 0.f); }
+/* Do the two boxes lie over each other, seen from above? Two hard bodies beside each other never do. */
+bool over_him(uint32_t v, uint32_t c)
+{
+    const Hull a = hull(v), b = hull(c); const V3 r = flat(out_there(c, { b.mid.x, b.mid.y, 0 }) - out_there(v, { a.mid.x, a.mid.y, 0 }));
+    for (const V3 w : { side(v), front(v), side(c), front(c) }) if (const V3 way = unit(flat(w)); std::fabs(dot(r, way)) > half_of(v, way) + half_of(c, way)) return false; return true;
 }
 bool too_heavy(uint32_t v) { const uint32_t t = rd(v + V_TYPE); return !on_wheels(v) || t == 900 || t == 903 || t == 904 || t == 907 || t == 909 || t == 911 || t == 922; }
 
@@ -125,7 +143,7 @@ bool open_way(Game& f, uint32_t a, uint32_t b) { return free_line(f, place(a) + 
 void bystanders(Game& f, Special& s, V3 at, uint32_t but, float points, float reach)
 {
     each_car([&](uint32_t v) {
-        if (v == but || !enemy(s.veh, v) || copter(v)) return; V3 r = place(v) - at; if (len(r) > reach || std::fabs(r.z) > 9 || lifted(v) || !open_way(f, s.veh, v)) return; hurt(f, s.veh, v, T_WIND, points, at); if (rf(v + V_SHIELD) > 0) return;
+        if (v == but || !enemy(s.veh, v) || copter(v)) return; V3 r = place(v) - at; if (len(r) > reach + longer(v, unit(flat(r))) || std::fabs(r.z) > 9 || lifted(v) || !open_way(f, s.veh, v)) return; hurt(f, s.veh, v, T_WIND, points, at); if (rf(v + V_SHIELD) > 0) return;
         r.z = 0; move(f, v, speed(v) + unit(r) * 26 + V3{ 0, 0, 15 }, turning(v) + V3{ 0, 0, 1.5f }); rumble(f, v); shake(f, v, .5f); noise(f, s.veh, storm_sound(CLASHES), body(v) + 0x40, true); });
 }
 /* ---- one blow with the car ---- */

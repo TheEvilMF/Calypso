@@ -439,7 +439,7 @@ void tabs_mouse(ppu_context* ctx, uint32_t page, bool room, const TmDid& d)
             else if (!(f.call(HOST) & 0xFFu)) why = "the host's settings";
             else if (vm_read32(ROOM_STEP) >= 3) why = "the match begins";
             else {
-                std::vector<std::string> clips; for (uint32_t i = 0; i < vm_read8(l + LIST_COUNT) && i < 51; i++) { const uint32_t r = vm_read32(vm_read32(l + LIST_ROWS) + 4 * i); clips.push_back(!there(r) || (vm_read16(r + 2) & 4u) ? "" : pane + ".line" + std::to_string(i)); }
+                std::vector<std::string> clips; for (uint32_t i = 0; i < vm_read8(l + LIST_COUNT) && i < 64; i++) { const uint32_t r = vm_read32(vm_read32(l + LIST_ROWS) + 4 * i); clips.push_back(!there(r) || (vm_read16(r + 2) & 4u) ? "" : pane + ".line" + std::to_string(i)); }
                 if (d.y > 170 && d.y < 650) row = clip_at(m, clips, d.x, d.y);
                 if (row >= 0) { choose_row(l, row); if (click) { b = opening && row < 2 ? CROSS : d.x >= 325 && d.x < 505 ? LEFT : RIGHT; } }      /* the value stands between its arrows at 337 and 670 (ui.gfx); its own box begins further to the right */
                 else if (click && !was && m.hit(P + ".info", d.x, d.y)) b = CROSS; }
@@ -494,6 +494,7 @@ constexpr Asks k_asks[] = {
     { 0x00D06610, "exit game?", Asks::TABS },              { 0x00D06690, "restart game?", Asks::TABS }, { 0x00D08D38, "exit game? (story)", Asks::TABS }, { 0x00D08DB8, "restart game? (story)", Asks::TABS },
     { 0x00D06590, "exit game? (online)", Asks::ROWS, 0x8C, 0x84 }, { 0x00D04DC0, "delete game?", Asks::ROWS, 0x9C, 0x98 },
     { 0x00D084D0, "box", Asks::BOX, 0xA0, 0x99, 0x9A },    { 0x00D06508, "box (in a match)", Asks::BOX, 0xA0, 0x99, 0x9A }, { 0x00D08668, "box (waits)", Asks::BOX, 0xA0, 0x99, 0x9A }, { 0x00D086F0, "box (waits)", Asks::BOX, 0xA0, 0x99, 0x9A },
+    { 0x00D061A0, "kick player", Asks::BOX, 0xA0, 0x99, 0x9A },
     { 0x00D08558, "box (list)", Asks::BOX, 0xA0, 0x99, 0x9A }, { 0x00D085E0, "box (three answers)", Asks::BOX, 0xB8, 0xA1, 0xA2 }, { 0x00D091C0, "game info", Asks::BOX, 0xBC, 0, 0 }, { 0x00D06910, "change vehicle", Asks::BOX, 0x120, 0, 0 },
 };
 struct { uint32_t page; ULONGLONG since, seen; const char* why; } s_asked;      /* the page on top that was talked about last */
@@ -538,7 +539,8 @@ bool tm_question_pointer(ppu_context* ctx, uint32_t page)
     return true;
 }
 bool tm_match_halted(void) { return vm_read8(HALTED) || vm_read8(HALTED + 2); }
-bool tm_match_menu(void) { return tm_match_halted() || GetTickCount64() - s_drawn.load() < 300u || is_question(on_top()) || tm_pointer_ours(); }      /* a menu lies over the match, the title's or ours */
+static bool asks_on_top() { const uint32_t p = on_top(), c = there(p) ? vm_read32(p) : 0; for (const Asks& a : k_asks) if (a.cls == c) return c != 0x00D06910u; return false; }      /* EXIT GAME? of an online match and the boxes over the menu; not the page after a death (change vehicle), which has a place of its own in the picture */
+bool tm_match_menu(void) { return tm_match_halted() || GetTickCount64() - s_drawn.load() < 300u || is_question(on_top()) || asks_on_top() || tm_pointer_ours(); }      /* a menu lies over the match, the title's or ours */
 
 /* The story's; the ones of a match at home and online (00463038, 00467988) are tm_hud.cpp's, which calls this too. */
 void func_004E1748_lifted(ppu_context* ctx);

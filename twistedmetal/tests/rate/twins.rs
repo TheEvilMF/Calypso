@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! The rules of tmrs/crates/ppu_rt/src/rate.rs for rate_test.cpp, which holds them against tm_rate.h.
 #![allow(dead_code)]
 #[repr(C)]

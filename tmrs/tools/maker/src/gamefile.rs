@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! The game's code as a data file, `<id>.dat` ("CALYPSO1"). The engine's side is twistedmetal/src/tm_gamefile.cpp: both must know the same layout.
 //!
 //! head (192 bytes), all numbers 32 bits little-endian:

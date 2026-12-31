@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * PC SETTINGS, pages HDR, GRAPHICS and EFFECTS: how the picture is made.
  */
@@ -5,6 +6,7 @@
 #include "tm_presets.h"
 #include "rsx_live_draw.h"
 #include "rsx_upscale.h"
+#include "tm_wrapper.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -23,11 +25,27 @@ static void live_picture(const Row&)
     rsx_live_draw_live_picture(tm_row_val("upscaler") == "\"fsr1\"", aa == "\"fxaa\"" ? 1 : aa == "\"auto\"" && getenv("TM_NO_MLAA") ? 2 : 0);
 }
 
-/* ---- UPSCALING: DLSS, FSR and XeSS build each picture from several frames (rsx_upscale.h); FSR 1 only stretches the finished one. A choice that
+/* ---- DLSS: a switch of its own under EVIL HD. ON is the best picture: what it takes for that stands in rsx_upscale.c (g_dlss), and UPSCALING, its quality and
+ * ANTI-ALIASING rest. Where it cannot run, the row says why, those rows are free, and the picture is the one they make. */
+static bool beside(const wchar_t* dll) { wchar_t at[MAX_PATH]; GetModuleFileNameW(nullptr, at, MAX_PATH); if (wchar_t* e = wcsrchr(at, L'\\')) wcscpy(e + 1, dll); return GetFileAttributesW(at) != INVALID_FILE_ATTRIBUTES; }
+static bool wine() { const HMODULE n = GetModuleHandleA("ntdll.dll"); return n && GetProcAddress(n, "wine_get_version"); }
+static bool packed(const char* dll)      /* the package came with it, whether it is still there or not */
+{
+    char at[MAX_PATH]; GetModuleFileNameA(nullptr, at, MAX_PATH); std::string p = at; p.resize(p.find_last_of('\\') + 1); FILE* f = fopen((p + "release.json").c_str(), "rb"); if (!f) return false;
+    std::string s; char t[4096]; for (size_t k; (k = fread(t, 1, sizeof t, f)) > 0;) s.append(t, k); fclose(f); return s.find(dll) != std::string::npos;
+}
+static bool dlss_set() { const std::string v = tm_setting("dlss"); return v == "true" || (v.empty() && tm_setting("upscaler") == "\"dlss\""); }      /* before 1.1.8 it was a choice of UPSCALING */
+static bool dlss_offered() { return !wine() && (beside(L"nvngx_dlss.dll") || dlss_set() || packed("nvngx_dlss.dll")); }
+static int dlss_state(std::wstring* why) { const char* w = ""; const int s = rsx_upscale_state(UPS_DLSS, UPS_NATIVE, &w); if (why) *why = tm_wide_text(w); return s; }
+static bool dlss_does() { return on("dlss") && dlss_state(nullptr); }
+static void live_dlss(const Row& r) { rsx_upscale_dlss(on("dlss")); live_picture(r); if (!on("dlss") && on("dlss5")) tm_row_set("dlss5", "false"); }
+
+/* ---- UPSCALING: FSR and XeSS build each picture from several frames (rsx_upscale.h); FSR 1 only stretches the finished one. A choice that
  * does not work here says why in the help line and can be left again; the game then looks as with OFF. */
-static int upscaler_kind(const std::string& v) { return v == "\"dlss\"" ? UPS_DLSS : v == "\"fsr\"" ? UPS_FSR : v == "\"xess\"" ? UPS_XESS : UPS_OFF; }
+static int upscaler_kind(const std::string& v) { return v == "\"fsr\"" ? UPS_FSR : v == "\"xess\"" ? UPS_XESS : UPS_OFF; }
 static const char* const quality_val[] = { "\"native\"", "\"quality\"", "\"balanced\"", "\"performance\"" };
-static int quality_now() { const std::string v = tm_row_val("upscaleQuality"); for (int i = 1; i < 4; i++) if (v == quality_val[i]) return i; return UPS_NATIVE; }
+static bool has_quality(const std::string& v) { return upscaler_kind(v) != UPS_OFF; }      /* the row is only there with such a choice: the page keeps to its eight */
+static int quality_now() { const std::string v = tm_row("upscaleQuality") ? tm_row_val("upscaleQuality") : tm_setting("upscaleQuality"); for (int i = 1; i < 4; i++) if (v == quality_val[i]) return i; return UPS_NATIVE; }
 static int quarters() { const char* e = getenv("LD_SCALE"); const double v = e ? atof(e) : 1.0; return v >= 0.5 && v <= 6.0 ? (int)(v * 4 + 0.5) : 4; }      /* what the game runs with */
 static void live_upscaler(const Row& r) { rsx_upscale_set(upscaler_kind(tm_row_val("upscaler")), quality_now()); live_picture(r); }
 static std::wstring upscaler_why(int kind)      /* "" = it runs, or would */
@@ -40,20 +58,23 @@ static void upscaler_look(Row& r)
     static std::vector<std::wstring> own; if (own.empty()) for (const Choice& c : r.c) own.push_back(c.help);
     for (size_t i = 0; i < r.c.size() && i < own.size(); i++) { const std::wstring w = (int)i == r.cur ? upscaler_why(upscaler_kind(r.c[i].val)) : L""; r.c[i].help = w.empty() ? own[i] : w + L" Until then the picture is the one without it."; }
 }
-static std::wstring needs_upscaler(const Row&) { return upscaler_kind(tm_row_val("upscaler")) ? L"" : L"Needs UPSCALING."; }
-static std::wstring smoothed(const Row&) { const int k = upscaler_kind(tm_row_val("upscaler")); return k && upscaler_why(k).empty() ? L"UPSCALING smooths the edges." : L""; }
+static std::wstring dlss_instead(const Row&) { return dlss_does() ? L"DLSS does this while it is ON." : L""; }
+static std::wstring dlss_quality(const Row&) { return dlss_does() ? L"DLSS picks the best quality by itself." : L""; }
+static std::wstring smoothed(const Row&) { if (dlss_does()) return L"DLSS smooths the edges."; const int k = upscaler_kind(tm_row_val("upscaler")); return k && upscaler_why(k).empty() ? L"UPSCALING smooths the edges." : L""; }
 static std::wstring size_text(int quarters) { return std::to_wstring(rsx_live_draw_across() / 4 * quarters) + L" \u00d7 " + std::to_wstring(180 * quarters); }      /* of the 3D scene, in the picture's shape now */
 static void quality_look(Row& r)
 {
     static const wchar_t* const name[] = { L"NATIVE", L"QUALITY", L"BALANCED", L"PERFORMANCE" };
     const std::string v = r.cur < 0 ? tm_setting("upscaleQuality") : r.c[r.cur].val; const int q = quarters(); r.c.clear(); r.cur = 0;
     for (int i = 0; i < 4; i++) { const int s = rsx_upscale_step(i, q); if (!s) continue; if (v == quality_val[i]) r.cur = (int)r.c.size();
-        r.c.push_back({ quality_val[i], std::wstring(name[i]) + (i ? L"   " : tm_row_val("upscaler") == "\"dlss\"" ? L" (DLAA)   " : L"   ") + size_text(s) }); }
+        r.c.push_back({ quality_val[i], std::wstring(name[i]) + L"   " + size_text(s) }); }
 }
-static void watch_upscaler(bool on)      /* while the page is up: "Starting ..." goes by itself */
+static void watch_upscaler(bool up)      /* while the page is up: "Starting ..." goes by itself, and the row for the quality comes and goes */
 {
     static HANDLE timer; if (timer) { DeleteTimerQueueTimer(nullptr, timer, nullptr); timer = nullptr; }
-    if (on) CreateTimerQueueTimer(&timer, nullptr, [](void*, BOOLEAN) { static std::wstring was; const std::wstring w = upscaler_why(upscaler_kind(tm_row_val("upscaler"))); if (w != was) { was = w; tm_page_redraw(); } }, nullptr, 500, 500, WT_EXECUTEDEFAULT);
+    if (up) CreateTimerQueueTimer(&timer, nullptr, [](void*, BOOLEAN) {
+        const std::string v = tm_row_val("upscaler"); if (!v.empty() && has_quality(v) != (tm_row("upscaleQuality") != nullptr) && rsx_upscale_step(UPS_QUALITY, 12)) { tm_page_rebuild(); return; }
+        static std::wstring was; std::wstring w; if (on("dlss")) dlss_state(&w); w += L'|' + upscaler_why(upscaler_kind(v)); if (w != was) { was = w; tm_page_redraw(); } }, nullptr, 250, 250, WT_EXECUTEDEFAULT);
 }
 static void live_soft(const Row&) { rsx_live_draw_live_soft(on("dblur")); }
 void tm_fov_set(int percent);      /* tm_wide.cpp */
@@ -76,6 +97,26 @@ static std::vector<Choice> scales()
     return v;
 }
 static const std::vector<Choice> on_off = { { "false", L"OFF" }, { "true", L"ON" } };
+static std::wstring dlss_off(const Row& r)
+{
+    if (r.cur) return L"";      /* what is ON can always be switched off */
+    return card().name.find("RTX") == std::string::npos ? L"DLSS needs an NVIDIA GeForce RTX card." : !beside(L"nvngx_dlss.dll") ? L"The DLSS file is missing: nvngx_dlss.dll." : L"";
+}
+
+/* ---- DLSS 5: under DLSS, which it needs (tm_wrapper.h). It is loaded at the start of the game or not at all, so this row only says what the next start does. */
+static std::wstring dlss5_file()      /* "" = the player's file is where it belongs */
+{
+    std::wstring at; const TmWrapperFile is = tm_wrapper_file(&at); if (is == TM_WRAPPER_FOUND) return L"";
+    return is == TM_WRAPPER_MISSING ? L"nvngx_dlssnr.dll is missing. Put it into the folder wrapper in Calypso's folder." : L"nvngx_dlssnr.dll is in the wrong folder" + (at.empty() ? L"" : L" (" + at + L")") + L". Move it into the folder wrapper in Calypso's folder.";
+}
+static Row dlss5_row()
+{
+    Row r = { false, "dlss5", L"DLSS 5", on_off, 0, L"", false, [](const Row&) { if (on("dlss5") && !on("dlss")) tm_row_set("dlss", "true"); }, [](const Row& r) { const std::wstring w = dlss_off(r); return r.cur || !w.empty() ? w : dlss5_file(); } };
+    r.look = [](Row& r) {
+        const std::wstring w = !r.cur ? L"" : *tm_wrapper_why() ? L"It did not start: " + std::wstring(tm_wrapper_why()) : dlss5_file();
+        r.help = !w.empty() ? w : L"More lifelike light and materials. Needs DLSS. Online, the server sees it as a changed file."; };
+    return r;
+}
 
 /* ---- PRESET: kept nowhere. It names the set whose values are in place, else CUSTOM; choosing one writes its rows as if the player had. */
 static int best() { return tm_preset_best(card(), tm_screen_size(nullptr)); }
@@ -185,22 +226,27 @@ static const TmPageRows graphics(TM_PAGE_GRAPHICS, 0, [](Tab& t) {
     t.rows = { preset,
         { false, "scale", L"RESOLUTION", scales(), 6, L"The scene is drawn at a multiple of the game's 720p, then shown at your screen's size.", false },
         { false, "upscaler", L"UPSCALING", { { "\"off\"", L"OFF", L"The scene is drawn at your RESOLUTION. ANTI-ALIASING smooths the edges." },
-            { "\"dlss\"", L"DLSS", L"NVIDIA DLSS: calm edges, fine detail. It is for the look, hardly for more frames. Needs a GeForce RTX card." },
-            { "\"fsr\"", L"AMD FSR", L"AMD FSR: calm edges on every graphics card. More frames only for a slow card at RESOLUTION 3X, not at 2X." } }, 0, L"", true, live_upscaler },
+            { "\"fsr\"", L"AMD FSR", L"AMD FSR: calm edges on every graphics card. More frames only for a slow card at RESOLUTION 3X, not at 2X." } }, 0, L"", true, live_upscaler, dlss_instead },
         { false, "aa", L"ANTI-ALIASING", { { "\"auto\"", L"AUTOMATIC" }, { "\"off\"", L"OFF" }, { "\"fxaa\"", L"FXAA" } }, 0, L"Smooths jagged edges. Automatic: whenever the picture is not much finer than your screen.", true, live_picture, smoothed },
         { false, "sharpen", L"SHARPENING", { { "0", L"OFF" }, { "0.25", L"25%" }, { "0.5", L"50%" }, { "0.75", L"75%" }, { "1", L"100%" } }, 0, L"Brings out fine detail in the finished picture.", true, live_settings },
         { false, "aniso", L"TEXTURE FILTERING", { { "0", L"ORIGINAL" }, { "2", L"2X" }, { "4", L"4X" }, { "8", L"8X" }, { "16", L"16X" } }, 4, L"Keeps roads and walls sharp when you look along them.", true, live_effects },
         { false, "evilHd", L"EVIL HD", on_off, 0, made ? L"The game's own textures with twice the detail, made on this PC from your disc." : L"The Evil HD textures are not made yet. The page Evil HD of the launcher makes them.", true, live_settings } };
-    wchar_t here[MAX_PATH]; GetModuleFileNameW(nullptr, here, MAX_PATH); Row& up = t.rows[2];      /* a maker's file may not have come along: then its choice is not there */
-    const auto came = [&](const wchar_t* dll) { if (wchar_t* e = wcsrchr(here, L'\\')) wcscpy(e + 1, dll); return GetFileAttributesW(here) != INVALID_FILE_ATTRIBUTES; };
-    if (!came(L"nvngx_dlss.dll") && tm_setting("upscaler") != "\"dlss\"") up.c.erase(up.c.begin() + 1);
-    if (came(L"libxess.dll") || tm_setting("upscaler") == "\"xess\"") up.c.push_back({ "\"xess\"", L"INTEL XESS", L"Intel XeSS: calm edges, not more frames at RESOLUTION 2X. Best on Intel cards." });
+    if (dlss_offered()) {
+        Row d = { false, "dlss", L"DLSS", on_off, 0, L"", true, live_dlss, dlss_off };
+        d.look = [](Row& r) {
+            r.help = L"NVIDIA DLSS: calm edges and fine detail, with Evil HD and without it."; std::wstring w; const int s = r.cur ? dlss_state(&w) : 1;
+            if (s != 1) r.help = w + (s ? L"" : L" The picture is the one without DLSS."); };
+        if (dlss_set()) d.cur = 1; t.rows.push_back(std::move(d));
+        if (tm_wrapper_offered() || tm_setting("dlss5") == "true") t.rows.push_back(dlss5_row());
+    }
+    Row& up = t.rows[2];      /* a maker's file may not have come along: then its choice is not there */
+    if (beside(L"libxess.dll") || tm_setting("upscaler") == "\"xess\"") up.c.push_back({ "\"xess\"", L"INTEL XESS", L"Intel XeSS: calm edges, not more frames at RESOLUTION 2X. Best on Intel cards." });
     up.c.push_back({ "\"fsr1\"", L"AMD FSR 1 (FAST)", L"Costs almost nothing. For weak graphics cards: set RESOLUTION below your screen's." });
     if (tm_setting("upscaler").empty() && tm_setting("fsr") == "true") up.cur = (int)up.c.size() - 1;      /* what the row was before */
     up.look = upscaler_look; t.shown = watch_upscaler;
     t.rows[1].look = scale_look; t.rows[5].look = best_look;
-    if (rsx_upscale_step(UPS_QUALITY, 12)) {      /* the steps are there: a row for them */
-        Row q = { false, "upscaleQuality", L"UPSCALING QUALITY", { { quality_val[0], L"NATIVE" } }, 0, L"NATIVE looks best. The others are softer in driving. They help a slow card at RESOLUTION 3X, not at 2X.", true, live_upscaler, needs_upscaler };
+    if (rsx_upscale_step(UPS_QUALITY, 12) && has_quality(tm_setting("upscaler"))) {      /* the steps are there: a row for them */
+        Row q = { false, "upscaleQuality", L"UPSCALING QUALITY", { { quality_val[0], L"NATIVE" } }, 0, L"NATIVE looks best. The others are softer in driving. They help a slow card at RESOLUTION 3X, not at 2X.", true, live_upscaler, dlss_quality };
         q.look = quality_look; quality_look(q); t.rows.insert(t.rows.begin() + 3, std::move(q));
     }
 });

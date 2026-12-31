@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* What a PC adds to the pad (pad_more.c, and how cellPad.c uses it), with a clock, a keyboard, a window and controllers of the test's own.
  *
  *   (Windows) clang-cl /nologo -I include -I runtime libs/input/tests/test_pad_more.c libs/input/pad_hid.c libs/input/pad_ps.c libs/input/pad_sim.c /Fe:test_pad_more.exe user32.lib && test_pad_more.exe
@@ -75,7 +76,7 @@ static DWORD WINAPI xi_get(DWORD i, XINPUT_STATE* st) { memset(st, 0, sizeof *st
 /* ---- the title ---- */
 static int t_how = PAD_DRIVE_CAR, t_wrong;
 static int driving(void) { return t_how; }
-static unsigned long long action(int a, unsigned held)
+static unsigned long long action(int a, unsigned held, u32 port)
 {
     static const u32 classic[13] = { CELL_PAD_CTRL_SQUARE | 0x10000u, 0x200000u, CELL_PAD_CTRL_CIRCLE, CELL_PAD_CTRL_CROSS, CELL_PAD_CTRL_SQUARE | 0x10000u, CELL_PAD_CTRL_L1 | CELL_PAD_CTRL_R1,
         CELL_PAD_CTRL_R2, CELL_PAD_CTRL_L2, CELL_PAD_CTRL_L1, CELL_PAD_CTRL_R1, CELL_PAD_CTRL_TRIANGLE, CELL_PAD_CTRL_R3, 0x20000u };

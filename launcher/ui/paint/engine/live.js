@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Live editing: while one layer is moved, everything under it and everything over it is kept ready.
 // Under it: a finished sheet ("below"). Over it: every blend mode used here is  new = old * M + A  per channel, and a stack of those is again one M and one A ("above", two pictures).
 // A frame then only touches the triangles that the layer covered before and covers now: copy below, draw the layer, * M, + A.   Cost does not depend on the number of layers.

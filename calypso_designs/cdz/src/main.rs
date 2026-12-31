@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! cdz read <in.jpg> [raw rgba] [out.ppm] [grey]     reads a picture, says how long it takes, compares with the browser's reading
 //! cdz make <out.cdz> <vehicle> <sheets> <colour.jpg> [2=<jpg or value>] [3=..] [4=..] [5=..] [6=..]     puts a design together
 //! cdz tex <in.cdz> [out]                            what the game does with it: open, read, pack for the graphics card; writes out.colour and out.finish

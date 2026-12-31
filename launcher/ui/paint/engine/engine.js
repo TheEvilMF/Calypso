@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // Paint engine: a document (layers) + the car's mesh -> two sheets (slice 0/1 = handedness of the UV mapping) of colour and finish.
 // All layers are drawn as the car's own triangles laid out in the sheet, with the place on the car known for every texel (shaders.js).
 import * as G from './gl.js'; import * as S from './shaders.js'; import { V } from './gl.js'; import { findPanels, pick, TABLE } from './panels.js'; import { table as wrapTable, N as WN } from './wrap.js';

@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * Players talk to each other: the microphone's thread, the loudspeaker's thread, and the way between two PCs, beside the title's packets (np_vlan_side). The title's code (tm_voice.cpp) says who is
  * there, who may hear whom and what the player has chosen; the arithmetic is in voice_codec.h, voice_in.h and voice_line.h.
@@ -18,7 +19,7 @@ extern "C" {
 #endif
 
 enum { VOICE_OFF, VOICE_BUTTON /* only while a button is held */, VOICE_OPEN /* whenever he speaks */ };
-enum { VOICE_PLAYERS = 16 };
+enum { VOICE_PLAYERS = 32 };      /* ids 0 to 31 */
 /* device: Windows' name for it (voice_chat_devices), "" = the one Windows uses for talking. volume: of the others, 1 = as loud as they come. */
 void voice_chat_set(int mode, const char* device, float volume);
 /* VOICE_OPEN: he has switched his microphone off for a while; it is shut then. */

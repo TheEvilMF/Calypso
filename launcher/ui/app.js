@@ -1,20 +1,22 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* Calypso launcher: the page (Design A). It draws, plays the music and takes the mouse, keyboard and controller; everything
    real (settings file, starting the game, folders, the window) belongs to the launcher, behind the bridge:
 
    page -> launcher   window.chrome.webview.postMessage({id, cmd, args})
                         state | status | settings.get | settings.set {key,value} | settings.reset {keys?} | songs.list | play {dryRun} | play.stop
                         input.set {key,value} or {values} | input.reset | evilhd.bake
-                        openFolder {which:'saves'|'logs'|'playlogs'|'root'|'mods'|'evilhd'}
+                        openFolder {which:'saves'|'logs'|'playlogs'|'root'|'mods'|'evilhd'|'wrapper'}
                         window.minimize | window.maximize | window.close {force} | window.dragStart | window.resizeStart {edge}
    launcher -> page   {id, ok, result?, error?}            the answer to a request (matched by id)
                       {event:'preparing', done, total}  {event:'gameStarted', pid}  {event:'gameExited', code, pid}
                       {event:'bakeStarted', waiting}  {event:'bakeProgress', phase, done, total}  {event:'bakeFinished', code}
                       {event:'pc', pc, settings}     what is known about this PC (options_picture.js, options_display.js)
                       {event:'closeAsked', reason}   (Alt+F4 while the game or the Evil HD bake Calypso started runs)
+                      {event:'files', files}   (the game's files are changed: update.js)
                       {event:'settingsChanged', settings}  {event:'inputChanged', input}   (the game's own page wrote them)
                       {event:'window', maximized}
 
-   Routes (URL hash): #home #setup #display #hdr #graphics #effects #evilhd #audio #music #online #mods #controls (#settings = #display).
+   Routes (URL hash): #home #setup #display #hdr #graphics #effects #evilhd #audio #music #online #controls (#settings = #display) #mods #showcase.
    #setup is what #home shows while state.disc.found is false.
 
    Game art and music are read from the player's own disc at run time, from https://disc.calypso/ (art/<name>.png,
@@ -34,13 +36,15 @@ const ART_BASE = slash(QS.get('art') || DISC_BASE + 'art/');
 const html = document.documentElement;
 
 /* the core settings and their defaults (Settings.cs); more keys may come from the launcher and are kept as they are */
-const DEFAULTS = { language: 'auto', voiceChat: 'push', voiceVolume: 100, scale: 2, fullscreen: true, present: 'default', evilHd: false, sharpen: 0, shadows: 1, wide: 'auto', upscaler: 'off', upscaleQuality: 'native', aa: 'auto', reflex: 'off', hdr: 'off', hdrPaper: 200, hdrPeak: 0, hdrDark: 0, hdrMiddle: 'auto', hdrHighlights: 100, hdrColor: 100, aniso: 16, ao: true, mblur: true, dblur: true, glow: 100, farDetail: false, fov: 100, monitor: 0, monitorName: '', refresh: 0, refreshKept: '', windowSize: 'auto', fpsLimit: 0, hudSize: 100, hudSides: 0, hudTopBottom: 0, perfDisplay: 'off', perfPlace: 'top right', perfKey: 'F10', ownMusic: false, ownMusicSource: 'player', ownMusicFolder: '', ownMusicShuffle: true, ownMusicVolume: 100, ownMusicFilms: 'quieter', ownMusicNames: true, ownMusicKeys: 'F6', ownMusicPad: 'off', musicVolume: 0.5, musicMuted: false };
-const SETTINGS_ROUTES = ['display', 'hdr', 'graphics', 'effects', 'hud', 'evilhd', 'audio', 'music', 'online', 'mods'];
+const DEFAULTS = { language: 'auto', voiceChat: 'push', voiceVolume: 100, scale: 2, fullscreen: true, present: 'default', evilHd: false, dlss: false, dlss5: false, sharpen: 0, shadows: 1, wide: 'auto', upscaler: 'off', upscaleQuality: 'native', aa: 'auto', reflex: 'off', hdr: 'off', hdrPaper: 200, hdrPeak: 0, hdrDark: 0, hdrMiddle: 'auto', hdrHighlights: 100, hdrColor: 100, aniso: 16, ao: true, mblur: true, dblur: true, glow: 100, farDetail: false, fov: 100, monitor: 0, monitorName: '', refresh: 0, refreshKept: '', windowSize: 'auto', fpsLimit: 0, hudSize: 100, hudSides: 0, hudTopBottom: 0, perfDisplay: 'off', perfPlace: 'top right', perfKey: 'F10', ownMusic: false, ownMusicSource: 'player', ownMusicFolder: '', ownMusicShuffle: true, ownMusicVolume: 100, ownMusicFilms: 'quieter', ownMusicNames: true, ownMusicKeys: 'F6', ownMusicPad: 'off', musicVolume: 0.5, musicMuted: false };
+const SETTINGS_ROUTES = ['display', 'hdr', 'graphics', 'effects', 'hud', 'evilhd', 'audio', 'music', 'online'];
 const ROUTES = ['home', 'setup', 'controls', ...SETTINGS_ROUTES,
   'credits',                       // a page with files of its own: ui/credits.js, ui/credits.css (addPage)
   'install',                       // the setup in a player's Calypso, where #setup leads to (PlayerSetup.cs)
   'trouble',                       // a start that did not come to a game (StartTrouble.cs)
+  'mods',                          // mods from GameBanana and his own (ModShop.cs)
 ];
+ROUTES.push('showcase');  // the paint jobs of all players (ui/showcase.js, Services/ShowMessages.cs)
 ROUTES.push('paint');   // paint shop: its page is ui/paint/ (see "paint shop" below)
 
 /* a value of a launcher answer, whichever way its names are written (LaunchResult may come as Started or started) */
@@ -56,6 +60,7 @@ const Bridge = (() => {
   const TIMEOUT = { play: 60000, 'play.anew': 120000, 'lists.add': 40000, 'mods.list': 600000, 'mods.set': 600000, 'window.dragStart': 600000, 'window.close': 600000 };
   Object.assign(TIMEOUT, { 'install.look': 600000, 'install.start': 120000 });      // a folder of 10,000 files on a slow drive, on Linux through Wine, which may have to be made ready first
   Object.assign(TIMEOUT, { 'paint.put': 600000, 'paint.saveAs': 600000, 'paint.pick': 600000 });   // paint shop: 56 MB to write, or the player looks for a folder
+  Object.assign(TIMEOUT, { 'show.share': 70000, 'show.wear': 70000, 'show.list': 20000, 'show.item': 20000 });      // the showcase: a slow line to the server
   let seq = 0;
   function emit(name, m) { for (const f of listeners.get(name) || []) { try { f(m); } catch (e) { console.error(e); } } }
   function receive(data) {
@@ -121,11 +126,11 @@ const Fake = {
       case 'settings.reset': for (const k of (a && a.keys) || Object.keys(DEFAULTS)) this.settings[k] = DEFAULTS[k]; this.save(); return Object.assign({}, this.settings);
       case 'songs.list': return nodisc ? [] : this.songs.map((s, i) => ({ index: i, title: s[1], artist: s[0], url: '' }));
       case 'play': return { Started: false, Pid: 0, Error: 'This is a preview in a browser: the game starts from Calypso.exe.', Env: {} };
-      case 'mods.list': case 'mods.set': {
-        this.mods = this.mods || [{ id: 'Midnight', name: 'Midnight Paint', author: 'Someone', version: '1.2', text: 'Dark paint for every car.', files: 0, textures: 42, balance: false, on: true, picture: false },
-          { id: 'Heavy', name: 'Heavy Metal', author: 'Someone Else', version: '2', text: 'Tougher cars, slower turbo.', files: 3, textures: 0, balance: true, on: false, picture: false }];
-        if (cmd === 'mods.set') { const m = this.mods.find(x => x.id === a.id); if (m) m.on = !!a.on; }
-        return { problems: [], mods: this.mods.map(m => Object.assign({}, m)) }; }
+      case 'mods.list': case 'shop.state': case 'shop.set': case 'shop.updates': case 'shop.alloff': case 'shop.backon': {
+        this.mods = this.mods || [{ n: 1, id: 'Midnight', name: 'Midnight Paint', author: 'Someone', version: '1.2', text: 'Dark paint for every car.', files: 0, textures: 42, balance: false, on: true, picture: false },
+          { n: 2, id: 'Heavy', name: 'Heavy Metal', author: 'Someone Else', version: '2', text: 'Tougher cars, slower turbo.', files: 3, textures: 0, balance: true, on: false, picture: false }];
+        for (const m of this.mods) if (cmd === 'shop.set' && m.n === a.n) m.on = !!a.on; else if (cmd === 'shop.alloff') m.on = false; else if (cmd === 'shop.backon') m.on = true;
+        const mods = this.mods.map(m => Object.assign({}, m)); return cmd === 'mods.list' ? { problems: [], mods } : { kind: a.kind || 'newest', words: a.words || '', busy: false, more: false, say: a.words ? '' : 'noanswer', back: 0, list: [], mine: mods, jobs: [], problems: [] }; }
       case 'lists.list': case 'lists.add': case 'lists.name': case 'lists.remove': {
         const l = this.lists = this.lists || ['Night Drive', 'Heavy Rotation, 2004 to 2012', 'Rust'].map((name, i) => ({ address: ['playlist', 'playlist', 'album'][i] + ':' + 'abcdefghijklmnopqrstu' + i, kind: ['Playlist', 'Playlist', 'Album'][i], name, picture: false }));
         if (cmd === 'lists.add') throw new Error('This is a preview in a browser: Calypso.exe looks it up.');
@@ -149,7 +154,7 @@ const S = {
   sel: {},                          // route -> selected row index
   homeIdx: 0, setupIdx: 0,
   ctlCat: 'controller',
-  keyTab: 'drive',                  // the keyboard box: driving, flying or menus
+  keyTab: 'drive', padTab: 'drive', // the box of the keys: driving, weapons, flying or menus; of the buttons: driving, weapons, more
   running: false, launching: false, pid: 0,
   prep: null,                       // before a start: the pictures of the mods being made {done, total, stopping}
   exited: new Set(),                // games that have ended (their pids): a late 'play' answer does not mark one running again
@@ -244,7 +249,9 @@ function show(r) {
     a.classList.toggle('on', g === 'home' ? (r === 'home' || r === 'setup' || r === 'install' || r === 'trouble') : g === 'display' ? SETTINGS_ROUTES.includes(r) : g === r);
   }
   $('#navPlay').textContent = needsSetup() ? 'Setup' : 'Play';
-  if (r === 'mods' || !Mods.list) Mods.load();
+  if (!Mods.list) Mods.load();
+  if (r === 'mods' && OWN.mods) OWN.mods.enter();
+  if (was === 'showcase' && r !== was && OWN.showcase) OWN.showcase.leave(); if (r === 'showcase' && OWN.showcase) OWN.showcase.enter();
   if (r === 'music') OwnMusic.load();
   if (r === 'online') Upd.look(); else if (r === 'install') Upd.setup();
   if (r === 'paint') paintEnter(); else if (was === 'paint' && window.PaintShop) PaintShop.leave();   // paint shop
@@ -265,7 +272,7 @@ function render() {
 /* A page with files of its own: its name in ROUTES, ui/<name>.js and ui/<name>.css. The script calls addPage('<name>', {
      html,        what is on it, put in once as #s-<name> (data-act works in it as on the other pages)
      draw(),      it is shown, or something that it may show has changed
-     input(a),    a key or a button: up down left right ok back y prevcat nextcat tab; true: it was used ('back' goes home otherwise)
+     input(a),    a key or a button: up down left right ok back x y prevcat nextcat tab; true: it was used ('back' goes home otherwise)
      legend() })  what they do there, [[button, word, input], ...]; without it: Back
    All but html can be left out. */
 const OWN = {};
@@ -309,11 +316,11 @@ function toast(msg, err) {
 const NOT_SET_UP = 'Calypso is not set up yet. Open Setup.', NEXT_START = 'From the next start of the game.';
 /* The page's own words, until a list of an update brings others. Only what is there: nothing here says that one can play online while the page ONLINE says "Not open yet". */
 const NEWS = () => [
-  ['Six new cars', 'Crazy 8, Yellow Jacket, Twister, Dragula, Mr. Slam and Minion, with specials of their own.'],
-  ['Paint shop', 'paint your cars, with your own pictures too.'],
-  ['Evil HD and speed', 'sharper textures, light from fire and explosions, reflections, and higher, steadier frame rates.'],
-  ['Keyboard and mouse', 'with your own keys, also against a controller in split screen.'],
-  noServer() ? ['Online, once it opens', 'bots fill up the match, and others see your paint.'] : ['Online', 'bots fill up the match, and others see your paint.'],
+  ['Five more cars', 'Dark Tooth, Pizza Boy, Spectre, Thumper and White Widow. That makes eleven, all with specials of their own.'],
+  ['Showcase', 'share your paint jobs, rate the others, and put the ones you like on your own car.'],
+  ['Weather, day and night', 'rain, fog, snow or a clear sky, by day or by night.'],
+  ['Mods', 'find them and install them right here.'],
+  noServer() ? ['Online, once it opens', 'up to 18 players, and bots that fill up the match.'] : ['Online', 'up to 18 players, the Electric Cage, and bots that fill up the match.'],
 ];
 const PRESENT_SHORT = { default: '', vsync: 'V-Sync', half: 'V-Sync at half rate', vrr: 'G-Sync / FreeSync' };
 /* the size of the 3D scene at this Resolution, in the shape its picture will have (options_display.js, picAcross) */
@@ -476,6 +483,7 @@ async function pollStatus() {
 }
 Bridge.on('gameStarted', m => gameStarted(m.pid | 0));
 Bridge.on('gameExited', m => gameExited(m.code | 0, m.pid | 0, m.trouble));
+Bridge.on('again', () => { S.running = false; S.pid = 0; S.step = ''; go('home'); play(); });      // (he chose other mods in the game and wants it back with them)
 Bridge.on('bakeStarted', m => {
   S.baking = true; S.bake = { phase: 'start', done: 0, total: m.waiting | 0 };
   toast(m.waiting === 1 ? 'Evil HD: making 1 new texture\u2026' : `Evil HD: making ${num(m.waiting)} new textures\u2026`);
@@ -564,11 +572,12 @@ async function quit(force) {
 /* ---------------- a box over the page: stays until it is answered ---------------- */
 const Ask = { open: false, idx: 0, buttons: [] };
 /* buttons: [[label, what it does]...], the first one is chosen; one without a deed, Esc and B only close the box */
-function ask(head, text, buttons) {
+function ask(head, text, buttons, tall) {      // tall: the buttons under each other, for long words
   Ask.open = true; Ask.idx = 0; Ask.buttons = buttons;
   $('#askHead').textContent = head;
   $('#askText').textContent = text;
   $('#askBtns').innerHTML = buttons.map(([label], i) => `<button class="btn ${i ? 'ghost' : 'plate'}" data-ask="${i}">${esc(label)}</button>`).join('');
+  $('#askBtns').classList.toggle('tall', !!tall);
   renderAsk();
   $('#ask').classList.add('on');
 }
@@ -592,11 +601,12 @@ function askClose(reason) {
 
 /* ================================================================ settings ================================================================ */
 /* A row: {type:'head'|'text'|'choice'|'range'|'info'|'act', key, label, options:[[value,label]...], min,max,step,fmt,
-   note(), value() (info), button + run() (act), help() -> {t, p:[...], html, note}, draw(i, sel) (its own look), dim(), take(text) (an 'edit' row that is no setting: what was typed, null when it was left), next(d) (a slider's own steps), optional (shown only when the
+   note(), value() (info), button + run() (act), help() -> {t, p:[...], html, note}, draw(i, sel) (its own look), dim(), take(text) (an 'edit' row that is no setting: what was typed, null when it was left), next(d) (a slider's own steps), own (its help stands there even on a page with a side of its own), optional (shown only when the
    launcher has the key), get()/set() (a value kept by the page itself, not the launcher)} */
 const onOff = [[false, 'Off'], [true, 'On']];
 function aaInfo() {
   const s = S.settings;
+  if (dlssDoes()) return 'DLSS does this';
   if (upscales()) return 'upscaling smooths the edges';
   if (s.aa === 'off') return '';
   if (s.aa === 'fxaa') return 'on the GPU';
@@ -604,14 +614,16 @@ function aaInfo() {
 }
 const pct = v => Math.round(v * 100) + '%';
 
-/* the Mods page: the folders in mods\\ (Services\\Mods.cs) */
+/* the folders in mods\\ (Services\\Mods.cs), for all pages; the page MODS itself: mods.js */
 const Mods = {
-  list: null, problems: [], busy: false, looking: false,
+  list: null, problems: [], looking: false,
+  /* what the page MODS has heard: how many are on, for the others */
+  follow(v) { if (Array.isArray(v.mine)) this.list = v.mine; if (Array.isArray(v.problems)) this.problems = v.problems; },
   on() { return (this.list || []).filter(m => m.on).length; },
   /* reads the folder; asked by the player (Look again) it always says what it found */
   async load(asked) {
     if (this.looking) return;
-    const had = this.list || [], show = () => { if (S.route === 'mods') renderSettings(); else if (S.route === 'home') renderHome(); };
+    const had = this.list || [], show = () => { if (S.route === 'mods') render(); else if (S.route === 'home') renderHome(); };
     this.looking = true; if (asked) show();
     try {
       this.take(await Bridge.call('mods.list'));
@@ -622,33 +634,9 @@ const Mods = {
     } catch (e) { this.list = this.list || []; if (asked) toast(e.message, true); }
     this.looking = false; show();
   },
-  take(r) { r = camelize(r) || {}; if (!this.list) S.sel.mods = null; this.list = Array.isArray(r.mods) ? r.mods : []; this.problems = Array.isArray(r.problems) ? r.problems : []; },
-  async set(m, on) {
-    if (this.busy || m.on === on) return;
-    this.busy = true; const at = S.sel.mods;
-    try { this.take(await Bridge.call('mods.set', { id: m.id, on })); } catch (e) { toast(e.message, true); }
-    this.busy = false;
-    const i = rowsFor('mods').findIndex(r => r.mod === m.id); S.sel.mods = i < 0 ? at : i;
-    if (S.running) toast(NEXT_START);
-    if (S.route === 'mods') renderSettings();
-  },
-  what(m) { const w = []; if (m.textures) w.push(m.textures === 1 ? '1 texture' : `${num(m.textures)} textures`); if (m.files) w.push(m.files === 1 ? '1 game file' : `${num(m.files)} game files`); if (m.balance) w.push('balance'); return w.join(', ') || 'nothing in it'; },
+  take(r) { r = camelize(r) || {}; this.list = Array.isArray(r.mods) ? r.mods : []; this.problems = Array.isArray(r.problems) ? r.problems : []; },
 };
 const PAGES = {
-  mods: { title: 'Settings', rows: () => [
-    { type: 'head', label: 'Folder' },
-    { type: 'act', label: 'Mods folder', button: 'Open', run: () => openFolder('mods'),
-      help: () => ({ t: 'Mods folder', p: ['Put a mod\u2019s folder, or its .zip, in here and choose Look again. README.txt in it says how to make one.', 'Two mods that change the same thing: the one turned on last wins.'] }) },
-    { type: 'act', label: 'New mods', button: Mods.looking ? 'Looking\u2026' : 'Look again', run: () => Mods.load(true),
-      help: () => ({ t: 'Look again', p: ['Reads the mods folder again and unpacks a .zip you put there. Programs in a mod are left out: a mod is only pictures, files of the game and numbers.'] }) },
-    ...Mods.problems.map(line => ({ type: 'text', warn: true, html: () => line })),
-    { type: 'head', label: 'Mods' },
-    ...(Mods.list || []).map(m => ({ type: 'choice', mod: m.id, label: m.name, options: onOff, get: () => m.on, set: v => Mods.set(m, v), note: () => Mods.what(m),
-      help: () => ({ t: m.name, img: m.picture ? DISC_BASE + 'mods/' + encodeURIComponent(m.id) : '',
-        p: [[m.author && 'By ' + m.author, m.version && 'version ' + m.version].filter(Boolean).join(', '), m.text, 'Changes: ' + Mods.what(m) + '.'].filter(Boolean),
-        note: 'Mods are for playing offline: no online play while one is on.' }) })),
-    { type: 'text', html: () => 'No mods yet. Put a mod\u2019s folder, or its .zip, into the mods folder.', hidden: () => !Mods.list || Mods.list.length > 0 },
-  ] },
   ...PicturePages,                  /* hdr, graphics, effects: options_picture.js */
   hud: HudPages.hud,                /* options_hud.js */
   display: DisplayPage,             /* options_display.js */
@@ -658,6 +646,7 @@ const PAGES = {
       note: S.abShown ? 'Above: a part of one texture, as it is on your disc and in Evil HD.' : '' }),
     rows: () => [
       { type: 'choice', key: 'evilHd', label: 'Evil HD', options: onOff },
+      ...dlssRows(),
       { type: 'info', label: 'Textures', value: () => evil().textures ? `${num(evil().textures)} ready` : 'None yet', note: () => !S.baking && +evil().waiting > 0 ? `${num(evil().waiting)} waiting` : '' },
       ...makingRows(),
       { type: 'progress', hidden: () => !S.baking },
@@ -682,9 +671,11 @@ const PAGES = {
   online: { title: 'Settings', rows: () => [
     ...Upd.rows(),
     { type: 'head', label: 'You' },
-    { type: 'edit', key: 'playerName', optional: true, label: 'Your name', max: 15, ok: /[A-Za-z0-9_-]/, only: 'A name has letters, numbers, - and _ only.',
+    { type: 'info', label: 'Your name', hidden: () => !S.settings.nameForever, value: () => String(S.settings.playerName || ''),
+      help: () => ({ t: 'Your name', p: ['Yours forever. It belongs to this PC.'] }) },
+    { type: 'edit', key: 'playerName', optional: true, label: 'Your name', hidden: () => !!S.settings.nameForever, max: 15, ok: /[A-Za-z0-9_-]/, only: 'A name has letters, numbers, - and _ only.',
       wrong: x => x.length < 3 && 'Your name needs at least 3 letters or numbers.',
-      help: () => ({ t: 'Your name', p: ['What other players see: 3 to 15 letters, numbers, - and _.'], note: `${sign('a')}: type a new one on the keyboard, ${sign('a')} again: keep it. ${sign('b')}: leave it as it was.` }) },
+      help: () => ({ t: 'Your name', p: ['The name in the game. The first time you play online you pick your name there, once and forever.', '3 to 15 letters, numbers, - and _.'], note: `${sign('a')}: type a new one on the keyboard, ${sign('a')} again: keep it. ${sign('b')}: leave it as it was.` }) },
     { type: 'head', label: 'Online play' },
     { type: 'info', label: 'Online play', hidden: () => !noServer(), value: () => 'Not open yet',
       help: () => ({ t: 'Online play', p: ['Calypso\u2019s online server is not open yet. An update of Calypso brings it.', 'Playing alone and in split screen works.'] }) },
@@ -710,7 +701,7 @@ const PAGES = {
       help: () => ({ t: 'Server', p: ['Empty: Calypso\u2019s own server. Another one can be named here.'] }) },
   ] },
 };
-const CATS = [['display', 'Display'], ['hdr', 'HDR'], ['graphics', 'Graphics'], ['effects', 'Effects'], ['hud', 'HUD'], ['evilhd', 'Evil HD'], ['audio', 'Audio'], ['music', 'Music'], ['online', 'Online'], ['mods', 'Mods']];
+const CATS = [['display', 'Display'], ['hdr', 'HDR'], ['graphics', 'Graphics'], ['effects', 'Effects'], ['hud', 'HUD'], ['evilhd', 'Evil HD'], ['audio', 'Audio'], ['music', 'Music'], ['online', 'Online']];
 
 function rowsFor(route) {
   const page = route === 'controls' ? null : PAGES[route];
@@ -800,13 +791,13 @@ function renderSettings() {
   const rows = rowsFor(route), si = selIndex(route, rows);
   $('#setPanel').innerHTML = rows.map((r, i) => rowHtml(r, i, i === si && S.zone === 'rows' || i === si && !document.body.classList.contains('kb'))).join('');
   fillBars($('#setPanel'));
-  $('#setPanel').classList.toggle('long', route === 'mods' || route === 'music');
-  if (route === 'mods' || route === 'music') { const el = $('#setPanel .row.sel'); if (el) el.scrollIntoView({ block: 'nearest' }); }
+  $('#setPanel').classList.toggle('long', route === 'music');
+  if (route === 'music') { const el = $('#setPanel .row.sel'); if (el) el.scrollIntoView({ block: 'nearest' }); }
   renderSide(rows[si]);
 }
 function renderSide(row) {
   const page = PAGES[S.route];
-  const h = page && page.side ? page.side() : row && row.help ? row.help() : { t: page ? page.title : '', p: [] };
+  const h = page && page.side && !(row && row.own) ? page.side() : row && row.help ? row.help() : { t: page ? page.title : '', p: [] };
   if (h.pic === 'ab') loadAb();
   { const p = $('#sidePic'), u = h.img ? `url("${h.img}")` : ''; p.classList.toggle('own', !!u); p.classList.toggle('cover', !!u && !!h.cover); p.style.setProperty('--own', u || 'none');
     p.classList.toggle('drawn', !!h.draw); if (h.draw) h.draw(p); else p.replaceChildren(); }      /* a drawing (options_hud.js) */
@@ -949,33 +940,46 @@ async function resetSettings(keys, done) {
 /* input.cfg next to play.bat (the game reads it when it starts; Services\InputConfig.cs writes it). state.input:
    {exists, path, values:{deadzone_left, ...}, given:[...], pad:[{button:'A', ps3:'CROSS'}, ...],
    keys:[{when:'drive'|'fly'|'menu'|'key' (always), key:'W', to:'GAS'}, ...], keyLines} */
-const INPUT_DEFAULTS = { deadzone_left: 0, deadzone_right: 0, stick_curve: 1.0, sensitivity_right: 100, invert_right_y: 0, trigger_threshold: 30, vibration: 100, trigger_effects: 100, light_bar: 1, touch_pad: 'map', talk_button: 'back',
+const INPUT_DEFAULTS = { deadzone_left: 0, deadzone_right: 0, stick_curve: 1.0, sensitivity_right: 100, invert_right_y: 0, trigger_threshold: 30, vibration: 100, trigger_effects: 100, light_bar: 1, rear_view: 1, touch_pad: 'map', talk_button: 'back',
                          prompts: 'auto', mouse_stick: 'right', mouse_speed: 100, mouse_invert_y: 0 };
-/* the controller's buttons in the browser's standard order (navigator.getGamepads buttons[0..15]) = input.cfg's pad.* names */
-const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT'];
-const PAD_DEFAULT = { A: 'CROSS', B: 'CIRCLE', X: 'SQUARE', Y: 'TRIANGLE', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2', BACK: 'SELECT', START: 'START',
-                      LS: 'L3', RS: 'R3', UP: 'UP', DOWN: 'DOWN', LEFT: 'LEFT', RIGHT: 'RIGHT' };
+/* the browser's standard order of a controller's buttons (navigator.getGamepads buttons[0..15]); names, defaults and what a change does: pad_jobs.js */
+const PAD_ORDER = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT'];
 const PAD_LABEL = { xbox: { BACK: 'View', START: 'Menu', UP: 'D-pad \u2191', DOWN: 'D-pad \u2193', LEFT: 'D-pad \u2190', RIGHT: 'D-pad \u2192' },
                     ps: { A: '\u2715', B: '\u25cb', X: '\u25a1', Y: '\u25b3', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2', BACK: 'Share', START: 'Options', LS: 'L3', RS: 'R3',
                           UP: 'D-pad \u2191', DOWN: 'D-pad \u2193', LEFT: 'D-pad \u2190', RIGHT: 'D-pad \u2192' },
                     switch: { A: 'B', B: 'A', X: 'Y', Y: 'X', LB: 'L', RB: 'R', LT: 'ZL', RT: 'ZR', BACK: '\u2212', START: '+',
                           UP: 'D-pad \u2191', DOWN: 'D-pad \u2193', LEFT: 'D-pad \u2190', RIGHT: 'D-pad \u2192' } };
-/* what the Buttons box offers: the game's PS3 buttons, called by what they do in its Classic controls, which it starts with (its own words,
-   tm_mouse.cpp k_act); pick one, press the controller button that should do it. They count while driving: in its menus every controller
+/* what the Buttons box offers, by what it does: the jobs of the game's page CHANGE BUTTONS. Pick one, press the controller button that should do it. They count while driving: in its menus every controller
    has the usual buttons (cellPad.c, pad_own_now) */
-const PS3_TARGETS = [['SQUARE', 'Gas', 'twice: turbo'], ['CIRCLE', 'Brake'], ['CROSS', 'Tight turn'], ['R2', 'Fire main weapon'], ['L2', 'Fire sidearm'], ['L1', 'Cycle main weapon left'],
-                     ['R1', 'Cycle main weapon right'], ['TRIANGLE', 'Std. / alt. special'], ['R3', 'Change target'], ['L3', 'Turbo in the air'], ['SELECT', 'Camera'], ['START', 'Pause']];
+const PAD_ROWS = {
+  drive: [['GAS', 'Gas'], ['BRAKE', 'Brake'], ['TURN', 'Tight turn'], ['DASH', 'Turbo dash'], ['TURBO', 'Turbo'], ['REVERSE', 'Reverse'], ['REVTURBO', 'Reverse turbo'], ['JUMP', 'Jump'],
+          ['REARVIEW', 'Rear view', 'hold'], ['DETONATE', 'Detonate, wheelie'], ['L3', 'Turbo in the air'], ['LIGHTS', 'Headlights'], ['DOORS', 'Truck doors'], ['SELECT', 'Camera'], ['START', 'Pause']],
+  arms: [['FIRE', 'Fire main weapon'], ['SIDEARM', 'Fire sidearm'], ['PREV', 'Cycle main weapon left'], ['NEXT', 'Cycle main weapon right'], ['SPECIAL', 'Std. / alt. special'], ['TARGET', 'Change target'],
+         ['UP', 'Freeze'], ['RIGHT', 'Shield'], ['DOWN', 'Rear fire'], ['LEFT', 'Drop mine'], ['DROP', 'Let go of an enemy'], ['REARFREEZE', 'Rear freeze', 'story'], ['SUPERMINE', 'Super mine', 'story'], ['ABSORB', 'Absorb shield', 'story']],
+  more: [['MAP', 'Big map'], ['TALK', 'Talk to the others', 'hold'], ['LS_LEFT', 'Steer left'], ['LS_RIGHT', 'Steer right'], ['RS_UP', 'Look up'], ['RS_DOWN', 'Look down'], ['RS_LEFT', 'Look left'], ['RS_RIGHT', 'Look right'], ['FLYUP', 'Fly up'], ['FLYDOWN', 'Fly down']],
+};
+/* for one who only watches a match: lines of their own (watchpad.RB=NEXT), the same words as for his keys */
+const WATCH_ROWS = [['NEXT', 'Next player'], ['PREV', 'Previous player'], ['CAMERA', 'Camera'], ['FREE', 'Free camera'], ['DIRECTOR', 'Director'], ['MAP', 'Map'], ['BOARD', 'Leaderboard'], ['NAMES', 'Names'], ['KILLS', 'Kill feed'],
+         ['PLATE', 'Driver\u2019s plate'], ['CLEAN', 'Hide everything'], ['KEYS', 'Show the buttons'], ['UP', 'Up, closer'], ['DOWN', 'Down, farther'], ['FAST', 'Fly fast', 'hold']];
+const PAD_TABS = [['drive', 'Driving'], ['arms', 'Weapons'], ['more', 'More'], ['watch', 'Spectator']];
+const padRow = t => Object.values(PAD_ROWS).flat().find(r => r[0] === t);
 /* what the keyboard and mouse box offers: driving in the game's own words (it finds the button for the control layout picked in the
    game), flying (Talon, Sweet Bot), and the menus (square: DEFAULT, in the story OBJECTIVE; L2, R2: the pages with a car) */
 const KEY_ROWS = {
-  drive: [['GAS', 'Gas'], ['REVERSE', 'Reverse'], ['BRAKE', 'Brake'], ['LS_LEFT', 'Steer left'], ['LS_RIGHT', 'Steer right'], ['TURN', 'Tight turn'], ['TURBO', 'Turbo'], ['DASH', 'Turbo dash'], ['JUMP', 'Jump'],
-          ['FIRE', 'Fire main weapon'], ['SIDEARM', 'Fire sidearm'], ['PREV', 'Cycle main weapon left'], ['NEXT', 'Cycle main weapon right'], ['SPECIAL', 'Std. / alt. special'], ['TARGET', 'Change target'],
-          ['DETONATE', 'Detonate, wheelie'], ['UP', 'Freeze'], ['RIGHT', 'Shield'], ['DOWN', 'Rear fire'], ['LEFT', 'Drop mine'], ['SELECT', 'Camera'], ['START', 'Pause'], ['TALK', 'Talk to the others']],
+  drive: [['GAS', 'Gas'], ['REVERSE', 'Reverse'], ['BRAKE', 'Brake'], ['LS_LEFT', 'Steer left'], ['LS_RIGHT', 'Steer right'], ['TURN', 'Tight turn'], ['TURBO', 'Turbo'], ['REVTURBO', 'Reverse turbo'], ['DASH', 'Turbo dash'], ['JUMP', 'Jump'],
+          ['DETONATE', 'Detonate, wheelie'], ['REARVIEW', 'Rear view'], ['SELECT', 'Camera'], ['LIGHTS', 'Headlights'], ['DOORS', 'Truck doors'], ['MAP', 'Big map'], ['TALK', 'Talk to the others'], ['START', 'Pause']],
+  arms: [['FIRE', 'Fire main weapon'], ['SIDEARM', 'Fire sidearm'], ['PREV', 'Cycle main weapon left'], ['NEXT', 'Cycle main weapon right'], ['SPECIAL', 'Std. / alt. special'], ['TARGET', 'Change target'],
+         ['UP', 'Freeze'], ['RIGHT', 'Shield'], ['DOWN', 'Rear fire'], ['LEFT', 'Drop mine'], ['DROP', 'Let go of an enemy'], ['REARFREEZE', 'Rear freeze (story)'], ['SUPERMINE', 'Super mine (story)'], ['ABSORB', 'Absorb shield (story)'],
+         ['RS_UP', 'Look up'], ['RS_DOWN', 'Look down'], ['RS_LEFT', 'Look left'], ['RS_RIGHT', 'Look right']],
   fly: [['LS_UP', 'Forward'], ['LS_DOWN', 'Back'], ['LS_LEFT', 'Left'], ['LS_RIGHT', 'Right'], ['FLYUP', 'Up'], ['FLYDOWN', 'Down'], ['RS_LEFT', 'Turn left'], ['RS_RIGHT', 'Turn right'], ['L3', 'Turbo']],
   menu: [['UP', 'Up'], ['DOWN', 'Down'], ['LEFT', 'Left'], ['RIGHT', 'Right'], ['CROSS', 'OK'], ['CIRCLE', 'Back'], ['SQUARE', 'Default, objective'], ['TRIANGLE', 'Refresh list'], ['L1', 'Page left'], ['R1', 'Page right'],
          ['L2', 'Previous paint'], ['R2', 'Next paint'], ['START', 'Start'], ['SELECT', 'Camera button'], ['TALK', 'Talk']],
+  watch: [['NEXT', 'Next player'], ['PREV', 'Previous player'], ['CAMERA', 'Camera'], ['FREE', 'Free camera'], ['DIRECTOR', 'Director'], ['MAP', 'Map'], ['BOARD', 'Leaderboard'], ['NAMES', 'Names'], ['KILLS', 'Kill feed'],
+         ['PLATE', 'Driver\u2019s plate'], ['CLEAN', 'Hide everything'], ['KEYS', 'Show the keys'], ['FORWARD', 'Fly forward'], ['BACK', 'Fly back'], ['LEFT', 'Fly left'], ['RIGHT', 'Fly right'],
+          ['UP', 'Up, closer'], ['DOWN', 'Down, farther'], ['FAST', 'Fly fast'], ['SLOW', 'Fly slowly']],
 };
-const KEY_TABS = [['drive', 'Driving'], ['fly', 'Flying'], ['menu', 'Menus']];
+const KEY_TABS = [['drive', 'Driving'], ['arms', 'Weapons'], ['fly', 'Flying'], ['menu', 'Menus'], ['watch', 'Spectator']];
+const whenOf = tab => tab === 'arms' ? 'drive' : tab;      // the lines of input.cfg: the weapons are driving too
 const KEY_LABEL = { MOUSE1: 'Left mouse', MOUSE2: 'Right mouse', MOUSE3: 'Middle mouse', MOUSE4: 'Mouse 4', MOUSE5: 'Mouse 5', WHEELUP: 'Wheel up', WHEELDOWN: 'Wheel down', UP: '\u2191', DOWN: '\u2193',
                     LEFT: '\u2190', RIGHT: '\u2192', SPACE: 'Space', ENTER: 'Enter', TAB: 'Tab', ESC: 'Esc', SHIFT: 'Shift', CTRL: 'Ctrl', ALT: 'Alt', BACKSPACE: 'Backspace', CAPSLOCK: 'Caps Lock',
                     INSERT: 'Insert', DELETE: 'Delete', HOME: 'Home', END: 'End', PAGEUP: 'Page Up', PAGEDOWN: 'Page Down', COMMA: ',', PERIOD: '.', MINUS: '-', PLUS: '+', SEMICOLON: ';', SLASH: '/', GRAVE: '`',
@@ -1014,7 +1018,14 @@ function inputCfg() {
   const values = Object.assign({}, INPUT_DEFAULTS, i.values || {});
   const pad = Object.assign({}, PAD_DEFAULT);
   if (Array.isArray(i.pad)) for (const p of i.pad) if (p && p.button) pad[String(p.button).toUpperCase()] = String(p.ps3 || '').toUpperCase();
-  return { exists: !!i.exists, values, pad, given: Array.isArray(i.given) ? i.given : [], keys: Array.isArray(i.keys) ? i.keys : [], keyLines: i.keyLines | 0 };
+  const watchPad = Object.assign({}, WATCH_PAD);
+  if (Array.isArray(i.watchPad)) for (const p of i.watchPad) if (p && WATCH_PAD[p.button]) watchPad[p.button] = String(p.to || '');
+  return { exists: !!i.exists, values, pad, watchPad, given: Array.isArray(i.given) ? i.given : [], keys: Array.isArray(i.keys) ? i.keys : [], keyLines: i.keyLines | 0, layout: String(i.layout || '') };
+}
+/* What pad_jobs.js asks for. The layout is the one picked in the game (it writes it down when it runs); lines with PS3 buttons mean Classic, whatever is picked. */
+function padNow() {
+  const i = inputCfg(), old = PadJobs.classic(i.pad), l = PAD_LAYOUTS.findIndex(q => q[0] === i.layout);
+  return { l: old ? 0 : Math.max(l, 0), picked: l, old, pad: i.pad, rear: !!+i.values.rear_view && !PAD_NAMES.some(b => i.pad[b] === 'REARVIEW'), talk: String(i.values.talk_button).toUpperCase(), still: (S.padKind || padKindOf(S.pads[0] && S.pads[0].id) || 'xbox') === 'xbox' };
 }
 const inputTimers = {};
 function setInput(key, value, delay) {
@@ -1033,8 +1044,8 @@ async function sendInput(values, quietOk) {   // quietOk: a message for when it 
       res.values = Object.assign({}, res.values || {}, pending);   // newer local changes win
       const first = !(S.state.input && S.state.input.exists);
       S.state.input = res;
-      if (first && res.exists) toast('Saved. ' + NEXT_START);
-      else if (quietOk) toast(quietOk);
+      if (quietOk) toast(quietOk);
+      else if (first && res.exists) toast('Saved. ' + NEXT_START);
       if (S.route === 'controls') renderControls();
     }
   } catch (e) {
@@ -1052,7 +1063,7 @@ async function resetInput() {
 }
 
 /* ---------------- the keyboard and mouse: pick what to do, press the key or mouse button for it ---------------- */
-const keysOf = (tab, to) => inputCfg().keys.filter(k => k.to === to && (k.when === tab || (tab !== 'fly' && k.when === 'key'))).map(k => k.key);
+const keysOf = (tab, to) => inputCfg().keys.filter(k => k.to === to && (k.when === whenOf(tab) || (tab !== 'fly' && tab !== 'watch' && k.when === 'key'))).map(k => k.key);
 /* what a row shows: its keys; in the air a key without a job of its own there does its driving one */
 function keysShown(tab, to) {
   const own = keysOf(tab, to); if (tab !== 'fly') return own;
@@ -1061,11 +1072,13 @@ function keysShown(tab, to) {
 }
 /* Esc is always pause or back; in menus Enter and the arrows stay as they are too, so that nobody gets stuck in one (the game sees to it as well) */
 const fixedKey = (tab, key) => key === 'ESC' || (tab === 'menu' && ['ENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT'].includes(key));
+/* no key for one who watches: the wheel (it moves the camera) and what he talks with, which works then too */
+const noWatchKey = (tab, key) => tab === 'watch' && (key.startsWith('WHEEL') || keysOf('drive', 'TALK').includes(key));
 /* key gives `to` there now, instead of the keys that did (the fixed ones stay); what the key did before gets the old key,
    unless another key does that too (a swap). The page CHANGE KEYS in the game does the same (tm_keys_page.cpp, give) */
-function assignKey(tab, to, key) {
-  let map = [];
-  if (fixedKey(tab, key)) return null;
+function assignKey(page, to, key) {
+  let map = []; const tab = whenOf(page);
+  if (fixedKey(tab, key) || noWatchKey(tab, key)) return null;
   for (const k of inputCfg().keys) if (k.when === 'key') map.push({ ...k, when: 'drive' }, { ...k, when: 'menu' }); else map.push({ ...k });
   const before = map.find(k => k.when === tab && k.key === key), old = map.filter(k => k.when === tab && k.to === to && !fixedKey(tab, k.key)).map(k => k.key);
   if (before && before.to === to && old.length === 1) return null;
@@ -1088,7 +1101,7 @@ function finishKey(key) {
   const rm = S.remap; S.remap = null; clearTimeout(startRemap.t);
   const row = KEY_ROWS[rm.tab].find(q => q[0] === rm.target);
   const map = assignKey(rm.tab, rm.target, key);
-  if (!map) { toast(keysOf(rm.tab, rm.target).includes(key) ? `${keyLabel(key)} already does that.` : 'Enter, Esc and the arrows always do the same in the menus.'); renderControls(); return; }
+  if (!map) { toast(keysOf(rm.tab, rm.target).includes(key) ? `${keyLabel(key)} already does that.` : rm.tab !== 'watch' ? 'Enter, Esc and the arrows always do the same in the menus.' : key.startsWith('WHEEL') ? 'The wheel moves the camera. Pick another key.' : key === 'ESC' ? 'Esc always opens the menu.' : `You talk with ${keyLabel(key)}, also while you watch. Pick another key.`); renderControls(); return; }
   if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { keys: map });   // shown at once, then saved
   renderControls();
   track(sendKeys(map, `${row[1]}: ${keyLabel(key)}. ${NEXT_START}`));
@@ -1109,30 +1122,44 @@ function keyNameOf(e) {
 /* ---------------- remapping: pick a PS3 button, press the controller button that should give it ---------------- */
 function startRemap(target) {
   const keys = S.ctlCat === 'keyboard';
-  S.remap = { target, at: performance.now(), tab: keys ? S.keyTab : '' };
+  S.remap = { target, at: performance.now(), tab: keys ? S.keyTab : '', watch: !keys && S.padTab === 'watch' };
   clearTimeout(startRemap.t);
   startRemap.t = setTimeout(() => { if (S.remap && S.remap.target === target) { S.remap = null; toast(S.ctlCat === 'keyboard' ? 'No key was pressed.' : 'No button was pressed.'); renderControls(); } }, 8000);
   if (!keys && !S.pads.length) toast('Press the new button on your controller (connect it first).');
   renderControls();
 }
 function cancelRemap() { if (!S.remap) return; S.remap = null; clearTimeout(startRemap.t); renderControls(); }
-/* the pressed button gives the picked PS3 button now; the button(s) that gave it take the pressed one's old PS3 button, so
-   nothing is lost (a swap) */
+const wayText = w => [w.b.map(padLabel).join(' + '), w.w].filter(Boolean).join(' ');
+/* the pressed button has the picked job now, the button that had it takes the pressed one's old job (pad_jobs.js). What stays without a button is said, and stands there in red */
 function finishRemap(btn) {
-  const target = S.remap && S.remap.target;
+  const target = S.remap && S.remap.target, watch = S.remap && S.remap.watch;
   S.remap = null; clearTimeout(startRemap.t);
   if (!target || !btn) { renderControls(); return; }
-  const pad = inputCfg().pad, before = pad[btn];
-  if (before === target) { toast(`${padLabel(btn)} already does that.`); renderControls(); return; }
-  const changes = { ['pad.' + btn]: target };
-  for (const b of PAD_NAMES) if (b !== btn && pad[b] === target) changes['pad.' + b] = before || 'NONE';
-  // shown at once, then saved
-  if (S.state) {
-    const list = PAD_NAMES.map(b => ({ button: b, ps3: changes['pad.' + b] || pad[b] }));
-    S.state.input = Object.assign({}, S.state.input || {}, { pad: list });
+  if (watch) { finishWatch(target, btn); return; }
+  const c = padNow(), bn = padLabel(btn), name = t => (padRow(t) || [])[1] || '';
+  if (target === 'TALK') {      // a setting of its own: the button keeps its job for a short press
+    if (c.talk === btn) { toast(`${bn} already does that.`); renderControls(); return; }
+    if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { values: Object.assign({}, inputCfg().values, { talk_button: btn.toLowerCase() }) });
+    renderControls(); const does = name(PadJobs.job(c.l, c.pad[btn]) || c.pad[btn]);
+    track(sendInput({ talk_button: btn.toLowerCase() }, `Hold ${bn} to talk.${does ? ' A short press still does its other job: ' + does + '.' : ''} ${NEXT_START}`)); return;
   }
+  const p = PadJobs.press(c, target, btn, Object.values(PAD_ROWS).flat().map(r => r[0]));
+  if (p.what === 'same') { toast(`${bn} already does that.`); renderControls(); return; }
+  if (p.what === 'stays') { toast('Pause needs a button. Give Pause another one first.'); renderControls(); return; }
+  const changes = Object.fromEntries(PAD_NAMES.filter(b => p.pad[b] !== c.pad[b]).map(b => ['pad.' + b, p.pad[b]]));
+  if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { pad: PAD_NAMES.map(b => ({ button: b, ps3: p.pad[b] })) });      // shown at once, then saved
   renderControls();
-  track(sendInput(changes, `${padLabel(btn)}: ${PS3_TARGETS.find(t => t[0] === target)[1]}. ${NEXT_START}`));
+  const talks = c.talk === btn && target !== 'SELECT' ? ' Online, holding it lets you talk: give Talk another button.' : '';
+  track(sendInput(changes, `${bn} is ${name(target)} now${p.other && name(p.has) ? `, and ${padLabel(p.other)} is ${name(p.has)}` : ''}.${p.lost.length ? ' Without a button: ' + p.lost.map(name).join(', ') + '.' : ''}${talks} ${NEXT_START}`));
+}
+
+function finishWatch(target, btn) {
+  const c = inputCfg(), bn = padLabel(btn), name = t => (WATCH_ROWS.find(r => r[0] === t) || [])[1] || '', p = WatchJobs.press(c.watchPad, target, btn), talk = String(c.values.talk_button).toUpperCase();
+  if (p.what === 'same' || p.what === 'stays') { toast(p.what === 'same' ? `${bn} already does that.` : `${bn} always opens the menu. Pick another button.`); renderControls(); return; }
+  if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { watchPad: Object.keys(WATCH_PAD).map(b => ({ button: b, to: p.pad[b] })) });
+  renderControls();
+  track(sendInput(Object.fromEntries(Object.keys(WATCH_PAD).filter(b => p.pad[b] !== c.watchPad[b]).map(b => ['watchpad.' + b, p.pad[b]])),
+    `${bn} is ${name(target)} now${p.other ? `, and ${padLabel(p.other)} is ${name(p.pad[p.other])}` : ''}.${WatchJobs.holds(p.pad[talk]) ? ` Online, holding ${padLabel(talk)} lets you talk: give Talk another button.` : ''} ${NEXT_START}`));
 }
 
 /* The game has a deadzone of its own, the first third of a stick's way: this one comes before it. -1 = "fine" in input.cfg: without the game's own. */
@@ -1186,7 +1213,7 @@ function controlRows() {
       options: () => [...TALK_BUTTON, ...(TALK_BUTTON.some(b => b[0] === ic.values.talk_button) ? [] : [[ic.values.talk_button, String(ic.values.talk_button).toUpperCase()]])].map(([x, b]) => [x, b ? padLabel(b) : 'None']),
       help: help('Talk button', 'Hold it to talk to the other players, in the room and in the match. A short press does what it always does.', 'Settings, Online turns voice chat on and off.') },
     { type: 'act', label: 'Buttons', button: 'Change a button', note: () => 'or click one \u2192', run: () => { S.zone = 'map'; S.mapIdx = S.mapIdx | 0; renderControls(); },
-      help: help('Buttons', 'Pick one on the right, then press the new button. The button it had takes the old one\u2019s place.') },
+      help: help('Buttons', 'Pick one on the right, then press the new button. If it had a button before, the two change places.') },
   ];
 }
 function ctlHelp(row) {
@@ -1208,8 +1235,8 @@ function renderControls() {
     const targets = mapTargets(), inMap = S.zone === 'map';
     S.mapIdx = clamp(S.mapIdx | 0, 0, targets.length - 1);
     $('#ctlMap').innerHTML = `<div class="kt">${KEY_TABS.map(([id, n]) => `<div class="${id === S.keyTab ? 'on' : ''}" data-kt="${id}">${n}</div>`).join('')}</div>
-      <div class="dev">${{ drive: 'Pick one, then press the new key. A mouse button or the wheel counts on the picked line.', fly: 'Talon, and Sweet Bot in the air. The mouse turns and goes up and down; the weapons keep their driving keys.',
-                          menu: 'The same keys do other things in the menus.' }[S.keyTab]}</div>` +
+      <div class="dev">${{ drive: 'Pick one, then press the new key. A mouse button or the wheel counts on the picked line.', arms: 'Pick one, then press the new key. A mouse button or the wheel counts on the picked line.', fly: 'Talon, and Sweet Bot in the air. The mouse turns and goes up and down; the weapons keep their driving keys.',
+                          menu: 'The same keys do other things in the menus.', watch: 'When you only watch a match. These keys may be driving keys too. The mouse looks around, the wheel goes closer and farther, Esc opens the menu.' }[S.keyTab]}</div>` +
       targets.map(([t, label], i) => {
         const waiting = S.remap && S.remap.target === t;
         const cls = ['m', 'pick', waiting ? 'wait' : '', inMap && i === S.mapIdx ? 'sel' : ''].filter(Boolean).join(' ');
@@ -1219,25 +1246,30 @@ function renderControls() {
     renderLegend();
     return;
   }
-  const pad = inputCfg().pad, inMap = S.zone === 'map';
-  S.mapIdx = clamp(S.mapIdx | 0, 0, PS3_TARGETS.length - 1);
-  $('#ctlMap').innerHTML = `<h4>Buttons</h4><div class="dev">Pick one, then press the new button. Named after the game\u2019s Classic controls. These count while you drive; the menus keep the usual buttons. As soon as one is changed, this page counts, not the layout picked in the game.</div>` +
-    PS3_TARGETS.map(([t, label, also], i) => {
+  const watch = S.padTab === 'watch', watchPad = inputCfg().watchPad, c = padNow(), inMap = S.zone === 'map', on = PAD_LAYOUTS[c.l][1], rm = S.remap && mapTargets().find(r => r[0] === S.remap.target);
+  const targets = mapTargets(); S.mapIdx = clamp(S.mapIdx | 0, 0, targets.length - 1);
+  const dev = watch ? (rm ? `Press the button you want for ${rm[1]}. Its old job goes to the one it has now.` : 'When you only watch a match, with all three controls. The left stick flies the free camera, the right stick looks around, Start opens the menu.')
+    : rm ? `Press the button you want for ${rm[1]}. ${rm[0] === 'TALK' ? 'A short press still does what is on it now.' : PadJobs.changesPlaces(c, rm[0]) ? 'If another job is on it, the two change places.' : 'What is on it now loses its button.'}`
+    : `These are the buttons of ${on}${c.old && c.picked > 0 ? `: some of yours were changed for it. Default buttons bring ${PAD_LAYOUTS[c.picked][1]} back.` : c.picked < 0 && !c.old ? '. If you play with other controls, this page shows them after your next match.' : ', the controls picked in the game.'} Pick one, then press the new button. The menus keep the usual buttons.`;
+  $('#ctlMap').innerHTML = `<div class="kt">${PAD_TABS.map(([id, n]) => `<div class="${id === S.padTab ? 'on' : ''}" data-kt="${id}">${n}</div>`).join('')}</div>
+    <div class="dev">${esc(dev)}</div>` +
+    targets.map(([t, label, also], i) => {
       const waiting = S.remap && S.remap.target === t;
-      const by = PAD_NAMES.filter(b => pad[b] === t).map(padLabel);
+      const by = (watch ? [WatchJobs.button(watchPad, t)].filter(Boolean) : PadJobs.withJob(c, t)).map(padLabel), way = by.length || watch ? '' : wayText(PadJobs.way(c, t)), usual = watch || PadJobs.usual(c, t);
       const cls = ['m', 'pick', waiting ? 'wait' : '', inMap && i === S.mapIdx ? 'sel' : ''].filter(Boolean).join(' ');
-      return `<div class="${cls}" data-t="${t}" data-mi="${i}"><span>${esc(label)}${also ? ` <small>${esc(also)}</small>` : ''}</span><span>${waiting ? 'press a button \u00b7 Esc: leave it' : esc(by.join(' / ') || 'none')}</span></div>`;
+      return `<div class="${cls}" data-t="${t}" data-mi="${i}"><span>${esc(label)}${also ? ` <small>${esc(also)}</small>` : ''}</span><span${by.length || waiting ? '' : way || !usual ? ' class="free"' : ' class="no"'}>${waiting ? 'press a button \u00b7 Esc: leave it' : esc(by.join(' / ') || way || (usual ? 'no button' : '\u2013'))}</span></div>`;
     }).join('');
   $('#ctlMap').classList.toggle('zone', inMap);
   renderLegend();
 }
-const mapTargets = () => S.ctlCat === 'keyboard' ? KEY_ROWS[S.keyTab] : PS3_TARGETS;
-function keyTabStep(d) { const i = KEY_TABS.findIndex(t => t[0] === S.keyTab), n = KEY_TABS.length; S.keyTab = KEY_TABS[(i + d + n) % n][0]; S.mapIdx = 0; renderControls(); }
+const mapTargets = () => S.ctlCat === 'keyboard' ? KEY_ROWS[S.keyTab] : S.padTab === 'watch' ? WATCH_ROWS : PAD_ROWS[S.padTab];
+function keyTabTo(id) { S[S.ctlCat === 'keyboard' ? 'keyTab' : 'padTab'] = id; S.mapIdx = 0; renderControls(); }
+function keyTabStep(d) { const keys = S.ctlCat === 'keyboard', tabs = keys ? KEY_TABS : PAD_TABS, i = tabs.findIndex(t => t[0] === (keys ? S.keyTab : S.padTab)), n = tabs.length; keyTabTo(tabs[(i + d + n) % n][0]); }
 function mapInput(a) {
   if (S.remap) { if (a === 'back') cancelRemap(); return; }
   if (a === 'up' || a === 'down') { S.mapIdx = clamp((S.mapIdx | 0) + (a === 'up' ? -1 : 1), 0, mapTargets().length - 1); renderControls(); }
   else if (a === 'ok') startRemap(mapTargets()[S.mapIdx | 0][0]);
-  else if (S.ctlCat === 'keyboard' && (a === 'prevcat' || a === 'nextcat')) keyTabStep(a === 'prevcat' ? -1 : 1);
+  else if (a === 'prevcat' || a === 'nextcat') keyTabStep(a === 'prevcat' ? -1 : 1);
   else if (a === 'back' || a === 'left' || a === 'tab') { S.zone = 'rows'; renderControls(); }
   else if (a === 'y') askDefaults(S.ctlCat === 'keyboard' ? 'keys' : 'input');
 }
@@ -1316,9 +1348,9 @@ async function recheck() {
 }
 
 /* ================================================================ legend ================================================================ */
-const GLYPH = { ps: { a: '\u2715', b: '\u25cb', x: '\u25a1', y: '\u25b3', rb: 'R1', lb: 'L1' }, switch: { a: 'B', b: 'A', x: 'Y', y: 'X', rb: 'R', lb: 'L' } };
+const GLYPH = { ps: { a: '\u2715', b: '\u25cb', x: '\u25a1', y: '\u25b3', rb: 'R1', lb: 'L1', rt: 'R2' }, switch: { a: 'B', b: 'A', x: 'Y', y: 'X', rb: 'R', lb: 'L', rt: 'ZR' } };
 /* the name of a sign on the device in use: 'a' = Enter, A, \u2715 or B */
-const sign = b => S.input === 'kb' ? { a: 'Enter', b: 'Esc', y: S.route === 'home' ? 'M' : 'R', rb: 'N' }[b] : (GLYPH[promptKind()] || {})[b] || b.toUpperCase();
+const sign = b => S.input === 'kb' ? { a: 'Enter', b: 'Esc', y: S.route === 'home' ? 'M' : 'R', rb: 'N', x: 'X', rt: 'E' }[b] : (GLYPH[promptKind()] || {})[b] || b.toUpperCase();
 function renderLegend() {
   const r = S.route, music = Music.list.length > 0;
   let items;
@@ -1535,7 +1567,7 @@ function listInput(a, route) {
 }
 
 const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back',
-                 M: 'mute', N: 'next', R: 'y', PageUp: 'prevcat', PageDown: 'nextcat', Q: 'prevcat', E: 'nextcat', Tab: 'tab' };
+                 M: 'mute', N: 'next', R: 'y', X: 'x', PageUp: 'prevcat', PageDown: 'nextcat', Q: 'prevcat', E: 'nextcat', Tab: 'tab' };
 function onKey(e) {
   if (S.remap && S.remap.tab) {                    // the next key is the new one (Esc: leave it)
     e.preventDefault();
@@ -1571,7 +1603,7 @@ function onKey(e) {
    LT/RT categories, D-pad and left stick move (held: repeats). Asked 30 times a second while there is one, else looked for now
    and then. Off while the game runs (the game has the controller): with nobody asking or listening the browser stops asking
    Windows for controllers too. */
-const PAD_ACTIONS = { 0: 'ok', 1: 'back', 3: 'y', 5: 'next', 6: 'prevcat', 7: 'nextcat' }, PAD_EVENTS = ['gamepadconnected', 'gamepaddisconnected'];
+const PAD_ACTIONS = { 0: 'ok', 1: 'back', 2: 'x', 3: 'y', 5: 'next', 6: 'prevcat', 7: 'nextcat' }, PAD_EVENTS = ['gamepadconnected', 'gamepaddisconnected'];
 const padHeld = {}; let padDir = '', padDirAt = 0, padSeen = '', padOn = false, padTimer = 0;
 const padNews = () => { padSeen = ''; padLoop(); };
 function padStart() { if (padOn) return; padOn = true; for (const ev of PAD_EVENTS) addEventListener(ev, padNews); padLoop(); }
@@ -1602,7 +1634,7 @@ function padLoop() {
       const p = B(i), k = gp.index + ':' + i;
       if (p && !padHeld[k] && live) {
         if (S.remap && S.remap.tab) cancelRemap();
-        else if (S.remap) { if (t - S.remap.at > 200) { usePad(gp); finishRemap(PAD_NAMES[i]); } }
+        else if (S.remap) { if (t - S.remap.at > 200) { usePad(gp); finishRemap(PAD_ORDER[i]); } }
         else if (PAD_ACTIONS[i]) { usePad(gp); input(PAD_ACTIONS[i]); }
       }
       padHeld[k] = p;
@@ -1637,7 +1669,8 @@ function bind() {
   for (const ev of ['dragover', 'drop']) addEventListener(ev, e => e.preventDefault());   // paint shop: a file that is let go beside the car does not replace the page
   addEventListener('focus', () => {
     quietInput(); if (!Bridge.hosted || !S.state) return;
-    pollStatus(); if (S.route === 'hdr' || S.route === 'display') Bridge.call('pc.look').catch(() => {});      // back from Windows' own settings
+    pollStatus(); if (S.route === 'evilhd' && dlss5().here) refreshState();      // (his file may lie in the folder wrapper now)
+    if (S.state.links && OWN.mods) OWN.mods.link(); if (S.route === 'hdr' || S.route === 'display') Bridge.call('pc.look').catch(() => {});      // back from Windows' own settings
   });
   for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => Music.unlock(), true);
   // a clicked button does not keep the keyboard focus (Enter / Space are the page's own keys, see onKey)
@@ -1714,7 +1747,7 @@ function bind() {
   $('#ctlCats').addEventListener('click', e => { const c = e.target.closest('[data-ctl]'); if (c) { S.ctlCat = c.dataset.ctl; S.sel.controls = null; S.zone = 'rows'; renderControls(); } });
   /* the Buttons box: a click picks the PS3 button, the next controller button pressed gives it */
   $('#ctlMap').addEventListener('click', e => {
-    const kt = e.target.closest('[data-kt]'); if (kt) { S.keyTab = kt.dataset.kt; S.mapIdx = 0; renderControls(); return; }
+    const kt = e.target.closest('[data-kt]'); if (kt) { keyTabTo(kt.dataset.kt); return; }
     const m = e.target.closest('[data-t]'); if (!m) return;
     S.zone = 'map'; S.mapIdx = +m.dataset.mi;
     if (!S.remap) startRemap(m.dataset.t); else if (!S.remap.tab) cancelRemap();      // (a click beside the line that asked has left it above)
@@ -1783,6 +1816,9 @@ async function boot() {
   show(routeFromHash());
   Music.apply();
   if (S.running || S.baking) pollStatus();
+  if (S.state && S.state.links && OWN.mods) OWN.mods.link();
+  if (S.state && (S.state.playMod || S.state.modNews) && OWN.mods) OWN.mods.wants(S.state.playMod | 0);      // (the same for a mod with a program of its own; or one ran when the launcher was closed)
+  if (S.state && S.state.playNow && !S.running) { go('home'); play(); }      // (the game asked for a start with other mods, and no launcher was open)
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

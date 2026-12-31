@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // The background of one picture, away from the page. It keeps the unpacked original, so a pull at "How much" answers at once with a small picture; the full one comes when the slider is let go.
 // { p: {id, bytes, type, name}, mode: 'auto' | 'colour' | 'keep', how 0..1, colour [r, g, b] | null, soft (points of the full picture, 2 = as it is), small } -> { done, why, box, W, H, colour, bmp (small) | picture (full) }
 import { cutout, trimmed } from './engine/cutout.js'; import { asPicture } from './engine/doc.js';

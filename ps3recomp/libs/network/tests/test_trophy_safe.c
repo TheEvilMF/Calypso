@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* sceNpTrophy.c: the list of won trophies, the names, the platinum trophy. Windows only:
  *   clang-cl /I include libs/network/tests/test_trophy_safe.c libs/system/ps3_write_safely.c
  *   test_trophy_safe.exe <empty folder> <the player's own TROPHY.TRP>

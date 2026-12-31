@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * ps3recomp - players' own paint jobs: the finishes (chrome, candy, matt, flakes, glow) and the two sides of a car. A part of rsx_live_draw.c (included there, once, behind ld_acc_wanted).
  * One program of the title paints every car in a match, one more in its menus. For a car that wears a design livery_form.h writes that program anew: it reads the design's sheet of ITS side

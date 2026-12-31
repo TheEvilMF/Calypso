@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * Voice chat in rooms and matches. The title has all of it, but its speech went to Sony's voice library and with every match packet; here the speech has a way of its own beside the title's packets
  * (ps3recomp/libs/audio/voice_chat.h), and this file keeps the title's rules for it: who is in the room, who is on whose channel (its line VOICE CHAT: OFF, TEAM, ALL), whom somebody has switched off
@@ -18,10 +19,12 @@
 #include <thread>
 #include <vector>
 #include "ppu_recomp.h"
+#include "tm_eighteen.h"
 #include "tm_hud.h"
 #include "tm_page.h"
 #include "tm_pc_options.h"
 #include "tm_voice.h"
+#include "tm_watch.h"
 #include "np_vlan.h"
 #include "../../ps3recomp/libs/audio/voice_chat.h"
 #include "../../ps3recomp/libs/input/cellPad.h"
@@ -30,9 +33,9 @@
 namespace {
 
 /* ---- the title's own numbers (1.06) ---- */
-constexpr uint32_t CONNECTED = 0x0156CF24u /* 3 and more: in a room, 6: in a match */, ME = 0x0156CF30u /* our number among the 16 */, CLIENTS = 0x01652B28u, CLIENT = 0xE8u /* who they are; + 0x10 the address in letters */,
-    MY_CHANNEL_IS = 0x0153E7E8u, MY_CHANNEL = 0x0153F7F8u, CHANNEL = 0x01651568u /* everybody's, by number: 0 and 1 the teams, 2 all, 3 nobody, 4 a party */, HEARS = 0x01651628u /* everybody's: a bit for each player he wants to hear */,
-    I_SPEAK = 0x01651524u, HE_SPEAKS = 0x0164F344u /* the signs: seconds they still stay lit */, PLAYERS = 0x01695380u, PLAYER = 0x200u;
+constexpr uint32_t CONNECTED = 0x0156CF24u /* 3 and more: in a room, 6: in a match */, ME = 0x0156CF30u /* our number in the room */, CLIENTS = TM_AT_CLIENTS, CLIENT = 0xE8u /* who they are; + 0x10 the address in letters */,
+    MY_CHANNEL_IS = 0x0153E7E8u, MY_CHANNEL = 0x0153F7F8u, CHANNEL = TM_AT_CHANNEL /* everybody's, by number: 0 and 1 the teams, 2 all, 3 nobody, 4 a party */, HEARS = TM_AT_HEARS /* everybody's: a bit for each player he wants to hear, 2 bytes a row, 4 with 18 cars */,
+    I_SPEAK = 0x01651524u, HE_SPEAKS = TM_AT_HE_SPEAKS /* the signs: seconds they still stay lit */, PLAYERS = 0x01695380u, PLAYER = 0x200u;
 
 enum Mode { OFF, PUSH, OPEN };
 std::atomic<int> s_mode{ PUSH }; bool s_read;
@@ -139,10 +142,11 @@ bool address(uint32_t a, uint8_t ip[4])      /* "10.77.x.y" */
 }
 std::wstring name_of(uint32_t c)
 {
-    for (uint32_t p = 0; p < 16u; p++) { const uint32_t e = PLAYERS + PLAYER * p; if (vm_read32(e + 8u) != c) continue;      /* an empty place says 0 there too: it has no name */
+    for (uint32_t p = 0; p < TM_DRIVERS; p++) { const uint32_t e = PLAYERS + PLAYER * p; if (vm_read32(e + 8u) != c) continue;      /* an empty place says 0 there too: it has no name */
         std::wstring t; for (uint32_t i = 0; i < 16u; i++) { const wchar_t w = (wchar_t)vm_read16(e + 0x20u + 2u * i); if (!w) break; t += w < 32 ? L' ' : w; } if (!t.empty()) return t; }
     return L"PLAYER";
 }
+uint32_t hears(uint32_t c) { return TM_E18_DOORS ? vm_read32(HEARS + 4u * c) : vm_read16(HEARS + 2u * c); }
 void light(uint32_t a) { vm_write32(a, 0x3F800000u); }      /* 1.0: the title counts it down to nothing */
 
 int held() { return s_mode == PUSH ? cellPad_talk_held() : 0; }
@@ -161,12 +165,13 @@ void tm_voice_frame(uint32_t type)
 
     static uint32_t can; static bool alone;      /* who is on our channel; nobody is */
     if (beat++ % 8 == 0) {
-        voice_player p[VOICE_PLAYERS]; int n = 0; can = 0; alone = true; const int32_t my = vm_read8(MY_CHANNEL_IS) ? (int32_t)vm_read32(MY_CHANNEL) : 2; const uint32_t i_hear = me < 16u ? vm_read16(HEARS + 2u * me) : 0; np_vlan_ip(mine, 0);
-        for (uint32_t c = 0; c < 16u && me < 16u; c++) {
+        voice_player p[VOICE_PLAYERS]; int n = 0; can = 0; alone = true; const int32_t my = vm_read8(MY_CHANNEL_IS) ? (int32_t)vm_read32(MY_CHANNEL) : 2; const uint32_t i_hear = me < TM_PLACES ? hears(me) : 0; np_vlan_ip(mine, 0);
+        for (uint32_t c = 0; c < TM_PLACES && me < TM_PLACES; c++) {
             const uint32_t row = CLIENTS + CLIENT * c; uint8_t ip[4]; if (c == me || (int32_t)vm_read32(row) < 0 || !address(row + 0x10u, ip) || !memcmp(ip, mine, 4)) continue;
             const int32_t his = (int32_t)vm_read32(CHANNEL + 4u * c); const bool same = s_mode != OFF && my >= 0 && my <= 2 && his == my; voice_player& q = p[n++];
-            memcpy(q.ip, ip, 4); q.id = (uint8_t)c; q.say = same && (vm_read16(HEARS + 2u * c) >> me & 1u); q.hear = same && (i_hear >> c & 1u); if (q.say || q.hear) can |= 1u << c; if (q.say) alone = false; }
-        if (!n) { memset(p, 0, sizeof *p); p[0].id = 15; n = 1; }      /* a room with nobody in it yet: nobody hears, nobody is heard */
+            memcpy(q.ip, ip, 4); q.id = (uint8_t)c; q.say = same && (hears(c) >> me & 1u); q.hear = same && (i_hear >> c & 1u); if (const bool he = tm_watches_pc(c); he != tm_watching()) (he ? q.hear : q.say) = false;      /* who watches hears the drivers, and they do not hear him */
+            if (q.say || q.hear) can |= 1u << c; if (q.say) alone = false; }
+        if (!n) { memset(p, 0, sizeof *p); p[0].id = VOICE_PLAYERS - 1; n = 1; }      /* a room with nobody in it yet: nobody hears, nobody is heard */
         voice_chat_room(p, n);
         const uint32_t now = (uint32_t)(my + 1) << 24 | can | (uint32_t)s_mode << 20; if (now != was_channel) { was_channel = now; static const char* const words[] = { "push to talk", "open microphone" };
             fprintf(stderr, "[voice] %s, we are number %u, on channel %d; the others on it: %04X; %s\n", match ? "match" : "room", me, my, can, s_mode == OFF ? "switched off" : words[s_mode - 1]); fflush(stderr); } }
@@ -181,7 +186,7 @@ void tm_voice_frame(uint32_t type)
         else { w.sign = IDLE; if (st.held) w.words = L"MICROPHONE ON"; else if (t < hint) w.words = L"YOUR MICROPHONE IS OPEN"; }
     } else if (bad && t < told) { w.sign = BROKEN; w.words = wrong(); }
     else if (t < hint && t > since + 1500) { const std::wstring b = how(match); if (!b.empty()) { w.sign = IDLE; w.words = L"HOLD " + b + L" TO TALK"; } }
-    for (uint32_t c = 0; c < 16u && w.others.size() < (match ? 5u : 1u); c++) if (st.heard >> c & 1u) w.others.push_back(name_of(c));
+    for (uint32_t c = 0; c < TM_PLACES && w.others.size() < (match ? 5u : 1u); c++) if (st.heard >> c & 1u) w.others.push_back(name_of(c));
     if (!match && !w.others.empty()) { if (w.sign == IDLE && !st.held) { w.sign = NONE; w.words.clear(); } else if (w.sign != NONE) w.others.clear(); }      /* in a room there is one line: who speaks goes before a hint, our own voice before him; the list there has a sign for each of them */
     says(std::move(w));
 }

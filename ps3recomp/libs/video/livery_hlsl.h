@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* made by mkhead.py from ../livery_head.hlsl, ../livery_block.hlsl and the lists in ../shadelab.cpp: do not edit */
 static const char LIVERY_HEAD[] =
     "/* ---- LIVERY helpers, put in front of the output struct */\n"

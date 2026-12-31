@@ -34,8 +34,11 @@
 #include <set>
 #include <vector>
 #include <unordered_map>
+#include "tm_test_env.h"
 #include "tm_addr.h"
 #include "tm_balance.h"
+#include "tm_sky.h"
+#include "tm_lock.h"
 
 /* 1: the lift comes from BCUS98106 and this file's by-address hooks apply.
  * CMakeLists.txt sets it from TM_TITLE; without it, the original behaviour is
@@ -563,7 +566,7 @@ static void cellSpursJoinTask2(ppu_context* ctx)
          * the first time a join times out -- a stack sampler, to see where the
          * task that will not exit is sitting. */
         static std::atomic<int> ran{0};
-        const char* cmd = getenv("TM_HANG_CMD");
+        const char* cmd = tm_test_env("TM_HANG_CMD");
         if (cmd && !ran.exchange(1)) {
             char line[1024];
             snprintf(line, sizeof line, "%s %lu", cmd, (unsigned long)GetCurrentProcessId());
@@ -863,7 +866,7 @@ static void tm_frame_begin(ppu_context* ctx)
     const uint64_t t0 = ps3_ft_now_if_on();
     rsx_reflex_frame_begin();
     if (t0) { const uint64_t t1 = ps3_ft_now_if_on(); if (t1 > t0 + 20000u) ps3_ft_span_ext(28 /* PS3_FT_PACE */, (uint32_t)ctx->thread_id, 1, 0, t0, t1); }
-    tm_wide_frame(ctx); tm_hud_frame(ctx); tm_online_frame(ctx); tm_polish_frame(); s_frame_begin_orig(ctx);
+    tm_wide_frame(ctx); tm_hud_frame(ctx); tm_online_frame(ctx); tm_sky_frame(ctx) /* behind it: it knows who the host is */; tm_lock_frame(ctx); tm_polish_frame(); s_frame_begin_orig(ctx);
 }
 static void tm_frame_begin_install(void)
 {
@@ -907,7 +910,7 @@ static void tm_sound_install(void);   /* further down */
 extern "C" int tm_ab_phase(void);
 
 /* Crazy 8, Yellow Jacket and Twister (tm_newcars.cpp). Their part of each frame runs right before the title's own beginning of it: behind tm_frame_begin, which is hooked in front of it further down. */
-void tm_newcars_install(void); void tm_newcars_pictures(unsigned (*add)(const char* dir)); extern "C" unsigned rsx_live_draw_add_textures(const char* dir); void tm_newcars_frame(void); extern float (*tm_newcar_balance)(const char* name, float own, bool whole); float tm_balance_own(const char* name, float own, bool whole);      /* tm_balance.cpp */
+void tm_newcars_install(void); void tm_newcars_pictures(unsigned (*add)(const char* dir)); extern "C" unsigned rsx_live_draw_add_textures(const char* dir); void tm_newcars_frame(void); void tm_watch_frame(ppu_context* ctx); void tm_cage_frame(ppu_context* ctx), tm_cage_updated(void) /* tm_cage.cpp */; void tm_report_frame(ppu_context* ctx); void tm_report_world(const char* next) /* tm_report.cpp */; void tm_name_key(void); extern float (*tm_newcar_balance)(const char* name, float own, bool whole); float tm_balance_own(const char* name, float own, bool whole);      /* tm_balance.cpp */
 void tm_fullcars_install(void);      /* tm_fullcars.cpp: the others' cars as their owners see them */
 static tm_ppu_fn s_newcars_frame_orig;
 static void tm_newcars_start(void)
@@ -915,7 +918,7 @@ static void tm_newcars_start(void)
     tm_newcar_balance = tm_balance_own; tm_fullcars_install(); tm_newcars_install();
 #ifdef TM_ADDR_FRAME_BEGIN
     s_newcars_frame_orig = ppu_lookup_function(TM_ADDR_FRAME_BEGIN);
-    if (s_newcars_frame_orig) ppu_register_function(TM_ADDR_FRAME_BEGIN, [](ppu_context* ctx) { tm_newcars_frame(); s_newcars_frame_orig(ctx); });
+    if (s_newcars_frame_orig) ppu_register_function(TM_ADDR_FRAME_BEGIN, [](ppu_context* ctx) { tm_cage_frame(ctx); tm_newcars_frame(); tm_watch_frame(ctx); tm_report_frame(ctx); s_newcars_frame_orig(ctx); });
 #endif
 }
 
@@ -947,11 +950,12 @@ extern "C" void tm_hle_register_extra(void)
     tm_polish_install();
     tm_hud_start(); tm_perf_start(); tm_music_start();
     tm_frame_begin_install();
+    tm_sky_install();         /* time of day and weather */
     tm_sound_install(); tm_scene_sound_install(); tm_mash_install(); tm_talon_install();
     tm_clock_hook_install();
     /* TM_POKE32=<addr hex>:<value hex>[,...]: overwrite 32-bit words of the loaded
      * image before any guest code runs (experiments on its constants). */
-    if (const char* e = getenv("TM_POKE32")) {
+    if (const char* e = tm_test_env("TM_POKE32")) {
         while (*e) {
             char* end; const uint32_t a = (uint32_t)strtoul(e, &end, 16);
             if (*end != ':') break;
@@ -963,7 +967,7 @@ extern "C" void tm_hle_register_extra(void)
         }
     }
     tm_vdec_register();
-    tm_online_register();
+    tm_name_key(); tm_online_register();
     ps3_hle_register_fast(0x21AC3697u, tm_a2o_fast);   /* cellGcmAddressToOffset */
     ps3_hle_register_ctx(0xA703A51Du, "cellPadGetInfo2",          tm_pads_there);
     ps3_hle_register_ctx(0xA3E3BE68u, "sys_ppu_thread_once",      sys_ppu_thread_once);
@@ -1298,7 +1302,7 @@ static void tm_mixer_report(void) {}
 #endif
 #include "tm_last_match.h"
 void tm_pad_feel_frame(ppu_context* ctx);      /* tm_pad_feel.cpp */
-static void tm_next_world(const char* next) { cellAudio_report(next); tm_mixer_report(); tm_last_match_world(next); }
+static void tm_next_world(const char* next) { cellAudio_report(next); tm_mixer_report(); tm_last_match_world(next); tm_report_world(next); }
 static void tm_title_line(ppu_context* ctx)
 {
     static int on = -1;
@@ -2138,7 +2142,9 @@ extern "C" int tm_flush_kick_on(void);
  * followed by the acquire of frame 0x1A).
  *
  * So the end-of-frame flush waits until the walker is out of the segment the
- * title writes next. TM_FLUSH_FRAME_MS bounds it (default 10000; 0 = off). */
+ * title writes next. TM_FLUSH_FRAME_MS bounds it (default 120000; 0 = off). It was 10000: a
+ * picture that took longer (12-30, pictures being written to the disk) let the title write over commands nobody had read, the walker
+ * lost its place, the geometry jobs' output rings were never given back and the match stood still for good. */
 extern "C" uint32_t cellGcm_fifo_walker_offset(void);   /* get, or the return offset inside a CALL */
 extern "C" void cellGcm_walk_note(uint32_t kind, uint32_t a, uint32_t b);
 static bool tm_flush_in_seg(uint32_t io, uint32_t seg) { return io >= seg && io - seg < 0x00600000u; }
@@ -2152,7 +2158,7 @@ struct TmRsxWait {
 static void tm_flush_frame_wait(ppu_context* ctx, uint32_t lr)
 {
     static int ms = -1;
-    if (ms < 0) { const char* e = getenv("TM_FLUSH_FRAME_MS"); ms = e ? atoi(e) : 10000; }
+    if (ms < 0) { const char* e = getenv("TM_FLUSH_FRAME_MS"); ms = e ? atoi(e) : 120000; }
     if (ms <= 0) return;
     const uint32_t put = vm_read32(GCM_CONTROL_EA + 0);
     if (put < 0x0F100000u || put >= 0x0FD00000u) return;
@@ -3370,7 +3376,7 @@ void TM_FN_FRAME_UPD(ppu_context* ctx)
                               (g_scene_visible & 0xFFFFu) | ((mesh > 0xFFFFu ? 0xFFFFu : mesh) << 16), t, t);
               ps3_ft_cpu_share((uint32_t)ctx->thread_id, nullptr, nullptr); }
         g_scene_calls = g_scene_visible = 0; }
-    TM_FN_FRAME_UPD_LIFTED(ctx);
+    TM_FN_FRAME_UPD_LIFTED(ctx); tm_cage_updated();
 }
 
 /* The scene-draw interpreter (every drawn object's byte-code program: matrix stack, culling,
@@ -4148,6 +4154,13 @@ static bool tm_jq_push_waits(uint32_t bin)
     for (int i = 0; i < n; i++) if (bins[i] == bin) return true;
     return false;
 }
+/* The paint of a menu car nobody sees yet (tm_newcars_paint.cpp) goes beside all this: 27 ms of a worker, for which the game thread stood still in every
+ * picture that brought a new car to the vehicle page. A queue of its own, so no barrier and no sync of the title's queue waits for it either; whoever pushed it
+ * asks tm_paint_beside_busy() before he touches its buffers again. The descriptor lies in memory of this one frame: a copy goes with the job. */
+#define TM_JQ_PAINT_BESIDE 0x7u
+static uint32_t s_paint_beside;      /* where the copy goes, while such a push is on its way (game thread) */
+void tm_paint_beside(uint32_t descriptor) { s_paint_beside = descriptor; }
+bool tm_paint_beside_busy(void) { std::lock_guard<std::mutex> lk(s_jq_mx); for (uint32_t t = 0; t < 16; t++) if (s_jq_pending[((uint64_t)TM_JQ_PAINT_BESIDE << 32) | t] > 0) return true; return false; }
 static void tm_jq_push_job(ppu_context* ctx)
 {
     /* MEASUREMENT (2026-12-20, the car paint): TM_JQ_ARGLOG=1 -> each caller's r7..r9 once (which pushes pass the flags) */
@@ -4159,6 +4172,9 @@ static void tm_jq_push_job(ppu_context* ctx)
               fprintf(stderr, "[jq-args] push job lr=%08X jq=%08X bin=%08X size=%u tag=%u r7=%llu r8=%llu r9=%llu\n", (uint32_t)ctx->lr, (uint32_t)ctx->gpr[3], bin,
                       (uint32_t)ctx->gpr[5], (uint32_t)ctx->gpr[6], (unsigned long long)ctx->gpr[7], (unsigned long long)ctx->gpr[8], (unsigned long long)ctx->gpr[9]); } }
     const uint32_t wbin = (uint32_t)(vm_read64((uint32_t)ctx->gpr[4]) & ~1ull);
+    if (s_paint_beside && wbin == TM_SPU_BIN_PAINT) {
+        for (uint32_t i = 0; i < 0x80u; i += 4) vm_write32(s_paint_beside + i, vm_read32((uint32_t)ctx->gpr[4] + i));
+        ctx->gpr[3] = TM_JQ_PAINT_BESIDE; ctx->gpr[4] = s_paint_beside; tm_jq_push(ctx, false); return; }
     tm_jq_push(ctx, false);
     if (tm_jq_push_waits(wbin)) {
         std::unique_lock<std::mutex> lk(s_jq_mx);

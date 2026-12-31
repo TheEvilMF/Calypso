@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* BCUS98106 EBOOT 1.00 (the disc program; input/EBOOT.ELF, md5 40428511fb99d1ac27ba02aa50a423bb). */
 #pragma once
 #define TM_EBOOT_NAME   "1.00"

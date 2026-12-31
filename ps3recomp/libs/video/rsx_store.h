@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* One file for all that this PC makes out of the title's shader programs, instead of one file each: tens of thousands of small files took half a minute to
  * read after a restart of the PC.
  *   file   : 16 bytes "CSTORE1", then records { u32 magic, u32 kind, u64 key, u32 length, u32 check } + data, filled up to a multiple of 8

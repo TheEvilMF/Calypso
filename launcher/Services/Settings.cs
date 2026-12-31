@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -24,9 +25,11 @@ public sealed class Settings
         new("fullscreen", VKind.Bool, true),
         new("present", VKind.Choice, "default", Choices: new[] { "default", "vsync", "half", "vrr" }),
         new("evilHd", VKind.Bool, false),
+        new("dlss", VKind.Bool, false),
+        new("dlss5", VKind.Bool, false),
         new("sharpen", VKind.Double, 0.0, 0, 1),
         new("shadows", VKind.Int, 1, 1, 4),
-        new("upscaler", VKind.Choice, "off", Choices: new[] { "off", "dlss", "fsr", "xess", "fsr1" }),
+        new("upscaler", VKind.Choice, "off", Choices: new[] { "off", "fsr", "xess", "fsr1" }),
         new("upscaleQuality", VKind.Choice, "native", Choices: new[] { "native", "quality", "balanced", "performance" }),
         new("wide", VKind.Shape, "auto", 1.25, 3.6, Choices: new[] { "auto", "4:3", "16:10", "off", "21:9", "32:9" }),
         new("aa", VKind.Choice, "auto", Choices: new[] { "auto", "off", "fxaa" }),
@@ -81,6 +84,8 @@ public sealed class Settings
         // "Playing Calypso" in the player's own Discord while the game runs (DiscordStatus.cs)
         new("discordStatus", VKind.Bool, true),
         new("playerName", VKind.Name, ""),
+        // true: the server gave him that name for good (the first time he went online; twistedmetal/src/tm_name.cpp writes both). From then on nothing here changes it
+        new("nameForever", VKind.Bool, false),
         new("onlineServer", VKind.Host, ""),
         // paint jobs of the other players in a match: "none" = they drive in factory paint
         new("designsOfOthers", VKind.Choice, "all", Choices: new[] { "all", "none" }),
@@ -136,9 +141,13 @@ public sealed class Settings
     public double Scale => (double)Value("scale")!;
     /// <summary>"auto" (the view takes the window's shape), "off" (16:9), "4:3", "16:10", "21:9", "32:9" or a number (width to height).</summary>
     public string Wide => (string)Value("wide")!;
-    /// <summary>"off", "dlss", "fsr", "xess" (each picture built from several frames) or "fsr1" (the finished picture stretched).</summary>
+    /// <summary>The switch DLSS on the page Evil HD. While it is on and can run, Upscaler, its quality and Aa rest.</summary>
+    public bool Dlss => (bool)Value("dlss")!;
+    /// <summary>The switch DLSS 5 under it (Wrapper.cs). It works only with DLSS: one goes on with it, and off with the other (SetRaw).</summary>
+    public bool Dlss5 => (bool)Value("dlss5")!;
+    /// <summary>"off", "fsr", "xess" (each picture built from several frames) or "fsr1" (the finished picture stretched).</summary>
     public string Upscaler => (string)Value("upscaler")!;
-    /// <summary>"native", "quality", "balanced" or "performance": how large the scene is drawn for dlss, fsr and xess.</summary>
+    /// <summary>"native", "quality", "balanced" or "performance": how large the scene is drawn for fsr and xess.</summary>
     public string UpscaleQuality => (string)Value("upscaleQuality")!;
     /// <summary>"auto" (smoothed when the picture is not much finer than the window), "off" or "fxaa".</summary>
     public string Aa => (string)Value("aa")!;
@@ -213,6 +222,8 @@ public sealed class Settings
     public bool Discord => (bool)Value("discordStatus")!;
     /// <summary>The name other players see: 3 to 15 letters, digits, - and _.</summary>
     public string PlayerName => (string)Value("playerName")!;
+    /// <summary>His name is his for ever: only the game, which has it from the server, writes it.</summary>
+    public bool NameForever => (bool)Value("nameForever")! && PlayerName.Length > 0;
     /// <summary>host[:port] of the server to play on ("" = <see cref="Paths.OnlineServer"/>).</summary>
     public string OnlineServer => (string)Value("onlineServer")!;
     /// <summary>"all" or "none": the paint jobs of other players online.</summary>
@@ -255,7 +266,7 @@ public sealed class Settings
                 foreach (var spec in specs) s.onDisk[spec.Key] = s.core[spec.Key];      // (what the file says wins as soon as it can be read)
                 foreach (var kv in s.extra) s.onDisk[kv.Key] = kv.Value;
                 s.notice = "Your settings file is in use by another program. Nothing in it is lost: close Calypso and start it again in a moment.";
-                if (s.PlayerName.Length == 0) s.core["playerName"] = s.onDisk["playerName"] = "Driver" + Random.Shared.Next(1000, 10000).ToString(CultureInfo.InvariantCulture);
+                if (s.PlayerName.Length == 0) { s.core["playerName"] = s.onDisk["playerName"] = MadeUp(); s.core["nameForever"] = s.onDisk["nameForever"] = false; }
                 return s;
             }
             else
@@ -266,7 +277,7 @@ public sealed class Settings
                 if (good != null) { s.TakeLocked(good, null); fresh = false; }
                 s.LastError += good != null ? "; the last good copy is used." : "; the defaults are used.";
                 s.notice = good != null ? "Your settings file was damaged. Your last settings that worked are back."
-                                        : "Your settings file was damaged. Everything is back to the defaults, your name too: you can change it on the Online page.";
+                                        : "Your settings file was damaged. Everything is back to the defaults. A name you picked online comes back by itself when you play.";
                 s.onDisk.Clear();                      // the next save writes a whole file
                 if (good != null) s.Save();            // (without one the name made up below does)
             }
@@ -280,9 +291,10 @@ public sealed class Settings
             if (s.ImportLegacy(Paths.LegacySettingsFile)) s.Save(); else s.FirstStart = true;
         }
         if (fresh) s.extra[OnceKey] = "wait";
-        if (s.PlayerName.Length == 0) s.Set("playerName", "Driver" + Random.Shared.Next(1000, 10000).ToString(CultureInfo.InvariantCulture));
+        if (s.PlayerName.Length == 0) { s.core["nameForever"] = false; s.Set("playerName", MadeUp()); }
         return s;
     }
+    static string MadeUp() => "Driver" + Random.Shared.Next(1000, 10000).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>True on a first start until <see cref="SuitThisPc"/>: nobody has chosen anything yet.</summary>
     public bool FirstStart { get; private set; }
@@ -345,6 +357,13 @@ public sealed class Settings
             catch (Exception) { }                      // (no copy: nothing the player has to know)
     }
 
+    /// <summary>A player has one game. "ref" (ours, for tests) is where the "Install ..." files of some mods put a program of their own: it would be started for ever, whatever an update brings. PLAY starts Calypso again, and he is told so once; the mod's files stay.</summary>
+    public void OwnGame()
+    {
+        if (!Paths.Player || Build != "ref") return; Set("build", "rust"); Log.Write("settings: PLAY started a mod's program (build ref), now it starts Calypso again");
+        lock (gate) notice ??= "Play started a mod\u2019s game. It starts Calypso again. Get the mod in Mods.";
+    }
+
     /// <summary>What to tell the player about his file; only once.</summary>
     public string? TakeNotice()
     {
@@ -395,6 +414,7 @@ public sealed class Settings
     void TakeLocked(JsonObject file, List<(string, object?)>? changed)
     {
         if (!file.ContainsKey("upscaler") && file["fsr"] is JsonValue old && old.TryGetValue(out bool fsr1) && fsr1) file["upscaler"] = "fsr1";      // what "Upscaling: AMD FSR 1" was called before
+        if (file["upscaler"] is JsonValue up && up.TryGetValue(out string? kind) && kind == "dlss") { if (!file.ContainsKey("dlss")) file["dlss"] = true; file["upscaler"] = "off"; }      // DLSS was a choice of Upscaling until 1.1.8
         foreach (var (key, node) in file)
         {
             if (key is "version" or "postfx") continue;                                  // postfx: "Effects: Original", which is no choice any more
@@ -518,8 +538,11 @@ public sealed class Settings
         object? now;
         lock (gate)
         {
+            if (IsName(key) && (NameForever || !key.Equals("playerName", StringComparison.OrdinalIgnoreCase))) return false;      // (what the game writes into the file comes in by TakeLocked)
             ok = Apply(key, raw, out changed);
             if (ok && key.Equals("evilHd", StringComparison.OrdinalIgnoreCase) && Apply(OnceKey, "done", out var first)) changed |= first;   // (chosen: no more by itself)
+            if (ok && key.Equals("dlss5", StringComparison.OrdinalIgnoreCase) && Dlss5 && Apply("dlss", true, out var with)) changed |= with;
+            if (ok && key.Equals("dlss", StringComparison.OrdinalIgnoreCase) && !Dlss && Apply("dlss5", false, out var without)) changed |= without;
             name = byKey.TryGetValue(key, out var spec) ? spec.Key : key;
             now = byKey.ContainsKey(key) ? core[name] : extra.TryGetValue(name, out var v) ? v : null;
             if (ok && changed && AutoSave) SaveLocked();
@@ -536,10 +559,10 @@ public sealed class Settings
         lock (gate)
         {
             var which = new List<Spec>();
-            if (keys == null) which.AddRange(specs.Where(x => x.Kind != VKind.Name));       // a player keeps his name
+            if (keys == null) which.AddRange(specs.Where(x => !IsName(x.Key)));       // a player keeps his name
             else
                 foreach (var k in keys)
-                    if (k != null && byKey.TryGetValue(k, out var named)) which.Add(named);
+                    if (k != null && byKey.TryGetValue(k, out var named) && !(IsName(k) && NameForever)) which.Add(named);
             foreach (var spec in which)
             {
                 var to = suits.TryGetValue(spec.Key, out var own) ? own : First(spec);
@@ -568,6 +591,8 @@ public sealed class Settings
             return d;
         }
     }
+
+    static bool IsName(string key) => key.Equals("playerName", StringComparison.OrdinalIgnoreCase) || key.Equals("nameForever", StringComparison.OrdinalIgnoreCase);
 
     void RaiseChanged(string key, object? value)
     {

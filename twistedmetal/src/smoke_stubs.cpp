@@ -21,3 +21,5 @@ void tm_prepare_hooks(const char*) {}
 void tm_start_open(void) {}
 void tm_start_fail(const char*, const char*, int) {}
 }
+#include "tm_files.h"
+void tm_files_start(const char*) {}

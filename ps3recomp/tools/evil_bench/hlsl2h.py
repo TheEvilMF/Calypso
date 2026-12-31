@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """hlsl2h.py: shader texts as C strings (own shaders only). Two ways:
   hlsl2h.py <file.hlsl>                                      <file>_hlsl.h with g_evl_hlsl beside it, without comments (the light)
   hlsl2h.py <in.hlsl> <name> [<in2.hlsl> <name2> ...] > out.h      several texts to stdout (the relief)"""

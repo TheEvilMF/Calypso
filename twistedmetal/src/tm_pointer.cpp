@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /*
  * The mouse as a pointer: on the program's own pages (PC SETTINGS and what lies over it, the dialogs, the question after a change of the screen) and in the
  * game's own menus, whose half is tm_menu_pointer.cpp. A move chooses what lies under the arrow, a click does it, the wheel goes up and down, the right

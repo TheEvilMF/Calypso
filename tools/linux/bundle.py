@@ -1,3 +1,4 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 """What is in a .NET program that is one file. Its assemblies are compressed (EnableCompressionInSingleFile), so a search in the file itself sees nothing of them: that search let the update test's launcher through.
   python -I tools/linux/bundle.py <launcher>        lists what is in it"""
 import struct, sys, zlib

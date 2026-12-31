@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // What Picture, Graphics, Text and the sticker in hand share: the style sheet, names of the parts, places for something new, rows of the lower right panel. Every class of our own begins with dr- (drawers.css).
 import { el, put, slider, toggle, chips, seg, metres } from './ui.js'; import { V, dropTex } from './engine/gl.js'; import { pick } from './engine/panels.js'; import { picId } from './engine/engine.js'; import { each } from './engine/doc.js';
 export function dress() { if (document.getElementById('dr-css')) return; document.head.append(Object.assign(document.createElement('link'), { id: 'dr-css', rel: 'stylesheet', href: new URL('./drawers.css', import.meta.url).href })); }

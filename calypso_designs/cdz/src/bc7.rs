@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 //! A small BC7 packer (mode 6 only: one line through the 16 colours, 16 steps, alpha included), the same as the paint engine's bake.js.
 //! Made for this one use: speed before the last half decibel. No unsafe code.
 

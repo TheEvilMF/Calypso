@@ -1,3 +1,4 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 /* rsx_evil_parts.h: the parts of Evil HD, in the order they run at a stage. A new one: its own header rsx_evil_<part>.h, included here, and a line in ev_parts(). */
 #ifndef RSX_EVIL_PARTS_H
 #define RSX_EVIL_PARTS_H
@@ -31,6 +32,26 @@ static ev_pass g_evs_beams, g_evs_look, g_evs_calm, g_evs_keep;
 #include "rsx_evil_light.h"     /* light of fire, air, light from surface to surface, glow */
 #include "rsx_evil_ref.h"       /* contact and reflections */
 #include "rsx_evil_live.h"      /* litter and sparks: the world reacts */
+/* A number of the weather while it is being tuned: as ev_live, but out of a file no player's program reads (LD_WX_LIVE_TEST: twistedmetal/src/tm_test_env.h takes every LD_.._TEST away). */
+static float wx_live(const char* name, float d);
+/* Tests: weather.old=1 every number is a thing, as it was before 12-30 15:00; weather.say=1 how many of ours were the world's, frame by frame */
+static int ev_test_old(void) { return wx_live("weather.old", 0) > 0; }
+static void ev_test_say(int n) { if (n && wx_live("weather.say", 0) > 0) fprintf(stderr, "[weather] f%u: %d of our numbers are the world's\n", g_ld_frames, n); }
+static float wx_live(const char* name, float d)
+{
+    static const char* file = (const char*)-1; static char text[8192]; static u32 frame = ~0u; if (file == (const char*)-1) file = getenv("LD_WX_LIVE_TEST");
+    if (!file) return d;
+    if (frame == ~0u || g_ld_frames - frame >= 15u) { frame = g_ld_frames; FILE* f = fopen(file, "rb"); const size_t n = f ? fread(text + 1, 1, sizeof text - 2, f) : 0; if (f) fclose(f); text[0] = '\n'; text[n + 1] = 0; }
+    const size_t l = strlen(name);
+    for (const char* p = strstr(text, name); p; p = strstr(p + 1, name)) if ((p[-1] == '\n' || p[-1] == ' ') && p[l] == '=') return (float)atof(p + l + 1);
+    return d;
+}
+#include "rsx_rain.h"           /* rain and storm */
+#include "rsx_snowfall.h"       /* snow that lies and falls */
+#include "rsx_fogbank.h"        /* banks of fog */
+#include "rsx_hoursky.h"        /* the sky of another hour */
+/* Does the match's weather draw anything? As long as it is AS MADE (and with CLEAR alone: that one is the title's own numbers): one test of a number that stands still. */
+static int ev_weather(void) { return (g_wx.kind || g_wx.hour) && g_wx.play && !g_ld_front_end && !g_ev.bad && (g_wx.kind == WX_SNOW ? snowfall_there() : wx_wet() ? rain_there() : g_wx.kind == WX_FOG ? fogbank_there() : hoursky_there()); }
 
 /* The parts' own shaders by number, so that the preparation (ld_own_shader, rsx_prepare.h) has them ready before the first match; S_FALSE = no more. */
 static HRESULT ev_pass_shader(const ev_pass* s, ID3DBlob** out, ID3DBlob** err)      /* the same text, name and switches as in ev_ready: then it is found there */
@@ -46,6 +67,11 @@ static HRESULT ev_own_shader(int i, ID3DBlob** out, ID3DBlob** err)
     for (u32 k = 0; k < sizeof own / sizeof *own; k++) { if (i < own[k].n) return ev_pass_shader(own[k].p + i, out, err); i -= own[k].n; }
     if (i < RL_SHADERS) return rl_shader(i, out, err);
     i -= RL_SHADERS;
+    if (i < RAIN_SHADERS) return rain_shader(i, out, err);
+    i -= RAIN_SHADERS; if (i < SNOWFALL_SHADERS) return snowfall_shader(i, out, err);
+    i -= SNOWFALL_SHADERS; if (i < FOGBANK_SHADERS) return fogbank_shader(i, out, err);
+    i -= FOGBANK_SHADERS; if (i < HOURSKY_SHADERS) return hoursky_shader(i, out, err);
+    i -= HOURSKY_SHADERS;
     return evw_shader(i, out, err);
 }
 
@@ -62,5 +88,5 @@ static void ev_parts(void)
 /* How much shorter the title's motion blur is with Evil HD: at full speed it wiped away all of the new ground. A player who has switched the blur off keeps it off. Not in the menus: there the street is meant to be a blur, and the tread of Axel's tyres broke up into spots. LD_EVIL2_BLUR=0: the title's own */
 static float ev_blur_less(void) { static int on = -1; if (on < 0) on = ev_env("LD_EVIL2_BLUR", 1); const float v = on && ev_on() && !g_ld_front_end ? 1.0f - ev_live("blur", 0.6f) : 0.0f; return v < 0.0f ? 0.0f : v > 0.95f ? 0.95f : v; }
 /* Asked at every draw and at the finishing passes: is there anything to do? */
-static int ev_watch(void) { static int init; if (!init) { init = 1; ev_parts(); } return ev_on() || ed_on(); }
+static int ev_watch(void) { static int init; if (!init) { init = 1; ev_parts(); } return ev_on() || ed_on() || ev_weather(); }
 #endif
