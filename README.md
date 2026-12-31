@@ -167,11 +167,11 @@ The Linux version is still young. We could only try it without a real graphics c
 
 - Voice chat, in the lobby and in the match. Hold <kbd>T</kbd>, or View / Select on a controller
 - Nothing to open in your router. A list of games with bars for the connection, and quick join
-- Rooms for up to 18 players, open or with a password. The host can remove somebody
+- Rooms for up to 16 players, open or with a password. The host can remove somebody
 - Electric Cage: stay inside it, or it takes your health. Every now and then it jumps to another place
 - Watch a match instead of driving: ride along with anybody, fly around freely, or let the director choose. A map shows where everybody is
 - Your name is yours: picked once, tied to your PC
-- Bots fill the empty places, up to 17 of them, in three strengths. They hunt you, fight each other and go for health when they are hurt. They make room when real players come
+- Bots fill the empty places, up to 14 of them, in three strengths. They hunt you, fight each other and go for health when they are hurt. They make room when real players come
 - Join a match that already runs. When the host leaves, it goes on
 - Discord shows your friends that you are playing, and on which map. The launcher has a switch for it
 - Play again with the same people, and choose the balance of the cars: as on the disc, or the last official one

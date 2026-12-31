@@ -142,7 +142,7 @@ MISTAKES = [
     ('tm_rate.cpp', 'if (passed == h->last) return speed;', '', 'of the touches of one picture only the first is heard'),
     ('tm_rate.cpp', '(passed < h->next + 1 ? h->next : passed) + 1', 'passed + 1', 'a thrown car slams too seldom: what a slam came too late is lost'),
     ('tm_rate.cpp', '[who](const Heard& x) { return x.who == who; }', '[who](const Heard&) { return true; }', 'two thrown cars take the slams from each other'),
-    ('tm_rate.cpp', '    drive(body, pictures, v);', '', 'one long picture sends the roller coaster off at 2,000 feet a second'),
+    ('tm_rate.cpp', '    drive(body, pictures, v, middle);', '', 'one long picture sends the roller coaster off at 2,000 feet a second'),
     ('tm_rate.cpp', 'sum = sum * fade + went[j] * much;', 'sum = 0;', 'a part of the level stays behind its place'),
     ('tm_rate.cpp', 'sqrt(size) > most ? most / sqrt(size) : 1', '1', 'a jump of a part of the level counts as speed'),
     ('tm_rate.cpp', 'share = k * (1 + 2 * k) / 3', 'share = k * (1 + 2 * k) / 4', 'a part of the level at 30 is not the original'),

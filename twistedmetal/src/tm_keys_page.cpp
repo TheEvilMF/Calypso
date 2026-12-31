@@ -129,6 +129,7 @@ const Part k_part[5] = {
 std::wstring wide(const std::string& s) { return std::wstring(s.begin(), s.end()); }
 std::wstring key_word(const std::string& k)
 {
+    if (const size_t star = k.find('*'); star != std::string::npos) return key_word(k.substr(0, star)) + L" TWICE"; if (const size_t plus = k.find('+'); plus != std::string::npos) return key_word(k.substr(0, plus)) + L" + " + key_word(k.substr(plus + 1));      /* set in Calypso */
     static const struct { const char* k; const wchar_t* w; } t[] = { { "MOUSE1", L"LEFT MOUSE" }, { "MOUSE2", L"RIGHT MOUSE" }, { "MOUSE3", L"MIDDLE MOUSE" }, { "MOUSE4", L"MOUSE 4" }, { "MOUSE5", L"MOUSE 5" }, { "WHEELUP", L"WHEEL UP" }, { "WHEELDOWN", L"WHEEL DOWN" },
         { "UP", L"\u2191" }, { "DOWN", L"\u2193" }, { "LEFT", L"\u2190" }, { "RIGHT", L"\u2192" }, { "CAPSLOCK", L"CAPS LOCK" }, { "PAGEUP", L"PAGE UP" }, { "PAGEDOWN", L"PAGE DOWN" }, { "COMMA", L"," }, { "PERIOD", L"." }, { "MINUS", L"-" }, { "PLUS", L"+" } };
     for (const auto& x : t) if (k == x.k) return x.w;
@@ -253,6 +254,17 @@ const char* const k_usual[BUTTONS] = { "UP", "DOWN", "LEFT", "RIGHT", "START", "
 using Pads = std::array<std::string, BUTTONS>;      /* what each does: a button of the console's controller, or an action */
 
 Pads pads_in_use() { Pads w; char b[96]; for (int i = 0; i < BUTTONS && cellPad_pad_line(i, b, sizeof b); i++) if (const char* is = strchr(b, '=')) w[(size_t)i] = is + 1; return w; }
+/* What is no button pressed once: a stick's direction, a double press, two together ("LS_DOWN", "B*2", "LB+B"). They are set in Calypso, on the page CONTROLS; here they are shown, and a job leaves them for a button. */
+using More = std::vector<std::pair<std::string, std::string>>; More s_more, s_watch_more;
+More more_in_use(int (*line)(int, char*, u32)) { More w; char b[96]; for (int i = BUTTONS; line(i, b, sizeof b); i++) if (const char* is = strchr(b, '=')) w.push_back({ std::string((const char*)b, is), is + 1 }); return w; }
+bool taken(const char* stick) { return std::any_of(s_more.begin(), s_more.end(), [&](const auto& m) { return m.first == stick; }); }
+bool by_more(const More& w, const std::string& to) { return std::any_of(w.begin(), w.end(), [&](const auto& m) { return m.second == to; }); }
+/* input.cfg with this line, "NONE": without it */
+std::string with_more(const std::string& text, const std::string& key, const std::string& to)
+{
+    std::string o; for (size_t i = 0; i < text.size();) { size_t e = text.find('\n', i); e = e == std::string::npos ? text.size() : e + 1; const std::string l = text.substr(i, e - i); i = e; std::string u; for (const char c : l.substr(0, l.find_first_of("=#"))) if (!isspace((unsigned char)c)) u += (char)toupper((unsigned char)c);
+        std::string K = key; for (char& c : K) c = (char)toupper((unsigned char)c); if (u != K) o += l; else if (to != "NONE") o += key + "=" + to + (l.size() > 1 && l[l.size() - 2] == '\r' ? "\r\n" : "\n"); } return o;
+}
 const struct { int act; const char* to; } k_job[] = { { PAD_ACT_GAS, "GAS" }, { PAD_ACT_REVERSE, "REVERSE" }, { PAD_ACT_BRAKE, "BRAKE" }, { PAD_ACT_TURN, "TURN" }, { PAD_ACT_FIRE, "FIRE" }, { PAD_ACT_SIDEARM, "SIDEARM" }, { PAD_ACT_PREV, "PREV" },
     { PAD_ACT_NEXT, "NEXT" }, { PAD_ACT_SPECIAL, "SPECIAL" }, { PAD_ACT_TARGET, "TARGET" } };
 /* The console's button (its bit) that this word is in control layout l (0 classic, 1 the gas on the right stick, 2 race); 0 = none, or more than one. */
@@ -280,13 +292,14 @@ Way way(int l, const Pads& m, const std::string& to, bool rear)
 {
     const auto one = [&](const char* t) { const std::vector<int> v = with_job(l, m, t, rear); return v.empty() ? -1 : v[0]; }; const auto pad = [&](uint32_t bit) { for (int i = 0; i < BUTTONS; i++) if (bit_of(l, m[(size_t)i]) == bit) return i; return -1; };
     const auto both = [](int x, int y) { return x < 0 || y < 0 ? Way{} : Way{ { x, y }, L"" }; };
-    if (to == "GAS") return { {}, l == 1 ? L"RIGHT STICK \u2191" : L"" }; if (to == "REVERSE") return { {}, l != 2 ? L"RIGHT STICK \u2193" : L"" };
+    if (to == "GAS") return { {}, l == 1 && !taken("RS_UP") ? L"RIGHT STICK \u2191" : L"" }; if (to == "REVERSE") return { {}, l != 2 && !taken("RS_DOWN") ? L"RIGHT STICK \u2193" : L"" };
+    if (to == "DASH" && s_holds == 1 && std::any_of(s_more.begin(), s_more.end(), [](const auto& m) { return m.first.find("LS_UP") != std::string::npos; })) return {};
     if (to == "DASH") return { {}, s_holds == 1 ? L"LEFT STICK \u2191 TWICE" : L"FLICK THE CONTROLLER" };
     if (to == "TURBO") { const int g = l == 1 ? pad(CELL_PAD_CTRL_R3) : one("GAS"); return g < 0 ? Way{} : Way{ { g }, l == 1 ? L"+ STICK \u2191" : L"TWICE" }; }
     if (to == "JUMP") return both(pad(CELL_PAD_CTRL_L1), pad(CELL_PAD_CTRL_R1)); if (to == "DETONATE") return both(pad(CELL_PAD_CTRL_L3), pad(CELL_PAD_CTRL_R3));
     if (to == "DROP") return both(one("SPECIAL"), one("DOWN")); if (to == "LIGHTS") return both(one("SPECIAL"), one("PREV")); if (to == "DOORS") return both(one("SPECIAL"), one("NEXT"));
-    if (to == "LS_LEFT" || to == "LS_RIGHT") return { {}, L"LEFT STICK" }; if (to == "FLYUP" || to == "FLYDOWN") return { {}, to == "FLYUP" ? L"RIGHT STICK \u2191" : L"RIGHT STICK \u2193" };
-    if (!to.compare(0, 3, "RS_") && l != 1) return { {}, L"RIGHT STICK" };
+    if (to == "LS_LEFT" || to == "LS_RIGHT") return { {}, taken(to.c_str()) ? L"" : L"LEFT STICK" }; if (to == "FLYUP" || to == "FLYDOWN") return { {}, to == "FLYUP" ? L"RIGHT STICK \u2191" : L"RIGHT STICK \u2193" };
+    if (!to.compare(0, 3, "RS_") && l != 1 && !taken(to.c_str())) return { {}, L"RIGHT STICK" };
     return {};
 }
 /* One who watches: 15 buttons, 15 jobs, each has exactly one (START is the menu); a change is always a swap. */
@@ -298,7 +311,7 @@ Became watch_press(Pads& m, const std::string& to, int b, int* other)
     for (int i = 0; i < BUTTONS; i++) if (m[(size_t)i] == to) { m[(size_t)i] = before; if (*other < 0) *other = i; } m[(size_t)b] = to; return *other < 0 ? GIVEN : SWAPPED;
 }
 bool watch_holds(const std::string& w) { return w == "FAST" || w == "UP" || w == "DOWN"; }      /* no use on the button that talks when it is held */
-bool reached(int l, const Pads& m, const char* to, bool rear) { return !with_job(l, m, to, rear).empty() || !way(l, m, to, rear).none(); }
+bool reached(int l, const Pads& m, const char* to, bool rear) { return !with_job(l, m, to, rear).empty() || by_more(s_more, to) || !way(l, m, to, rear).none(); }
 const Part k_pads[3] = {
     { L"DRIVING", 'd', { { L"GAS", "GAS" }, { L"REVERSE", "REVERSE" }, { L"BRAKE", "BRAKE" }, { L"TIGHT TURN", "TURN" }, { L"TURBO", "TURBO" }, { L"REVERSE TURBO", "REVTURBO", k_back }, { L"TURBO DASH", "DASH", k_dash }, { L"JUMP", "JUMP" }, { L"DETONATE, WHEELIE", "DETONATE" },
         { L"REAR VIEW", "REARVIEW", k_rear }, { L"CAMERA", "SELECT" }, { L"HEADLIGHTS", "LIGHTS", k_lights }, { L"TRUCK DOORS", "DOORS", k_doors }, { L"BIG MAP", "MAP", k_map }, { L"TURBO IN THE AIR", "L3", k_air }, { L"PAUSE", "START" }, { L"TALK TO THE OTHERS", "TALK", k_talk } }, nullptr },
@@ -359,7 +372,7 @@ struct ButtonsPage : TmOver {
     enum { LOOK, ASK, LET_GO } now = LOOK; ULONGLONG until = 0, armed = 0; int second = 0; std::wstring said;
     static constexpr ULONGLONG LONG_WAIT = 8000;
 
-    void read() { map = pads_in_use(); watch = watch_pads_in_use(); layout = tm_prompts_layout(); rear = cellPad_rear_default() != 0; }
+    void read() { map = pads_in_use(); watch = watch_pads_in_use(); layout = tm_prompts_layout(); rear = cellPad_rear_default() != 0; s_more = more_in_use(cellPad_pad_line); s_watch_more = more_in_use(cellPad_watch_pad_line); }
     void open() { read(); part = 0; memset(row, 0, sizeof row); now = LOOK; said.clear(); armed = 0; tm_page_over(this); }
     void closed() override { look(); }
     const Part& at() const { return part < 3 ? k_pads[part] : k_watch; }
@@ -376,6 +389,13 @@ struct ButtonsPage : TmOver {
         const Sign s = sign_of(kind, b); if (!is_round(kind, b)) return plate(p, x, y, s.s, a);
         p.key(x + 11, y, s.s, a < 1 ? (uint32_t)C_DIM : s.rgb, true); return x + 22;
     }
+    std::wstring part_word(const std::string& w) const
+    {
+        static const struct { const char* k; const wchar_t* w; } way[] = { { "UP", L"\u2191" }, { "DOWN", L"\u2193" }, { "LEFT", L"\u2190" }, { "RIGHT", L"\u2192" } }; for (const auto& x : way) if (w.size() > 3 && w[2] == '_' && w.substr(3) == x.k) return (w[0] == 'L' ? L"LEFT STICK " : L"RIGHT STICK ") + std::wstring(x.w);
+        for (int i = 0; i < BUTTONS; i++) if (w == k_btn[i]) return i < 4 ? L"D-PAD " + std::wstring(way[i].w) : sign_of(kind, i).s; return wide(w);
+    }
+    std::wstring more_word(const std::string& w) const { const size_t star = w.find('*'), plus = w.find('+'); return star != std::string::npos ? part_word(w.substr(0, star)) + L" TWICE" : plus != std::string::npos ? part_word(w.substr(0, plus)) + L" + " + part_word(w.substr(plus + 1)) : part_word(w); }
+    std::wstring more_words(const More& w, const char* to) const { std::wstring o; for (const auto& m : w) if (m.second == to) o += (o.empty() ? L"" : L" / ") + more_word(m.first); return o; }
     bool usual(const char* to) const { Pads u; for (size_t i = 0; i < u.size(); i++) u[i] = k_usual[i]; return strcmp(to, "L3") && reached(layout, u, to, rear); }      /* the console has a way for it */
     void draw(Pen& p, const Names& n) override
     {
@@ -387,8 +407,10 @@ struct ButtonsPage : TmOver {
             if (on) p.stroke(end - 236, end + 212, y, 32, C_RED, 1, 91);
             p.text(a.name, end, y - 1, 23, on ? C_LIT : C_MID, 1, 2);
             if (on && now == ASK) { p.text(L"PRESS A BUTTON   " + std::to_wstring(second), x, y - 1, 19, C_LIT); continue; }
-            if (watches()) { if (const int b = watch_button(watch, a.to); b >= 0) button(p, x, y, b); else p.text(L"NO BUTTON", x, y - 1, 16, on ? (uint32_t)C_LIT : (uint32_t)C_RED, 1, 0, DWRITE_FONT_WEIGHT_BOLD, false); continue; }
+            const std::wstring more = more_words(watches() ? s_watch_more : s_more, a.to);
+            if (watches()) { const int b = watch_button(watch, a.to); if (b >= 0) x = button(p, x, y, b) + 7; if (!more.empty()) p.text(more, x, y - 1, 16, on ? C_LIT : C_MID, 1, 0, DWRITE_FONT_WEIGHT_BOLD, false); else if (b < 0) p.text(L"NO BUTTON", x, y - 1, 16, on ? (uint32_t)C_LIT : (uint32_t)C_RED, 1, 0, DWRITE_FONT_WEIGHT_BOLD, false); continue; }
             const std::vector<int> v = with_job(layout, map, a.to, rear); for (const int b : v) if (x < end + 180) x = button(p, x, y, b) + 7;
+            if (!more.empty()) { p.text(more, x, y - 1, 16, on ? C_LIT : C_MID, 1, 0, DWRITE_FONT_WEIGHT_BOLD, false); continue; }
             const Way w = way(layout, map, a.to, rear); const uint32_t dim = on ? C_LIT : C_MID;
             if (!v.empty() && !(layout == 1 && !strcmp(a.to, "GAS"))) continue;
             for (size_t k = 0; k < w.b.size(); k++) { if (k) { p.text(L"+", x + 1, y - 1, 16, dim, 1, 0, DWRITE_FONT_WEIGHT_BOLD, false); x += 15; } x = button(p, x, y, w.b[k], on ? 1.0f : 0.6f) + 6; }
@@ -396,7 +418,7 @@ struct ButtonsPage : TmOver {
             else if (w.none() && v.empty()) p.text(usual(a.to) ? L"NO BUTTON" : L"\u2013", x, y - 1, 16, usual(a.to) && !on ? (uint32_t)C_RED : dim, 1, 0, DWRITE_FONT_WEIGHT_BOLD, false);
         }
         p.sentence(!said.empty() ? said : now == ASK ? L"Press the button you want for " + std::wstring(act().name) + (watches() ? L". The button\u2019s old job goes to the one it has now." : !strcmp(act().to, "TALK") ? L". A short press still does what is on it now." : changes_places(layout, map, act().to, rear) ? L". If another job is on it, the two change places." : L". What is on it now loses its button.") :
-            act().tip ? std::wstring(act().tip) : watches() ? std::wstring(at().help) : std::wstring(L"These are the buttons of ") + names[layout] + L". Choose what you want to change, then press the new button for it. Menus keep the usual buttons.", 519, 614, 19, C_HELP, 960);
+            act().tip ? std::wstring(act().tip) : watches() ? std::wstring(at().help) : std::wstring(L"These are the buttons of ") + names[layout] + L". Choose what you want to change, then press the new button for it. A stick, a double press or two together: in Calypso, on the page CONTROLS.", 519, 614, 19, C_HELP, 960);
         if (now == ASK) tm_page_hints(p, { { { L"ESC", L"LEAVE IT AS IT IS", C_LIT }, 0 } });
         else tm_page_hints(p, { { { L"\u2195", L"PREV/NEXT", C_LIT }, 0 }, { { n.accept, L"CHANGE", C_LIT }, B_X }, { { n.l + L" " + n.r, L"PAGES", C_LIT }, B_R1 }, { { n.def, L"DEFAULTS", n.cd }, B_TRI }, { { n.back, L"BACK", n.cb }, B_O } });
     }
@@ -419,9 +441,10 @@ struct ButtonsPage : TmOver {
         const std::wstring bw = sign_words(b), aw = act().name; const Pads was = map; Pads m = map; const Pressed c = press(layout, m, act().to, b, rear); now = LET_GO;
         if (c.what == SAME) { said = bw + L" does that already."; return; }
         if (c.what == STAYS) { said = L"PAUSE needs a button. Give PAUSE another one first."; return; }
-        if (!tm_input_cfg_write(with_pads(tm_input_cfg(), was, &m))) { said = L"The file input.cfg cannot be written: nothing has changed."; read(); return; }
-        read(); std::wstring gone; for (const std::string& l : c.lost) gone += (gone.empty() ? L"" : L", ") + job_word(l);
-        said = bw + L" is " + aw + L" now" + (c.other >= 0 ? L", and " + sign_words(c.other) + L" is " + job_word(c.has) : std::wstring()) + L"." + (gone.empty() ? std::wstring() : L" Without a button: " + gone + L".");
+        std::string text = with_pads(tm_input_cfg(), was, &m); const std::string handed = c.has.empty() ? "NONE" : c.has; std::wstring moved; for (const auto& q : s_more) if (q.second == act().to) { text = with_more(text, "pad." + q.first, handed); if (handed != "NONE") moved = L", and " + more_word(q.first) + L" is " + job_word(handed); }      /* it changes places with a stick or a double press just the same */
+        if (!tm_input_cfg_write(text)) { said = L"The file input.cfg cannot be written: nothing has changed."; read(); return; }
+        read(); std::wstring gone; for (const std::string& l : c.lost) if (moved.empty() || l != c.has) gone += (gone.empty() ? L"" : L", ") + job_word(l);
+        said = bw + L" is " + aw + L" now" + (c.other >= 0 ? L", and " + sign_words(c.other) + L" is " + job_word(c.has) : moved) + L"." + (gone.empty() ? std::wstring() : L" Without a button: " + gone + L".");
         if (!strcmp(cellPad_talk_button(), k_btn[b]) && strcmp(act().to, "SELECT")) said += L" Online, holding it lets you talk: give TALK another button.";
         fprintf(stderr, "[pc-options] buttons: %s = %s\n", k_btn[b], map[(size_t)b].c_str()); fflush(stderr);
     }
@@ -452,7 +475,8 @@ struct ButtonsPage : TmOver {
         if (now == LET_GO) { if (!cellPad_pad_held()) look(); return; }
         if (now == LOOK) { if (armed && GetTickCount64() - armed > 3000) { armed = 0; said.clear(); tm_page_redraw(); } const int k = kind; if (kind_now() != k) tm_page_redraw(); return; }
         const int b = cellPad_pad_pressed(0), key = cellPad_key_pressed(0); const ULONGLONG t = GetTickCount64();
-        if (b) answer(b - 1); else if (key == VK_ESCAPE) { said.clear(); look(); }
+        if (b == 17) { said = L"A stick, a double press or two together: set it in Calypso, on the page CONTROLS. Here, press a button for " + std::wstring(act().name) + L"."; until = t + LONG_WAIT; }
+        else if (b) answer(b - 1); else if (key == VK_ESCAPE) { said.clear(); look(); }
         else if (t >= until) { said = L"No button was pressed: " + std::wstring(act().name) + L" stays as it is."; look(); }
         const int s = now == ASK ? (int)((until - t + 999) / 1000) : 0; if (b || key || s != second) { second = s; tm_page_redraw(); }
     }

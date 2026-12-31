@@ -405,16 +405,21 @@ no use as it is: a zip that cannot be read, one without a mod in it, a `.rar` or
 A whole changed game (`Play <something>.cmd` or `.exe`), or a DLL for `engine\`. Nothing of one is ever changed, repaired or built by us:
 it is laid down as its maker packed it and started the way he meant. Installed Calypso only (`engine\release.json`, no `play.bat`), Windows only.
 
-* `Services\ModPack.cs` knows them by their layout; `ModRecipes.cs` is the short table of what the layout does not say (by the mod's number).
+* `Services\ModPack.cs` knows them by their layout; `ModRecipes.cs` is the short table of what the layout does not say (by the mod's number, for all its files).
+* `Services\ModMade.cs` says for which Calypso a file is made, and asks the file: first the package (the number of a game code, the checksum of one of our programs, the
+  version its scripts and programs name, its readme), then its name and page at GameBanana, then the day it was put up. A maker who brings a newer file needs nothing from us.
+  Best for a maker: `Calypso 1.1.8` in the readme or in the name of the zip. Something that looks for exactly 1.1.8 gets exactly 1.1.8, also when 1.1.9 is here (what is the same in
+  both is not loaded again); a DLL that names no version in its program gets the newest one with the same game code. **When the number is raised, the version that was public until then gets its line in the table there**
+  (number of its game code, checksums, the hour it came out).
 * INSTALL asks one question first (BACK is chosen): own program, who made it, GameBanana's scan, not checked by us. A scan that is not
   finished or not clean, or another checksum: no. Then `ModHouse.cs` builds `mods\_play\<number>\`: a small whole Calypso of the version the mod
   is made for (hard links, junctions; needs NTFS) with the package in it. Nothing of the mod is started for that.
 * The big files of a house (cars, game code) are never the same file as ours: `mods\_play\_big\<checksum>` is the mods' own copy, shared by the houses.
   What a mod writes into its own ones stays its own; what another has changed is taken anew before PLAY.
-* After an update the new launcher keeps what they need of 1.1.7 while the old files still lie there (`ModHouse.Keep`, `mods\_play\_1.1.7`, with checksums in
+* After an update the new launcher keeps what they need of the version before (here 1.1.7) while the old files still lie there (`ModHouse.Keep`, `mods\_play\_1.1.7`, with checksums in
   `sums.json`): its cars and its game code (126 MB) for everybody, all of it for who has such a mod. The rest is loaded from its release (`OldRelease.cs`:
-  signed list, checksums). Who never had 1.1.7: its own setup makes its game code from the player's disc copy, once (`mods\_play\_make`, step "code", 10 to 30
-  minutes). Neither: "Too old", in the list, before the question. **So the release v1.1.7 has to stay on GitHub, and this launcher has to be in the first
+  signed list, checksums). A version with the same game code and the same cars as the new one leaves only its `release.json`. Who never had 1.1.7: its own setup makes its game code from the player's disc copy, once (`mods\_play\_make`, step "code", 10 to 30
+  minutes). Neither: "Too old", in the list, before the question. **So the releases from v1.1.7 on have to stay on GitHub, and this launcher has to be in the first
   version whose game code has another number than 70cea7f18fc13057.**
 * YES counts for the one file he was asked about: another is the newest by then, he is asked anew. A copy put in by hand (`engine\winmm.dll`): he is asked, and
   it goes to `mods\_by_hand`, never away. `How` and `First` in `ModRecipes.cs`: where it is in the game, and the button to press first.

@@ -12,6 +12,8 @@
  *                     the program, and says every 3,000 frames and at the end how much was checked
  *   LD_ROOT_CHECK=2   forgets an argument on purpose now and then in the check's own books: the shout must come (a test of the test)
  *
+ *   LD_ROOT_CHECK=1 LD_OLD_WINDOWS_TEST=1   as strict as an older Direct3D (Windows 10, the first Windows 11, an older driver): rsx_old_windows.h
+ *
  * It also counts what is allowed but was seen to go wrong in AMD's driver: a root argument that is older than the pipeline of the
  * draw that uses it; and how large the root signatures are (in 32-bit numbers: tables 1, addresses 2, constants 1 each). At the end
  * it lists for every pass of ours, and for the title's draws together, which arguments were set again behind the pipeline and which
@@ -52,6 +54,7 @@ static u32 rc_place(int up)                        /* the caller's place in the 
     for (USHORT i = 0; i < n; i++) { const size_t o = (size_t)((const char*)at[i] - g_rc.base); if (o < nt->OptionalHeader.SizeOfImage) return (u32)o; }
     return 0;
 }
+#include "rsx_old_windows.h"      /* LD_OLD_WINDOWS_TEST */
 static rc_sig* rc_find_sig(ID3D12RootSignature* rs) { for (u32 i = 0; i < g_rc.n_sig; i++) if (g_rc.sig[i].rs == rs) return &g_rc.sig[i]; return NULL; }
 static rc_pipe* rc_find_pipe(ID3D12PipelineState* p, int make)
 {
@@ -89,6 +92,7 @@ static void rc_say_uses(void)
 }
 static HRESULT STDMETHODCALLTYPE rc_CreateRootSignature(ID3D12Device* d, UINT node, const void* blob, SIZE_T bytes, REFIID riid, void** out)
 {
+    if (ow_root(blob, bytes)) { if (out) *out = NULL; return E_INVALIDARG; }
     const HRESULT hr = g_rc.dev->CreateRootSignature(d, node, blob, bytes, riid, out);
     if (FAILED(hr) || !out || !*out) return hr;
     ID3D12VersionedRootSignatureDeserializer* s = NULL; const D3D12_VERSIONED_ROOT_SIGNATURE_DESC* v = NULL;
@@ -133,12 +137,15 @@ static void rc_new_pipe(void* made, ID3D12RootSignature* rs, int compute, const 
 }
 static HRESULT STDMETHODCALLTYPE rc_CreateGraphicsPipelineState(ID3D12Device* d, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* p, REFIID riid, void** out)
 {
+    if (ow_pipeline(p)) { if (out) *out = NULL; return E_INVALIDARG; }
     const HRESULT hr = g_rc.dev->CreateGraphicsPipelineState(d, p, riid, out);
+    if (SUCCEEDED(hr) && out && *out) ow_pipeline_is((ID3D12PipelineState*)*out, p->NumRenderTargets, p->RTVFormats, p->DSVFormat);
     if (SUCCEEDED(hr) && out && *out) rc_new_pipe(*out, p->pRootSignature, 0, &p->InputLayout, (u32)p->PrimitiveTopologyType, p->NumRenderTargets, p->DSVFormat != DXGI_FORMAT_UNKNOWN, rc_place(2));
     return hr;
 }
 static HRESULT STDMETHODCALLTYPE rc_CreateComputePipelineState(ID3D12Device* d, const D3D12_COMPUTE_PIPELINE_STATE_DESC* p, REFIID riid, void** out)
 {
+    if (ow_on() && ow_shader("compute", p->CS.pShaderBytecode, p->CS.BytecodeLength)) { if (out) *out = NULL; return E_INVALIDARG; }
     const HRESULT hr = g_rc.dev->CreateComputePipelineState(d, p, riid, out);
     if (SUCCEEDED(hr) && out && *out) rc_new_pipe(*out, p->pRootSignature, 1, NULL, 0, 0, 0, rc_place(2));
     return hr;
@@ -148,6 +155,7 @@ static HRESULT STDMETHODCALLTYPE rc_CreatePipelineState(ID3D12Device2* d, const 
     const HRESULT hr = g_rc.stream(d, s, riid, out);
     if (SUCCEEDED(hr) && out && *out && s->SizeInBytes == sizeof(ld_pso_stream)) {      /* our own (ld_create_pso_depth_bounds); others stay unknown */
         const ld_pso_stream* t = (const ld_pso_stream*)s->pPipelineStateSubobjectStream;
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC p = {0}; p.VS = t->vs.s.v; p.PS = t->ps.s.v; p.BlendState = t->blend.s.v; p.InputLayout = t->layout.s.v; p.PrimitiveTopologyType = t->topology.s.v; p.NumRenderTargets = t->rt_formats.s.v.NumRenderTargets; ow_pipeline(&p); ow_pipeline_is((ID3D12PipelineState*)*out, p.NumRenderTargets, t->rt_formats.s.v.RTFormats, t->dsv_format.s.v);
         rc_new_pipe(*out, t->root.s.v, 0, &t->layout.s.v, (u32)t->topology.s.v, t->rt_formats.s.v.NumRenderTargets, t->dsv_format.s.v != DXGI_FORMAT_UNKNOWN, rc_place(2));
     }
     return hr;
@@ -163,7 +171,7 @@ static void rc_sum(const char* when)
     if (g_ld_frames % 9000u == 0 || !strncmp(when, "end", 3)) rc_say_uses();
     fflush(stderr);
 }
-static void rc_end(void) { rc_sum("end,"); }
+static void rc_end(void) { rc_sum("end,"); ow_sum("end,"); }
 static void rc_say(u32 what, u32 arg, const char* text, u64 a, u64 b)
 {
     g_rc.bad++;
@@ -177,13 +185,14 @@ static void rc_say(u32 what, u32 arg, const char* text, u64 a, u64 b)
 static void rc_fresh(void)                          /* a list begins: nothing is set */
 {
     memset(g_rc.side, 0, sizeof g_rc.side); g_rc.now = NULL; g_rc.pso = NULL; g_rc.heap[0] = g_rc.heap[1] = NULL; memset(g_rc.heap_at, 0, sizeof g_rc.heap_at); memset(g_rc.heap_end, 0, sizeof g_rc.heap_end);
-    g_rc.vb = g_rc.vb_bad = g_rc.ib_bytes = g_rc.ib_step = g_rc.topo = g_rc.targets = g_rc.depth = 0; g_rc.in_list = 0; g_rc.pipe_no++; g_rc.heap_no++;
+    g_rc.vb = g_rc.vb_bad = g_rc.ib_bytes = g_rc.ib_step = g_rc.topo = g_rc.targets = g_rc.depth = 0; g_rc.in_list = 0; g_rc.pipe_no++; g_rc.heap_no++; ow_fresh();
 }
 static u32 rc_step(int sampler) { static u32 s[2]; if (!s[sampler]) s[sampler] = g.dev->lpVtbl->GetDescriptorHandleIncrementSize(g.dev, sampler ? D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER : D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV); return s[sampler]; }
 static void rc_ready(int compute, int indexed, u32 first, u32 count)      /* a draw or a dispatch is about to be recorded */
 {
     rc_side* s = &g_rc.side[compute]; g_rc.in_list++; if (compute) g_rc.computes++; else g_rc.draws++;
     if (g_rc.on == 2 && ++g_rc.tick % 100003u == 0) s->set &= s->set - 1u;                                /* LD_ROOT_CHECK=2 */
+    ow_ready(compute);
     if (!g_rc.pso) { rc_say(1, 0, "no pipeline", 0, 0); return; }
     if (!s->rs) { rc_say(2, 0, "no root signature", 0, 0); return; }
     if (!g_rc.now) g_rc.unknown++;
@@ -225,7 +234,7 @@ static void rc_ready(int compute, int indexed, u32 first, u32 count)      /* a d
 static void STDMETHODCALLTYPE rc_ClearState(ID3D12GraphicsCommandList* t, ID3D12PipelineState* s) { rc_fresh(); g_rc.pso = s; g_rc.list->ClearState(t, s); }
 static void STDMETHODCALLTYPE rc_DrawInstanced(ID3D12GraphicsCommandList* t, UINT a, UINT b, UINT c, UINT d) { rc_ready(0, 0, c, a); g_rc.list->DrawInstanced(t, a, b, c, d); }
 static void STDMETHODCALLTYPE rc_DrawIndexedInstanced(ID3D12GraphicsCommandList* t, UINT a, UINT b, UINT c, INT d, UINT e) { rc_ready(0, 1, c, a); g_rc.list->DrawIndexedInstanced(t, a, b, c, d, e); }
-static void STDMETHODCALLTYPE rc_Dispatch(ID3D12GraphicsCommandList* t, UINT x, UINT y, UINT z) { rc_ready(1, 0, 0, 0); g_rc.list->Dispatch(t, x, y, z); }
+static void STDMETHODCALLTYPE rc_Dispatch(ID3D12GraphicsCommandList* t, UINT x, UINT y, UINT z) { rc_ready(1, 0, 0, 0); ow_many(x, y, z); g_rc.list->Dispatch(t, x, y, z); }
 static void STDMETHODCALLTYPE rc_ExecuteIndirect(ID3D12GraphicsCommandList* t, ID3D12CommandSignature* s, UINT n, ID3D12Resource* a, UINT64 at, ID3D12Resource* c, UINT64 cat)
 { g_rc.indirect++; rc_ready(g_rc.now ? g_rc.now->compute : 1, 0, 0, 0); g_rc.list->ExecuteIndirect(t, s, n, a, at, c, cat); }
 static void STDMETHODCALLTYPE rc_SetPipelineState(ID3D12GraphicsCommandList* t, ID3D12PipelineState* s)
@@ -278,12 +287,15 @@ RC_ADDRESS(SetGraphicsRootUnorderedAccessView, 0) RC_ADDRESS(SetComputeRootUnord
 static void STDMETHODCALLTYPE rc_IASetVertexBuffers(ID3D12GraphicsCommandList* t, UINT from, UINT n, const D3D12_VERTEX_BUFFER_VIEW* v)
 {
     for (u32 i = from; i < from + n && i < 32u; i++) { const u32 b = 1u << i; g_rc.vb &= ~b; g_rc.vb_bad &= ~b; if (v) { g_rc.vb |= b; if (!v[i - from].BufferLocation) g_rc.vb_bad |= b; } }
-    g_rc.list->IASetVertexBuffers(t, from, n, v);
+    ow_vertices(n, v); g_rc.list->IASetVertexBuffers(t, from, n, v);
 }
 static void STDMETHODCALLTYPE rc_IASetIndexBuffer(ID3D12GraphicsCommandList* t, const D3D12_INDEX_BUFFER_VIEW* v)
-{ g_rc.ib_bytes = v && v->BufferLocation ? v->SizeInBytes : 0u; g_rc.ib_step = v && v->Format == DXGI_FORMAT_R32_UINT ? 4u : 2u; g_rc.list->IASetIndexBuffer(t, v); }
-static void STDMETHODCALLTYPE rc_IASetPrimitiveTopology(ID3D12GraphicsCommandList* t, D3D12_PRIMITIVE_TOPOLOGY p) { g_rc.topo = (u32)p; g_rc.list->IASetPrimitiveTopology(t, p); }
-static void STDMETHODCALLTYPE rc_OMSetRenderTargets(ID3D12GraphicsCommandList* t, UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE* r, BOOL one, const D3D12_CPU_DESCRIPTOR_HANDLE* d) { g_rc.targets = n; g_rc.depth = d != NULL; g_rc.list->OMSetRenderTargets(t, n, r, one, d); }
+{ ow_indices(v); g_rc.ib_bytes = v && v->BufferLocation ? v->SizeInBytes : 0u; g_rc.ib_step = v && v->Format == DXGI_FORMAT_R32_UINT ? 4u : 2u; g_rc.list->IASetIndexBuffer(t, v); }
+static void STDMETHODCALLTYPE rc_IASetPrimitiveTopology(ID3D12GraphicsCommandList* t, D3D12_PRIMITIVE_TOPOLOGY p) { g_rc.topo = (u32)p; ow_topo((u32)p); g_rc.list->IASetPrimitiveTopology(t, p); }
+static void STDMETHODCALLTYPE rc_OMSetRenderTargets(ID3D12GraphicsCommandList* t, UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE* r, BOOL one, const D3D12_CPU_DESCRIPTOR_HANDLE* d) { g_rc.targets = n; g_rc.depth = d != NULL; ow_outputs(n, r, one, d); g_rc.list->OMSetRenderTargets(t, n, r, one, d); }
+
+static void STDMETHODCALLTYPE rc_CopyTextureRegion(ID3D12GraphicsCommandList* t, const D3D12_TEXTURE_COPY_LOCATION* d, UINT x, UINT y, UINT z, const D3D12_TEXTURE_COPY_LOCATION* s, const D3D12_BOX* b) { ow_copy(d, x, y, z, s, b); g_rc.list->CopyTextureRegion(t, d, x, y, z, s, b); }
+static HRESULT STDMETHODCALLTYPE rc_Close(ID3D12GraphicsCommandList* t) { const HRESULT hr = g_rc.list->Close(t); return ow_close() ? E_INVALIDARG : hr; }
 
 /* an object of Direct3D gets a table of functions of its own (a copy with ours in it); the first `n` entries are known to be there */
 static void* rc_own_table(void* object, u32 n, u32 room)
@@ -301,7 +313,7 @@ static void rc_open_device(void)                     /* the device is there, not
     ID3D12DeviceVtbl* was = (ID3D12DeviceVtbl*)rc_own_table(g.dev, sizeof(ID3D12DeviceVtbl) / sizeof(void*), 160u);
     if (!was) { g_rc.on = 0; return; }
     g_rc.dev = was; ID3D12DeviceVtbl* v = *(ID3D12DeviceVtbl**)g.dev;
-    v->CreateRootSignature = rc_CreateRootSignature; v->CreateGraphicsPipelineState = rc_CreateGraphicsPipelineState; v->CreateComputePipelineState = rc_CreateComputePipelineState;
+    v->CreateRootSignature = rc_CreateRootSignature; v->CreateGraphicsPipelineState = rc_CreateGraphicsPipelineState; v->CreateComputePipelineState = rc_CreateComputePipelineState; ow_open(v);
     static const GUID iid2 = { 0x30baa41e, 0xb15b, 0x475c, { 0xa0, 0xbb, 0x1a, 0xf5, 0xc5, 0xb6, 0x43, 0x28 } }; ID3D12Device2* d2 = NULL;      /* ID3D12Device2 */
     if (SUCCEEDED(g.dev->lpVtbl->QueryInterface(g.dev, &iid2, (void**)&d2)) && d2) {
         if ((void*)d2 == (void*)g.dev) { ID3D12Device2Vtbl* v2 = *(ID3D12Device2Vtbl**)d2; g_rc.stream = v2->CreatePipelineState; v2->CreatePipelineState = rc_CreatePipelineState; }
@@ -325,11 +337,12 @@ static void rc_take_list(ID3D12GraphicsCommandList* l)      /* right behind the 
         RC_PUT(SetGraphicsRoot32BitConstants) RC_PUT(SetComputeRoot32BitConstants) RC_PUT(SetGraphicsRoot32BitConstant) RC_PUT(SetComputeRoot32BitConstant)
         RC_PUT(SetGraphicsRootConstantBufferView) RC_PUT(SetComputeRootConstantBufferView) RC_PUT(SetGraphicsRootShaderResourceView) RC_PUT(SetComputeRootShaderResourceView)
         RC_PUT(SetGraphicsRootUnorderedAccessView) RC_PUT(SetComputeRootUnorderedAccessView)
-        RC_PUT(IASetVertexBuffers) RC_PUT(IASetIndexBuffer) RC_PUT(IASetPrimitiveTopology) RC_PUT(OMSetRenderTargets)
+        RC_PUT(IASetVertexBuffers) RC_PUT(IASetIndexBuffer) RC_PUT(IASetPrimitiveTopology) RC_PUT(OMSetRenderTargets) RC_PUT(CopyTextureRegion) RC_PUT(Close)
 #undef RC_PUT
+        v->CopyResource = ow_CopyResource; v->CopyBufferRegion = ow_CopyBufferRegion; v->RSSetViewports = ow_RSSetViewports; v->RSSetScissorRects = ow_RSSetScissorRects; v->ResourceBarrier = ow_ResourceBarrier; v->ResolveQueryData = ow_ResolveQueryData;
         fprintf(stderr, "[root-check] the list's table of functions number %u taken\n", i + 1u);
     }
     *(void**)l = g_rc_tab[i].ours; g_rc.list = (ID3D12GraphicsCommandListVtbl*)g_rc_tab[i].was; g_rc.lists++; rc_fresh();
 }
-static void rc_frame(void) { if (g_rc.on > 0 && g_ld_frames && g_ld_frames % 3000u == 0) rc_sum("so far,"); }      /* once a picture */
+static void rc_frame(void) { if (g_rc.on > 0) ow_live(); if (g_rc.on > 0 && g_ld_frames && g_ld_frames % 3000u == 0) { rc_sum("so far,"); ow_sum("so far,"); } }      /* once a picture */
 #endif

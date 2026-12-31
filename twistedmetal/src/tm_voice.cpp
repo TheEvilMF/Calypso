@@ -110,16 +110,18 @@ void says(Says&& t)      /* the game's thread, only when something has changed *
 /* What a player calls the button: the key when the keyboard plays, else the controller's. */
 std::wstring button_word(const char* n, int kind)
 {
+    if (const char* const star = strchr(n, '*')) return button_word(std::string(n, star).c_str(), kind) + L" TWICE"; if (const char* const plus = n[0] ? strchr(n + 1, '+') : nullptr) return button_word(std::string(n, plus).c_str(), kind) + L" + " + button_word(plus + 1, kind);
+    if (n[0] && n[1] == 'S' && n[2] == '_') return (n[0] == 'L' ? L"LEFT STICK " : L"RIGHT STICK ") + button_word(n + 3, kind);
     static const struct { const char* pad; const wchar_t* name[3]; } t[] = {      /* Xbox, PlayStation, Switch */
         { "BACK", { L"VIEW", L"SELECT", L"MINUS" } }, { "LS", { L"LEFT STICK", L"L3", L"LEFT STICK" } }, { "RS", { L"RIGHT STICK", L"R3", L"RIGHT STICK" } }, { "UP", { L"\u2191", L"\u2191", L"\u2191" } }, { "DOWN", { L"\u2193", L"\u2193", L"\u2193" } },
         { "LEFT", { L"\u2190", L"\u2190", L"\u2190" } }, { "RIGHT", { L"\u2192", L"\u2192", L"\u2192" } } };
     const int c = kind == 2 || kind == 3 ? 1 : kind == 4 ? 2 : 0; for (const auto& x : t) if (!strcmp(n, x.pad)) return x.name[c];
     return tm_wide_text(n);
 }
-std::wstring key_words(bool drives) { const int k = cellPad_talk_key(drives); const char* n = k ? cellPad_key_name(k) : ""; return !strncmp(n, "MOUSE", 5) ? L"MOUSE " + tm_wide_text(n + 5) : tm_wide_text(n); }
+std::wstring key_words(int k) { if (k >= 1 << 20) return key_words(k & 1023) + (k >> 10 & 1023 ? L" + " + key_words(k >> 10 & 1023) : L" TWICE"); const char* n = k ? cellPad_key_name(k) : ""; return !strncmp(n, "MOUSE", 5) ? L"MOUSE " + tm_wide_text(n + 5) : tm_wide_text(n); }
 std::wstring how(bool drives)
 {
-    const int kind = cellPad_prompt_kind(); const char* b = cellPad_talk_button(); std::wstring k = key_words(drives);
+    const int kind = cellPad_prompt_kind(); const char* b = cellPad_talk_button(); std::wstring k = key_words((int)cellPad_talk_key(drives));
     if (kind && *b) return button_word(b, kind); return k.empty() && *b ? button_word(b, 1) : k;
 }
 
@@ -211,7 +213,7 @@ const TmPageRows voice(TM_PAGE_VOICE, 0, [](Tab& t) {
         { "\"push\"", L"PUSH TO TALK", L"The others hear you only while you hold the button. Before you press it the first time in a room, your microphone is not even opened." },
         { "\"open\"", L"ALWAYS OPEN", L"The others hear you whenever you speak. Your microphone is open as long as you are in a room or an online match. The talk key or button switches it off and on." },
         { "\"off\"", L"OFF", L"You hear nobody, nobody hears you, and your microphone is never opened." } }, 0, L"", true, now });
-    Row k{ false, "", L"TALK KEY", { { "", L"T" } }, 0, L"The key you hold to talk, while you drive and in the room. With an open microphone it switches it off and on.", true }; k.act = [] { tm_keys_choose(0, "TALK"); }; k.verb = L"CHANGE"; k.look = [](Row& r) { const std::wstring a = key_words(true), b = key_words(false); r.c[0].text = (a.empty() ? L"NONE" : a) + (a == b || b.empty() ? L"" : L", IN MENUS " + b); };
+    Row k{ false, "", L"TALK KEY", { { "", L"T" } }, 0, L"The key you hold to talk, while you drive and in the room. With an open microphone it switches it off and on.", true }; k.act = [] { tm_keys_choose(0, "TALK"); }; k.verb = L"CHANGE"; k.look = [](Row& r) { const std::wstring a = key_words(cellPad_talk_key(1)), b = key_words(cellPad_talk_key(0)); r.c[0].text = (a.empty() ? L"NONE" : a) + (a == b || b.empty() ? L"" : L", IN MENUS " + b); };
     k.off = off_now; t.rows.push_back(k);
     Row b{ true, "talk_button", L"TALK BUTTON", { { "BACK", L"VIEW / SELECT" }, { "LS", L"LEFT STICK" }, { "RS", L"RIGHT STICK" }, { "NONE", L"NONE", L"No button of the controller lets you talk." } }, 0, L"The controller's button you hold to talk. A short press does what it always does. The DualSense's microphone button switches an open microphone off and on.", true };
     b.look = [](Row& r) { const int kind = cellPad_port_kind(0); for (Choice& c : r.c) if (c.val != "NONE") c.text = kind ? button_word(c.val.c_str(), kind) : c.val == "BACK" ? L"VIEW / SELECT" : c.val == "LS" ? L"LEFT STICK / L3" : L"RIGHT STICK / R3"; }; b.off = k.off; t.rows.push_back(b);

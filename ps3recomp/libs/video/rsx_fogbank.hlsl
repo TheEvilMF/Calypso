@@ -6,6 +6,7 @@
 #define COLOUR ev_u[2]      /* rgb: the fog's own light; w = seconds of the match */
 #define SUNNY ev_u[3]       /* rgb: what the sun or the moon adds when one looks towards it, w = how narrow */
 #define AMOUNT ev_u[4]      /* x = eaten a foot, y = how much it comes and goes from place to place, z = feet above the eye until a third is left, w = mist on the ground */
+#define GLOW(j) ev_u[6 + (j) / 4][(j) % 4]      /* how strongly fire j lights the fog now, 0 to 400: it comes and goes slowly (fogbank_glow) */
 #define WIND ev_u[5]        /* xy: feet a second; z = how much of a lamp's light is seen in it, w = the same of fire */
 RWTexture2D<float4> o0 : register(u0);
 static const float2 AIR = float2(640, 352);
@@ -50,8 +51,8 @@ bool nobody() { if (ev_eye.w < 2.5) return false; [loop] for (int i = 0; i < 12;
     }
     S += lit / (1 + max(lit.r, max(lit.g, lit.b)) / (.28 + dot(COLOUR.rgb, .33)));
     if (WIND.w > 0) [loop] for (int f = 0; f < (int)ev_nfire.x; f++) {
-        float4 F = ev_fire[f]; if (F.w <= 0) continue; float3 m = F.xyz - ev_eye.xyz; float tc = dot(m, r), h2 = max(dot(m, m) - tc * tc, 0) + F.w * F.w, h = sqrt(h2), R = 90 + 5 * F.w, g = saturate(1 - h2 / (R * R)); if (g == 0) continue;
-        S += float3(1, .42, .12) * (min(F.w * F.w, 400) * g * g * (atan((L - tc) / h) - atan(-tc / h)) / h * exp(-eat * max(tc, 0)) * eat * WIND.w);
+        float4 F = ev_fire[f]; float glow = GLOW(f); if (glow <= .01) continue; F.w = abs(F.w); float3 m = F.xyz - ev_eye.xyz; float tc = dot(m, r), h2 = max(dot(m, m) - tc * tc, 0) + F.w * F.w, h = sqrt(h2), R = 90 + 5 * F.w, g = saturate(1 - h2 / (R * R)); if (g == 0) continue;
+        S += float3(1, .42, .12) * (glow * g * g * (atan((L - tc) / h) - atan(-tc / h)) / h * exp(-eat * max(tc, 0)) * eat * WIND.w);
     }
     o0[me] = float4(S, T);
 }

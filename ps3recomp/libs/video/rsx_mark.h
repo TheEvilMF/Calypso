@@ -22,7 +22,7 @@ static int marks_there(void) { static int off = -1; if (off < 0) off = hell_off(
 static void ld_marks_draw(int scene, u32 zslot, const ld_tm_view* view, u32 nv, u32 q, int cover)
 {
     g_hell.seen = g_ld_frames; const u32 want = rsx_upscale_frame(); static marks_set a; marks_now(&a, want);
-    if (a.n <= 0) return; { static u64 when; hell_reload("LD_MARK_HLSL", &when, g_hell.marks, g_marks_way, MKD_PSOS, "mark"); } hell_run o; if (!hell_begin(&o, scene, zslot, want, 1)) return; D3D12_CPU_DESCRIPTOR_HANDLE over = {0};
+    if (a.n <= 0) return; { static u64 when; hell_reload("LD_MARK_HLSL", &when, g_hell.marks, g_marks_way, MKD_PSOS, "mark"); } hell_run o; if (!hell_begin(&o, scene, zslot, want, 1)) return; ld_own_drew(OWN_MARK); D3D12_CPU_DESCRIPTOR_HANDLE over = {0};
     const D3D12_RESOURCE_STATES see = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, draw = D3D12_RESOURCE_STATE_RENDER_TARGET; D3D12_RESOURCE_STATES zs = see;
     for (u32 v = 0; v < nv && v < 4u; v++) {
         storm_params base; memset(&base, 0, sizeof base); storm_view(&base, o.list, v, &view[v], o.w, o.h, q); base.pic[3] = (float)(g_ld_frames & 255u); const float car = hell_car(want, base.eye); float disp[4]; mark_disp(disp, ld_tm_be_float(g_tmpa.blk + 0x1D0u + v * 0x20u), o.tint); int order[RSX_MARKS]; float far_[RSX_MARKS]; for (int i = 0; i < a.n; i++) { far_[i] = 0; for (int k = 0; k < 3; k++) far_[i] += (a.m[i].at[k] - base.eye[k]) * (a.m[i].at[k] - base.eye[k]); int k = i; for (; k > 0 && far_[order[k - 1]] < far_[i]; k--) order[k] = order[k - 1]; order[k] = i; }

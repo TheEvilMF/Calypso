@@ -12,6 +12,7 @@
 #include "tm_guest.h"
 #include "tm_moves.h"
 #include "tm_rate.h"
+#include "tm_test_env.h"
 
 extern "C" {
 int      tm_ab_phase(void);                     /* hle_extra.cpp */
@@ -43,6 +44,7 @@ static void near_store(void);
 static void springs(double k);
 static void pickups(double k);
 static void crane(double k);
+static void flames(double k);
 
 static bool wanted()
 {
@@ -69,7 +71,7 @@ extern "C" double tm_rate_clock(double seconds, uint32_t places)
     if (!on) {
         passed = raw - tm_rate_now.behind; sum = 0;
         put(tm_rate_now.k, 1.0); put(tm_rate_now.ratio, 1.0); put(tm_rate_now.half, 0.5); put(tm_rate_now.since, 0.0);
-        put(tm_rate_now.tick, 1u); put(tm_rate_now.uneven, 0u); springs(1); pickups(1); crane(1);
+        put(tm_rate_now.tick, 1u); put(tm_rate_now.uneven, 0u); springs(1); pickups(1); crane(1); flames(1);
         return seconds;
     }
     seconds = std::min(seconds, LONGEST);
@@ -78,7 +80,7 @@ extern "C" double tm_rate_clock(double seconds, uint32_t places)
     sum += seconds; if (is != was || tm_rate_now.since == 0) put(tm_rate_now.since, sum);
     if (is != was) sum = 0;
     put(tm_rate_now.k, k); put(tm_rate_now.ratio, k / before); put(tm_rate_now.half, 1 - pow(0.5, k));
-    put(tm_rate_now.tick, (uint32_t)(is != was)); put(tm_rate_now.behind, raw - is); put(tm_rate_now.uneven, (uint32_t)(k != 1 || before != 1)); springs(before); pickups(k); crane(k);
+    put(tm_rate_now.tick, (uint32_t)(is != was)); put(tm_rate_now.behind, raw - is); put(tm_rate_now.uneven, (uint32_t)(k != 1 || before != 1)); springs(before); pickups(k); crane(k); flames(k);
     return seconds;
 }
 
@@ -254,6 +256,22 @@ static void crane(double k)
     /* what the game has put there since the last picture is a whole one, unless it only went on from the part that stood there */
     const float s = f(SWAY), g = f(GOAL); if (g != gave[1] || !gave[1]) goal = g; if (!gave[0] || s == f(FIRST)) sway = s; else if (s != gave[0]) sway = s / had;
     write(SWAY, gave[0] = (float)(sway * k)); write(GOAL, gave[1] = (float)(goal * k)); had = k;
+}
+
+/* The flame throwers (Crimson Fury, Kamikaze, the Limo; two bosses): 16 records at 018C5570, B0 bytes each. A flame is a row of balls of fire that fly from the muzzle to its end in 1.5 s; the picture is
+ * made of them, and the ray that finds what burns goes from the newest to the oldest. 578458 puts ONE ball more into the row in every picture and has room for 96: on the console 45 fly at a time. From 65
+ * pictures a second on the row was full before the first ball had reached the end, and until that one burnt out none came any more: a gap grew at the muzzle for up to 0.9 of every 1.5 s, and the flame came
+ * in puffs. A car in the gap did not burn until the ray met something or the row had room again. So a ball stays only when about 1/30 s has gone since the one before it: of two times to
+ * put it the nearer one, for a rate just above 30. The newest is always at the muzzle: where a ball is taken away, 578458 puts a new one in this same picture. TM_FLAMES=0, for our tests only: a ball in every picture. */
+static void flames(double k)
+{
+    static const bool off = []{ const char* e = tm_test_env("TM_FLAMES"); return e && *e == '0'; }(); if (k == 1 || off) return;
+    constexpr uint32_t FLAMES = 0x018C5570u, ROW = 0x84u, USED = 0x99u, COUNT = 0x1665u, BALL = 0x30u, AGE = 0xCu; constexpr double LIFE = 1.5;
+    for (uint32_t f = FLAMES; f < FLAMES + 16 * 0xB0u; f += 0xB0u) {
+        const uint32_t row = vm_read8(f + USED) ? vm_read32(f + ROW) : 0, n = row ? vm_read8(row + COUNT) : 0; if (n < 2 || n > 96) continue;
+        const uint32_t last = row + BALL * (n - 1); const double gap = (as_float(vm_read32(last - BALL + AGE)) - as_float(vm_read32(last + AGE))) * LIFE * 30;      /* in 1/30 s */
+        if (gap >= 0 && gap < .99 - k / 2) vm_write8(row + COUNT, (uint8_t)(n - 1));
+    }
 }
 
 /* Wheels near the ground: a car loses a tenth of its speed along the ground's normal, once a picture. One that leaves the ground

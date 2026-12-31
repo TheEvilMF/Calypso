@@ -84,8 +84,15 @@ int kind()
 int cap_index(const char* name) { for (size_t i = 0; *name && i < sizeof k_caps / sizeof k_caps[0]; i++) if (!strcmp(k_caps[i].key, name)) return (int)i; return -1; }
 int key_cap(uint16_t b, int driving) { return cap_index(cellPad_key_name(cellPad_key_for(b, driving))); }
 /* The controller's button that gives b: while he drives as the player's own layout has it (input.cfg pad.*), in the menus always the usual one. */
-const char* xbox_name(uint16_t b, bool drives) { const char* n = cellPad_pad_name_for(b, drives); return !strcmp(n, "BACK") ? "VIEW" : !strcmp(n, "START") ? "MENU" : n; }
-const char* called(const char* n, const char* const (&t)[12][2]) { for (const auto& x : t) if (x[0] && !strcmp(x[0], n)) return x[1]; return n; }
+/* An input that is more than a button (cellPad.c): "LS_DOWN" LEFT STICK DOWN, "B*2" B TWICE, "LB+B" LB + B; one: what a button is called */
+template <class F> const char* more_words(const char* n, F one)
+{
+    static std::string say[8]; static int at; const char *const star = strchr(n, '*'), *const plus = n[0] && n[1] ? strchr(n, '+') : nullptr; const bool stick = (n[0] == 'L' || n[0] == 'R') && n[1] == 'S' && n[2] == '_';
+    if (!star && !plus && !stick) return one(n); const auto part = [&](const std::string& p) { return p.size() > 3 && p[2] == '_' ? (p[0] == 'L' ? "LEFT STICK " : "RIGHT STICK ") + p.substr(3) : std::string(one(p.c_str())); }; std::string& o = say[at = (at + 1) & 7];
+    o = star ? part(std::string(n, star)) + " TWICE" : plus ? part(std::string(n, plus)) + " + " + part(plus + 1) : part(n); return o.c_str();
+}
+const char* called(const char* n, const char* const (&t)[12][2]) { return more_words(n, [&](const char* w) { for (const auto& x : t) if (x[0] && !strcmp(x[0], w)) return x[1]; return w; }); }
+const char* xbox_name(uint16_t b, bool drives) { return more_words(cellPad_pad_name_for(b, drives), [](const char* n) { return !strcmp(n, "BACK") ? "VIEW" : !strcmp(n, "START") ? "MENU" : n; }); }
 const char* nsw_name(uint16_t b, bool drives) {
     static const char* const t[12][2] = { { "A", "B" }, { "B", "A" }, { "X", "Y" }, { "Y", "X" }, { "LB", "L" }, { "RB", "R" }, { "LT", "ZL" }, { "RT", "ZR" }, { "BACK", "-" }, { "START", "+" } };
     if (drives && cellPad_pad_own()) return called(cellPad_pad_name_for(b, 1), t);
@@ -103,7 +110,7 @@ const char* pad_doing(int k, const char* to)
 {
     static const char* const nsw[10][2] = { { "A", "B" }, { "B", "A" }, { "X", "Y" }, { "Y", "X" }, { "LB", "L" }, { "RB", "R" }, { "LT", "ZL" }, { "RT", "ZR" }, { "BACK", "-" }, { "START", "+" } };
     static const char* const ps[11][2] = { { "A", "X" }, { "B", "CIRCLE" }, { "X", "SQUARE" }, { "Y", "TRIANGLE" }, { "LB", "L1" }, { "RB", "R1" }, { "LT", "L2" }, { "RT", "R2" }, { "BACK", "SELECT" }, { "LS", "L3" }, { "RS", "R3" } };
-    const char* const n = cellPad_pad_name_doing(to); if (k == NSW) { for (const auto& x : nsw) if (!strcmp(n, x[0])) return x[1]; } else if (k != XBOX) for (const auto& x : ps) if (!strcmp(n, x[0])) return x[1]; return n;
+    return more_words(cellPad_pad_name_doing(to), [&](const char* n) { if (k == NSW) { for (const auto& x : nsw) if (!strcmp(n, x[0])) return x[1]; } else if (k != XBOX) for (const auto& x : ps) if (!strcmp(n, x[0])) return x[1]; return n; });
 }
 int s_pad_says;      /* set_words: the sentences made for the keyboard, said for this kind of controller: it has a button of its own for what takes two */
 
@@ -182,6 +189,7 @@ std::string key_text(int vk, bool whole)
         { "PLUS", "PLUS", "+" }, { "NUMPLUS", "NUM +", "NUM +" }, { "NUMMINUS", "NUM -", "NUM -" }, { "NUMPERIOD", "NUM .", "NUM ." }, { "NUMSTAR", "NUM *", "NUM *" }, { "NUMSLASH", "NUM /", "NUM /" },
         { "LBRACKET", "LEFT BRACKET", "[" }, { "RBRACKET", "RIGHT BRACKET", "]" }, { "SEMICOLON", "SEMICOLON", ";" }, { "QUOTE", "QUOTE", "'" }, { "SLASH", "SLASH", "/" }, { "BACKSLASH", "BACKSLASH", "\\" },
         { "GRAVE", "TILDE", "~" }, { "LESS", "< KEY", "<" } };
+    if (vk >= 1 << 20) return key_text(vk & 1023, whole) + (vk >> 10 & 1023 ? " + " + key_text(vk >> 10 & 1023, whole) : " TWICE");      /* two together, twice (cellPad.c, pad_key_code) */
     const std::string n = cellPad_key_name(vk); for (const auto& x : t) if (n == x.key) return whole ? x.whole : x.brief;
     return n.size() == 4 && !n.compare(0, 3, "NUM") ? "NUM " + n.substr(3) : n;
 }

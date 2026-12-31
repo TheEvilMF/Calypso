@@ -1,0 +1,29 @@
+# Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
+"""Services/InputConfig.cs with a part of all changes the page CONTROLS can make (cases.json of input_pages.py): written into a fresh input.cfg, a used one and an old one, read back: the same; what was there stays; back to the defaults.
+  python -I -X utf8 input_config.py <cases.json> [folder for the game's test to read: files .cfg]      (needs the .NET SDK, DOTNET = its dotnet.exe; no download)"""
+import os, shutil, subprocess, sys, tempfile
+H = os.path.dirname(os.path.abspath(__file__)); d = tempfile.mkdtemp(prefix='input_config_'); src = os.path.abspath(H + '/../Services/InputConfig.cs')
+open(d + '/t.csproj', 'w').write('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><NoWarn>CS8602;CS8604</NoWarn></PropertyGroup><ItemGroup><Compile Include="%s" /></ItemGroup></Project>' % src)
+open(d + '/nuget.config', 'w').write('<configuration><packageSources><clear /></packageSources></configuration>')
+open(d + '/p.cs', 'w', encoding='utf-8').write(r'''using System.Text.Json.Nodes;
+namespace Calypso { static class Paths { public static string Root = "."; public static string InputConfig => Path.Combine(Root, "input.cfg"); public static string InputLayout => Path.Combine(Root, "l.txt"); public static string InputConfigExample => Path.Combine(Root, "input.cfg.example"); }
+static class Log { public static void Write(string s) { } } static class SafeFile { public static void Write(string f, byte[] b) => File.WriteAllBytes(f, b); } static class Os { public static bool Linux => false; public static int KeyAt(int s) => 0; public static int SignOf(int s) => 0; }
+static class P {
+  static int bad; static void Need(bool ok, string s) { if (!ok && bad++ < 20) Console.WriteLine("WRONG: " + s); }
+  static Dictionary<string, string> Map(JsonNode a, string w) => a.AsArray().ToDictionary(x => (string)x!["button"]!, x => (string)x![w]!);
+  static bool Same(Dictionary<string, string> a, JsonNode b) => a.Count == b.AsObject().Count && b.AsObject().All(x => a.TryGetValue(x.Key, out var v) && v == (string)x.Value!);
+  static void Main(string[] A) {
+    var cases = JsonNode.Parse(File.ReadAllText(A[0]))!; var cfg = Paths.InputConfig; int n = 0; var example = File.ReadAllText(A[1]);
+    int turn = 0; foreach (var c in cases["pad"]!.AsArray()) if (turn++ % 17 == 0) foreach (var start in new[] { "", example, "pad.lb = L1 # mine\r\npad.B*2=MAP\r\nwatchpad.Y=CAMERA\r\ndrive.W=GAS\r\n" }) {
+      if (start != "" && n % 5 != 0) { n++; continue; } n++; File.WriteAllText(cfg, start); var watch = c!.AsArray().Count > 3; var ch = c[0]!.AsObject().Select(x => (x.Key, x.Value)).ToList(); if (start.StartsWith("pad")) ch.Insert(0, ("pad.B*2", JsonValue.Create("NONE")));
+      InputConfig.Set(ch); var r = InputConfig.Read(); Need(Same(Map(r["pad"]!, "ps3"), watch ? r["pad"]!.AsArray().Aggregate(new JsonObject(), (o, x) => { o[(string)x!["button"]!] = (string)x["ps3"]!; return o; }) : c[1]!) && Same(Map(r[watch ? "watchMore" : "more"]!, watch ? "to" : "ps3"), c[2]!) && (!watch || Same(Map(r["watchPad"]!, "to"), c[1]!)), c[0]!.ToJsonString() + " -> " + r["pad"]!.ToJsonString() + r["more"]!.ToJsonString() + r["watchMore"]!.ToJsonString());
+      if (start.StartsWith("pad")) Need(File.ReadAllText(cfg).Contains("drive.W=GAS") && !File.ReadAllText(cfg).Contains("B*2=NONE"), "what was there"); }
+    foreach (var k in cases["keys"]!.AsArray()) if (turn++ % 5 == 0) { n++; File.WriteAllText(cfg, "vibration=50\r\npad.LS_DOWN=REVERSE\r\n"); InputConfig.SetKeys(k!.DeepClone().AsArray()); var r = InputConfig.Read(); string L(JsonNode x) => string.Join(" ", x.AsArray().Select(l => (string)l!["when"]! + "." + (string)l["key"]! + "=" + (string)l["to"]!).OrderBy(s => s, StringComparer.Ordinal)); 
+      var want = L(k); var got = L(r["keys"]!).Split(' ').ToList(); Need(want.Split(' ').All(got.Contains), want + "\n   got " + string.Join(" ", got)); Need((string?)r["more"]![0]!["button"] == "LS_DOWN", "the controller's line"); }
+    // back to the defaults: nothing of it is left, the rest stays
+    File.WriteAllText(cfg, "vibration=50\npad.LS_DOWN=REVERSE\npad.B*2=REVTURBO\npad.LB=JUMP\nwatchpad.LB+B=MAP\ndrive.SHIFT+F=JUMP\ndrive.W=GAS\n"); InputConfig.ResetController(); var t = File.ReadAllText(cfg); var q = InputConfig.Read(); Need(q["more"]!.AsArray().Count == 0 && q["watchMore"]!.AsArray().Count == 0 && !t.Contains("LS_DOWN") && t.Contains("drive.SHIFT+F=JUMP") && q["keys"]!.AsArray().Any(k => (string)k!["key"]! == "SHIFT+F"), "defaults: " + t);
+    foreach (var (k, v) in new[] { ("pad.LS_BACK", "JUMP"), ("pad.B*3", "JUMP"), ("pad.B+B", "JUMP"), ("pad.B+", "JUMP"), ("pad.B*2", "DANCE"), ("pad.B", "TALK"), ("watchpad.START*2", "MAP"), ("watchpad.B*2", "FORWARD"), ("pad.A+B+X", "JUMP") }) try { InputConfig.Set(new[] { (k, (JsonNode?)JsonValue.Create(v)) }); Need(false, k + "=" + v + " was taken"); } catch (ArgumentException) { }
+    Console.WriteLine(n + " files, " + bad + " wrong"); Environment.Exit(bad > 0 ? 1 : 0); } } }''')
+r = subprocess.run([os.environ.get('DOTNET', 'dotnet'), 'build', '-c', 'Release', '-o', d + '/o', d + '/t.csproj', '-nologo', '-v', 'q', '-nodeReuse:false', '-p:UseSharedCompilation=false'], cwd=d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode('utf-8', 'replace')
+if not os.path.exists(d + '/o/t.exe'): print(r[-3000:]); sys.exit(2)
+k = subprocess.run([d + '/o/t.exe', os.path.abspath(sys.argv[1]), os.path.abspath(H + '/../../input.cfg.example')], cwd=d).returncode; shutil.rmtree(d, ignore_errors=True); sys.exit(k)

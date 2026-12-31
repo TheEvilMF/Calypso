@@ -37,6 +37,7 @@
 #include "tm_test_env.h"
 #include "tm_addr.h"
 #include "tm_balance.h"
+#include "tm_eighteen.h"
 #include "tm_sky.h"
 #include "tm_lock.h"
 
@@ -3995,6 +3996,7 @@ static int tm_edge_extra_setup(void)
     return tool ? made : n;
 }
 /* Under no lock: jobs into the queue, in this order. */
+#define TM_JQ_PAINT_BESIDE 0x7u      /* tm_paint_beside */
 static void tm_jq_enqueue_n(TmJqItem* it, uint32_t n)
 {
     { std::lock_guard<std::mutex> lk(s_jq_mx);
@@ -4004,7 +4006,7 @@ static void tm_jq_enqueue_n(TmJqItem* it, uint32_t n)
       s_jq_pending[((uint64_t)it[0].jq << 32) | it[0].tag] += (int)n;
       if (it[0].bin == TM_SPU_BIN_EDGE) s_edge_open.fetch_add((int)n, std::memory_order_relaxed);
       const uint64_t t = tm_now_ns(); const bool edge = it[0].bin == TM_SPU_BIN_EDGE, any = edge && tm_edge_any_core(it[0].job);
-      for (uint32_t i = 0; i < n; i++) { it[i].t_push = t; it[i].any_core = any; s_jq_q.push_back(it[i]); }
+      for (uint32_t i = 0; i < n; i++) { it[i].t_push = t; it[i].any_core = any; if (it[i].jq == TM_JQ_PAINT_BESIDE) s_jq_q.push_front(it[i]); else s_jq_q.push_back(it[i]); }      /* paint before what waits: one job of 1 ms, in a queue of its own; behind the others a car goes about in the wrong colours for so much longer */
       if (n == 1 || !s_jq_one_wake) tm_jq_wake_for((TM_JQ_EDGE && it[0].jq == TM_JQ_EDGE) || edge);
       else for (int k = 0; k < (int)n && k < s_jq_idle; k++) s_jq_cv.notify_one();
       if (any && s_jq_idle_e > 0 && s_ew_active.load(std::memory_order_relaxed) > 0 && (n > 1 || s_jq_idle == 0)) {
@@ -4154,10 +4156,9 @@ static bool tm_jq_push_waits(uint32_t bin)
     for (int i = 0; i < n; i++) if (bins[i] == bin) return true;
     return false;
 }
-/* The paint of a menu car nobody sees yet (tm_newcars_paint.cpp) goes beside all this: 27 ms of a worker, for which the game thread stood still in every
+/* The slices of the cars of a match go the same way (tm_fullcars.cpp). The paint of a menu car nobody sees yet (tm_newcars_paint.cpp) goes beside all this: 27 ms of a worker, for which the game thread stood still in every
  * picture that brought a new car to the vehicle page. A queue of its own, so no barrier and no sync of the title's queue waits for it either; whoever pushed it
  * asks tm_paint_beside_busy() before he touches its buffers again. The descriptor lies in memory of this one frame: a copy goes with the job. */
-#define TM_JQ_PAINT_BESIDE 0x7u
 static uint32_t s_paint_beside;      /* where the copy goes, while such a push is on its way (game thread) */
 void tm_paint_beside(uint32_t descriptor) { s_paint_beside = descriptor; }
 bool tm_paint_beside_busy(void) { std::lock_guard<std::mutex> lk(s_jq_mx); for (uint32_t t = 0; t < 16; t++) if (s_jq_pending[((uint64_t)TM_JQ_PAINT_BESIDE << 32) | t] > 0) return true; return false; }
@@ -4362,6 +4363,9 @@ extern "C" void ppu_dump_guest_stack(ppu_context*, const char*);
 static int tm_a2o_fast(ppu_context* ctx)
 {
     const uint32_t ea = (uint32_t)ctx->gpr[3], to = (uint32_t)ctx->gpr[4], lr = (uint32_t)ctx->lr;
+#if TM_E18_DOORS
+    if (ea >= TM_E18_VIDEO && ea < TM_E18_VIDEO_END && to && tm_e18_video_offset(ea)) { vm_write32(to, ea - 0xC0000000u); ctx->gpr[3] = 0; return 1; }      /* behind the 249 MB the title knows of: the last two cars' pictures (tm_eighteen_cars.cpp) */
+#endif
     ctx->gpr[3] = (uint64_t)(int64_t)cellGcmAddressToOffset(ea, to);
     const uint32_t io = to ? vm_read32(to) : 0;
     if (io - 0x0F100000u < 0x00D00000u && ea == io + 0x40000000u) {   /* not an offset in the video memory (0xC0000000 on) */

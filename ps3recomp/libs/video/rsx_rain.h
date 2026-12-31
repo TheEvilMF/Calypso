@@ -42,14 +42,14 @@ static void rn_file(void)
 /* A pipeline that lays over (rgb * a, a) instead of writing: the clouds, the drops, the splashes; the last two are quads of their own */
 static int rn_ready(ev_pass* s)
 {
-    if (s->pso) return 1; if (s->bad) return 0; s->bad = 1; ID3DBlob *vs = NULL, *ps = NULL, *err = NULL; HRESULT hr = rn_compile(s, s->text, s->len, 1, &vs, &err); if (SUCCEEDED(hr)) hr = rn_compile(s, s->text, s->len, 0, &ps, &err);
+    if (s->pso) return 1; if (s->bad) return 0; s->bad = 1; const double t0 = ev_long(0, 0, 0); ID3DBlob *vs = NULL, *ps = NULL, *err = NULL; HRESULT hr = rn_compile(s, s->text, s->len, 1, &vs, &err); if (SUCCEEDED(hr)) hr = rn_compile(s, s->text, s->len, 0, &ps, &err);
     if (SUCCEEDED(hr)) {
         D3D12_GRAPHICS_PIPELINE_STATE_DESC d = {0}; d.pRootSignature = g_ev.rs; d.VS.pShaderBytecode = vs->lpVtbl->GetBufferPointer(vs); d.VS.BytecodeLength = vs->lpVtbl->GetBufferSize(vs); d.PS.pShaderBytecode = ps->lpVtbl->GetBufferPointer(ps); d.PS.BytecodeLength = ps->lpVtbl->GetBufferSize(ps);
         D3D12_RENDER_TARGET_BLEND_DESC* q = &d.BlendState.RenderTarget[0]; q->RenderTargetWriteMask = 7; q->BlendEnable = TRUE; q->SrcBlend = q->SrcBlendAlpha = D3D12_BLEND_ONE; q->DestBlend = q->DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA; q->BlendOp = q->BlendOpAlpha = D3D12_BLEND_OP_ADD;
         d.SampleMask = ~0u; d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID; d.RasterizerState.CullMode = D3D12_CULL_MODE_NONE; d.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE; d.NumRenderTargets = 1; d.RTVFormats[0] = s->fmt; d.SampleDesc.Count = 1;
         hr = g.dev->lpVtbl->CreateGraphicsPipelineState(g.dev, &d, &IID_ID3D12PipelineState, (void**)&s->pso);
     }
-    if (FAILED(hr)) fprintf(stderr, "[rain] %s: 0x%08lX %s\n", s->entry, (unsigned long)hr, err ? (const char*)err->lpVtbl->GetBufferPointer(err) : ""); else s->bad = 0;
+    (void)ev_long(s->name, s->entry, t0); if (FAILED(hr)) fprintf(stderr, "[rain] %s: 0x%08lX %s\n", s->entry, (unsigned long)hr, err ? (const char*)err->lpVtbl->GetBufferPointer(err) : ""); else s->bad = 0;
     if (vs) vs->lpVtbl->Release(vs); if (ps) ps->lpVtbl->Release(ps); if (err) err->lpVtbl->Release(err); return s->pso != NULL;
 }
 /* As ev_run, but over what is there: `count` quads (0: the whole picture) into `to`, w x h, which is a target already, for every view in hand */
@@ -142,10 +142,10 @@ static void rain_fall(ID3D12Resource* light, ID3D12Resource* depth)
     if (g_ev_replay && wx_live("rain.speed", 0.0f) != 0) for (u32 v = 0; v < views; v++) { const float s = wx_live("rain.speed", 0.0f) * g_rn_now.dt, *m = g_ev.f[v].view; float* o = g_ev.f[v].clip_last; for (int c = 0; c < 4; c++) o[12 + c] = g_ev.f[v].clip[12 + c] + s * (m[1] * g_ev.f[v].clip[c] + m[5] * g_ev.f[v].clip[4 + c] + m[9] * g_ev.f[v].clip[8 + c]); }      /* the bench: as if one drove */
     if (g_ev_replay && wx_live("rain.turn", 0.0f) != 0) for (u32 v = 0; v < views; v++) { const float w = wx_live("rain.turn", 0.0f) * g_rn_now.dt * 0.0174533f, co = cosf(w), si = sinf(w), *e = g_ev.f[v].eye, tx = e[0] - e[0] * co + e[1] * si, ty = e[1] - e[0] * si - e[1] * co; float* o = g_ev.f[v].clip_last; for (int c = 0; c < 4; c++) { const float a = o[c], b_ = o[4 + c]; o[c] = co * a + si * b_; o[4 + c] = co * b_ - si * a; o[12 + c] += tx * a + ty * b_; } }      /* and through a curve, degrees a second */
     float was[EV_VIEWS_RN][16]; for (u32 v = 0; v < views && v < EV_VIEWS_RN; v++) { memcpy(was[v], g_ev.f[v].clip_last, 64); rn_lean(&g_ev.f[v], wx_live("rain.lean", 0.35f)); }
-    ev_tex* const x[3] = { g_ab.there ? g_ab.t : NULL, g_rn_now.small_, g_rn_now.wet_t }; u[15] = g_rn_now.dt > 0 ? wx_live("rain.open", 0.034f) / g_rn_now.dt : 2; if (u[15] > 8) u[15] = 8;
-    static const struct { float side, wide; u32 drops; float bright; } box[3] = { { 44, 0.0080f, 3500, 0.75f }, { 130, 0.0150f, 8500, 0.60f }, { 340, 0.0400f, 8000, 0.40f } };      /* 12-30, the owner after a drive: "a bit too thick": half of the 40,000 there were */ const float bright = wx_live("rain.bright", 1.0f);
+    ev_tex* const x[3] = { g_ab.there ? g_ab.t : NULL, g_rn_now.small_, g_rn_now.wet_t }; u[15] = g_rn_now.dt > 0 ? wx_live("rain.open", 0.024f) / g_rn_now.dt : 2; if (u[15] > 8) u[15] = 8;
+    static const struct { float side, wide; u32 drops; float bright; } box[3] = { { 44, 0.0080f, 1400, 0.52f }, { 130, 0.0150f, 4250, 0.42f }, { 340, 0.0400f, 4000, 0.28f } };      /* 12-30, the owner after a drive: "a bit too thick": half of the 40,000 there were; after 1.1.8 "still way too heavy": half of that, fainter and shorter (rsx_rain.hlsl). At 150 feet a second they cover 1.4 (night) to 1.7 % (day) of the picture, it was 7 */ const float bright = wx_live("rain.bright", 1.0f);
     for (int k = 0; k < 3; k++) { u[32] = box[k].side; u[33] = box[k].wide; u[34] = (float)k; u[35] = box[k].bright * bright * begun; const u32 c = (u32)((float)box[k].drops * few * much); if (c) rn_draw(&g_rn[RN_DROP], light, (u32)d.Width, d.Height, x, 3, u, c); }
-    { const float all = views > 1 ? 56.0f : 88.0f; const u32 row = (u32)(all * sqrtf(wx_live("rain.splashes", 0.5f)) + .5f); u[34] = 0; u[35] = wx_live("rain.splash", 0.7f) * 0.8f; u[38] = (float)row; u[39] = 1.1f * all / (float)row;      /* as many as drops, on the same piece of ground */
+    { const float all = views > 1 ? 56.0f : 88.0f; const u32 row = (u32)(all * sqrtf(wx_live("rain.splashes", 0.3f)) + .5f); u[34] = 0; u[35] = wx_live("rain.splash", 0.5f) * 0.8f; u[38] = (float)row; u[39] = 1.1f * all / (float)row;      /* as many as drops, on the same piece of ground */
       if (g_ab.there) rn_draw(&g_rn[RN_SPLASH], light, (u32)d.Width, d.Height, x, 3, u, row * row); }
     for (u32 v = 0; v < views && v < EV_VIEWS_RN; v++) memcpy(g_ev.f[v].clip_last, was[v], 64);
     memcpy(g_ev.src, keep, sizeof keep); for (u32 i = 0; i < nb; i++) { const D3D12_RESOURCE_STATES t = b[i].Transition.StateBefore; b[i].Transition.StateBefore = b[i].Transition.StateAfter; b[i].Transition.StateAfter = t; } g.list->lpVtbl->ResourceBarrier(g.list, nb, b); if (g_gp.on > 0) ld_gp_mark(0xE00000F8u); g_ld_bind_epoch++;

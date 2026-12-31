@@ -2937,6 +2937,7 @@ static inline void ld_any_note(void)
 {
     const u32 n = ld_any_next(), at = g_ld_any_n++ & (LD_RECENT_DRAW_CAP - 1u); g_ld_any[at].list = g_ld_any_list; g_ld_any[at].nth = n; g_ld_any[at].pso = g_ld_any_pso; g_ld_any_nth = n + 1u;
 }
+#include "rsx_abilities.h"      /* the line about this Windows and this Direct3D; which specials' effects stand in a frame */
 static const char* ld_pass_name(const ID3D12PipelineState* p);      /* at the end of this file; NULL = none of those with a name */
 static void rc_take_list(ID3D12GraphicsCommandList* l);             /* rsx_root_check.h, tests only */
 static u32 ld_any_of(u32 list) { u32 n = 0; for (u32 i = 0; i < LD_RECENT_DRAW_CAP; i++) if (g_ld_any[i].list == list && g_ld_any[i].pso && g_ld_any[i].nth >= n) n = g_ld_any[i].nth + 1u; return n; }
@@ -3156,8 +3157,8 @@ static void ld_failed(const char* where, HRESULT hr)            /* comes back wh
     if (g.dev->lpVtbl->GetDeviceRemovedReason(g.dev) != S_OK) ld_device_gone(where, hr);
     g_lost.n++;
     if (g_lost.n <= 16u || (g_lost.n & (g_lost.n - 1u)) == 0)
-        fprintf(stderr, "[d3d-fail] %s hr=0x%08lX frame=%u: this frame is thrown away, the next one is drawn (%llu so far)\n",
-                where, (unsigned long)hr, g_ld_frames, g_lost.n);
+        fprintf(stderr, "[d3d-fail] %s hr=0x%08lX frame=%u: this frame is thrown away, the next one is drawn (%llu so far); the specials' own effects in it: %s\n",
+                where, (unsigned long)hr, g_ld_frames, g_lost.n, ld_own_now());
     ld_drain_info_queue(where);
 }
 /* A list that could not be closed is of no more use (its Reset fails too): a new one, closed, so that the Reset after it is as
@@ -9922,6 +9923,15 @@ static int zdepth_snapshot(u32 slot)
     return 1;
 }
 
+/* Three frames of sixty were refused: our own effects of the specials are taken out for the rest of this run, the title's hooks use its
+ * particles instead (each one's answer says so). One call of theirs that a Windows or a driver does not take would else hold the picture for as long as the effect is there. */
+static volatile LONG* const g_own_state[6] = { &g_storm.state, &g_skull.state, &g_quake.state, &g_hell.state, &g_pizza.state, &g_five.state }; static int g_own_off[6];
+static void ld_own_effects_back(void) { for (int i = 0; i < 6; i++) if (g_own_off[i]) { g_own_off[i] = 0; InterlockedExchange(g_own_state[i], 2); } }      /* tests only (LD_REFUSE_TEST) */
+static void ld_own_effects_off(void)
+{
+    LONG n = 0; for (int i = 0; i < 6; i++) if (InterlockedCompareExchange(g_own_state[i], 3, 2) == 2) { n++; g_own_off[i] = 1; }
+    if (n) fprintf(stderr, "[d3d-fail] frame %u: three frames of the last sixty were refused; the specials' own effects (%ld kinds) are left out from here on, particles instead\n", g_ld_frames, (long)n);
+}
 /* Everything handed over so far has come by (g_lost, above). When a part of it did not run, what it made or filled is made
  * again: a picture may never have been filled, or stand in the state it had before. What is kept in the state it was made in
  * (the surfaces, the depths, their windows) only has to be filled again. This frame is not shown. */
@@ -11617,6 +11627,18 @@ static u64 ld_fp_structural(const u8* fp_uc, u32 fp_size, u64 seed)
     memo[i].fp = f; memo[i].seed = seed; memo[i].n = fp_size; memo[i].out = v;
     return v;
 }
+/* The wall of lightning of ELECTRIC CAGE (title 0x00181A78, drawn by 0x0010E840 into the lit see-through picture at 0x1BE0000). The title draws it with depth writing on and puts the wall's own alpha in the place of the haze's
+ * share that stands there (alpha ONE / ZERO). So along every bolt the fog of the weather, the haze and all of Evil HD's light took the wall for the solid thing at that place: holes in the fog and flashes of light that jumped with
+ * the bolts, new in every picture (the owner, 12-30: "fog appears to flicker in cage match"). Here it is what one sees, light in the air: no depth, and the haze behind it stays. LD_CAGE_WALL_TEST=0: as the title has it. */
+static void ld_cage_wall(render_state_t* rs, const u8* fp_uc, u32 fp_size)
+{
+    if (!rs->depth_write || !rs->blend_enable || rs->alpha_ref_raw != 0x1F2Bu || rs->sf_rgb != 0x0302u || rs->sf_a != 1u || rs->df_rgb != 0x0303u || rs->df_a != 0u || !rs->rt_fp16) return;
+    static int on = -1; if (on < 0) { const char* e = getenv("LD_CAGE_WALL_TEST"); on = e ? atoi(e) : 1; }
+    const u64 prog = fp_uc ? ld_fp_structural(fp_uc, fp_size, LD_HASH_SEED) : 0;
+    if (on == 2) { static u64 had[32]; static u32 n; u32 k = 0; while (k < n && had[k] != prog) k++; if (k == n && n < 32u) { had[n++] = prog; rsx_dsp_surface sf; rsx_dsp_get_surface(&g.rsx, &sf); fprintf(stderr, "[cage-wall] program %016llX into %07X at frame %u\n", (unsigned long long)prog, sf.color_offset[0], g_ld_frames); fflush(stderr); } }
+    if (!on || prog != 0xCA33F8A855B65150ull) return;      /* the wall's own program, the same on both maps */
+    rs->depth_write = 0; rs->df_a = 0x0303u;
+}
 /* Whether the fragment program of the draw can read WPOS (same memo as ld_fp_units below). */
 static int ld_fp_reads_wpos(const u8* fp_uc, u32 fp_size)
 {
@@ -12266,6 +12288,7 @@ static ID3D12PipelineState* get_pso_impl(
 
     render_state_t rs;
     decode_render_state(&rs);
+    ld_cage_wall(&rs, fp_uc, fp_size);
     if (g_ld_acc_draw) {                        /* into the lights' own buffer, added up */
         rs.rt_fp16 = 1; rs.color_mask = 0x01010101u; rs.blend_enable = 1;
         rs.sf_rgb = rs.df_rgb = rs.sf_a = rs.df_a = 1u; rs.eq_rgb = rs.eq_a = 0x8006u;
@@ -18892,6 +18915,7 @@ static int ld_make_device(IDXGIFactory4** factory)
     }
 #endif
     ld_careful_open();
+    ld_say_abilities();
     ld_ck_open(); rc_open_device();
     D3D12_COMMAND_QUEUE_DESC qd = {0};
     g.dev->lpVtbl->CreateCommandQueue(g.dev, &qd, &IID_ID3D12CommandQueue, (void**)&g.queue);
@@ -20598,6 +20622,9 @@ void rsx_live_draw_present(u32 buffer_id)
             else ld_failed("Present", present_hr);
         }
         g_lost.row = shown ? 0u : g_lost.row + 1u;
+        if (g_lost.frame == g_ld_frames + 1u) {      /* a list of this frame was refused: the third of sixty frames? Not only three in a row: an effect that is not in every frame would start the row again each time */
+            static u32 at[3]; at[2] = at[1]; at[1] = at[0]; at[0] = g_ld_frames + 1u; if (at[2] && at[0] - at[2] < 60u) ld_own_effects_off();
+        }
         if (g_lost.row >= 600u) ld_device_gone("600 frames in a row", E_FAIL);
     }
 #if !defined(YZ_PERF_CLEAN)
@@ -21740,6 +21767,8 @@ static const char* ld_pass_name(const ID3D12PipelineState* p)
     for (int i = 0; i < QKD_PSOS; i++) if (p == g_quake.pso[i]) { snprintf(s, sizeof s, "quake %d", i); return s; }
     for (int i = 0; i < RDD_PSOS; i++) if (p == g_hell.riders[i]) { snprintf(s, sizeof s, "riders %d", i); return s; }
     for (int i = 0; i < MKD_PSOS; i++) if (p == g_hell.marks[i]) { snprintf(s, sizeof s, "mark %d", i); return s; }
+    for (int i = 0; i < PZD_PSOS; i++) if (p == g_pizza.pso[i]) { snprintf(s, sizeof s, "pizza %d", i); return s; }
+    for (u32 i = 0; i < sizeof g_five.pso / sizeof g_five.pso[0]; i++) if (p == g_five.pso[i]) { snprintf(s, sizeof s, "five %u", i); return s; }
     for (int i = 0; i < 4; i++) if (p == g_sblit_pso[i].pso) return "ld_scaled_blit";
     for (int i = 0; i < 3; i++) if (p == g_lay_pipe.pso[i]) return "window layers"; else if (p == g_perf.pso[i]) return "performance display";
     return p == g_ovl_gpu.pso ? "overlay" : p == g_late.pso ? "late depth" : NULL;

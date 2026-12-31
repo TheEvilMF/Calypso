@@ -5,8 +5,17 @@
  *   scores    a record of 3BCh has a list by opponent inside it (+C8, 14h each); that list is in a block of its own, one for the rows of the people, one for the two of the sides
  *   vehicles  16 pointers by place were cleared as four blocks of 16 bytes: 16 and 17 need two words more
  * The pager has 18 slots for loaded cars (it had 16). The match's own memory has no room for the two more: 2.5 MB and 7 MB of video memory are free in a common match, in a nuke match 0.4 and 2.9, and a slot takes 1.1 and 2.5.
- * They come from the title's "global" memory (26 MB are free there, always), once, and are used again in every match. Pictures and vertices may lie in it: all of it is mapped for the graphics chip.
+ * They come from the title's "global" memory (26 MB are free there, always), once, and are used again in every match: the main part. The pictures do not: a car's file says of each of them "in the video memory", with nothing but
+ * the offset. In 1.1.8 they lay in the global memory, too, and the paint mixed for these cars (6BCCF4 takes the offset for one in the video memory) went over what the map has there: 1.4 MB for each car. Where that was pictures, the map or
+ * another car had wrong ones; where it was vertices and lists of corners (Dead Man's Crossing), black lines went across the whole picture. The two cars themselves kept the disc's paint. So their pictures lie at the end of the video memory, in
+ * the 7 MB between the 249 the title knows of and the 256 there are (TM_E18_VIDEO; its offsets: tm_a2o_fast in hle_extra.cpp). Should anybody else ever use that end, it is said once and they come from the match's own video memory.
  * Addresses: 1.06. */
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -95,17 +104,49 @@ namespace {
 constexpr uint32_t SLOT_MAIN = 0x119999u, SLOT_VIDEO = 0x280000u, SLOT_ALIGN = 0x1000u;      /* as the title's slots of the other cars */
 constexpr uint32_t up(uint32_t n) { return (n + SLOT_ALIGN - 1) & ~(SLOT_ALIGN - 1); }
 bool more(ppu_context* ctx) { return (uint32_t)ctx->gpr[25] - WAS < TM_DRIVERS - WAS; }
+constexpr uint32_t VIDEO_USED = TM_E18_VIDEO + (TM_DRIVERS - WAS) * up(SLOT_VIDEO); static_assert(VIDEO_USED < TM_E18_VIDEO_END);
+std::atomic<bool> s_video_ours, s_video_lost; bool s_video_asked;      /* the end of the video memory: used by these slots; somebody else was there; what the title was asked for this slot is the whole of it */
+void video_lost(const char* how, uint32_t at) { if (!s_video_lost.exchange(true)) { fprintf(stderr, "[18 cars] !! somebody else %s the end of the video memory (0x%08X): the last cars get the match's own\n", how, at); fflush(stderr); } }
+/* Asked once for each slot of a new match. Before the first car ever: nothing may have been written there. Later: nothing behind the two slots. */
+bool video_end()
+{
+    if (s_video_lost) return false;
+    uint32_t from = VIDEO_USED;
+    if (!s_video_ours) {
+        from = TM_E18_VIDEO;
+#ifdef _WIN32
+        if (!VirtualAlloc(vm_base + TM_E18_VIDEO, TM_E18_VIDEO_END - TM_E18_VIDEO, MEM_COMMIT, PAGE_READWRITE)) { video_lost("has", TM_E18_VIDEO); return false; }      /* at once: files are read straight into it */
+#endif
+    }
+    for (uint32_t a = from; a < TM_E18_VIDEO_END; a += 8u) if (*(const uint64_t*)(vm_base + a)) { video_lost("writes to", a); return false; }
+    return s_video_ours = true;
+}
 uint32_t block(ppu_context* ctx, bool video)
 {
-    static uint32_t s_at; constexpr uint32_t ONE = up(SLOT_MAIN) + up(SLOT_VIDEO);
+    static uint32_t s_at; constexpr uint32_t ONE = up(SLOT_MAIN); if (video) return TM_E18_VIDEO + ((uint32_t)ctx->gpr[25] - WAS) * up(SLOT_VIDEO);
     if (!s_at) { Frame f(ctx); s_at = f.call(0x004ED728u, 0x017DFC90u, (TM_DRIVERS - WAS) * ONE, SLOT_ALIGN, 0x00C9D5F8u, 18u); fprintf(stderr, "[18 cars] memory for %u more cars at 0x%08X\n", TM_DRIVERS - WAS, s_at); fflush(stderr); }
-    return s_at + ((uint32_t)ctx->gpr[25] - WAS) * ONE + (video ? up(SLOT_MAIN) : 0u);
+    return s_at + ((uint32_t)ctx->gpr[25] - WAS) * ONE;
 }
 }
-void tm_e18_slot_ask_main(ppu_context* ctx) { if (more(ctx)) ctx->gpr[4] = 16u; }
-void tm_e18_slot_ask_video(ppu_context* ctx) { if (more(ctx)) ctx->gpr[4] = 16u; }
+/* Rooms have 16 at most (TM_ROOM): the list of places for loaded cars ends at the 16th, as on the console, before anything is asked for the two behind it. r31: the list, +18h how many, read again after each; r24: this
+ * place, +4 the next one. The list is made anew for every match, and as many orders as it has places right after it (001DC3B4). What was begun of the two is 410h each, in no list, and goes with the match's memory. */
+void tm_e18_slot_ask_main(ppu_context* ctx)
+{
+    const uint32_t list = (uint32_t)ctx->gpr[31], place = (uint32_t)ctx->gpr[24];
+    if ((uint32_t)ctx->gpr[25] == TM_ROOM - 1u && vm_read32(list + 0x18u) > TM_ROOM) { vm_write32(list + 0x18u, TM_ROOM); vm_write32(place + 4u, 0); }
+    if (more(ctx)) ctx->gpr[4] = 16u;
+}
+void tm_e18_slot_ask_video(ppu_context* ctx) { if (more(ctx) && !(s_video_asked = !video_end())) ctx->gpr[4] = 16u; }
 void tm_e18_slot_main(ppu_context* ctx) { if (more(ctx)) ctx->gpr[4] = block(ctx, false); }
-void tm_e18_slot_video(ppu_context* ctx) { if (more(ctx)) ctx->gpr[4] = block(ctx, true); }
+void tm_e18_slot_video(ppu_context* ctx)
+{
+    if (!more(ctx)) return;
+    if (!s_video_asked || !(uint32_t)ctx->gpr[4]) { ctx->gpr[4] = block(ctx, true); s_video_ours = true; }      /* the match has none left: better there than at address 0 */
+    const uint32_t slot = (uint32_t)ctx->gpr[25], at = (uint32_t)ctx->gpr[4]; static uint32_t said[TM_DRIVERS - WAS]; if (said[slot - WAS] == at) return; said[slot - WAS] = at;
+    fprintf(stderr, at >= 0xC0000000u && at < TM_E18_VIDEO_END ? "[18 cars] slot %u: pictures at 0x%08X\n" : "[18 cars] !! slot %u: pictures at 0x%08X, that is not the video memory\n", slot, at); fflush(stderr);
+}
+/* cellGcmAddressToOffset is asked about the end of the video memory (hle_extra.cpp). false: that is none of ours */
+bool tm_e18_video_offset(uint32_t at) { if (s_video_ours && at < VIDEO_USED) return true; video_lost("asks for", at); return false; }
 
 /* 002A92C4 (the host gives a late one his side) writes it down at 01652030 as well, a word for each of 16 places with other things right behind; 16 and 17 have it in their player's record only. The title's store goes elsewhere (tools/eighteen.txt). */
 namespace { void side(uint32_t at, uint32_t is) { if (at >= 0x01652030u && at < 0x01652070u) vm_write32(at, is); } }

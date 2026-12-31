@@ -38,7 +38,7 @@ static void evr_run(int stage)
         ev_live("ref.car", 0.5f), ev_live("ref.open", 0.16f), ev_live("ref.bump", 25.0f), ev_live("ref.lack", 0.15f), ev_live("ref.sky", 2.0f), 0, ev_live("ref.lamps", 7.0f), ev_live("ref.pale", 1.1f),
         ev_live("ref.wet", 0.6f), ev_live("ref.most", 0.06f), ev_live("ref.fade", 60.0f), ev_live("ref.glow", 0.4f),
         ev_live("ref.even", 0.45f), ev_live("ref.own", 1.0f), ev_live("ref.even.to", 0.035f), ev_live("ref.hold", 1.0f), 1.0f - expf(-evr_ms() / ev_live("ref.hold.ms", 1000.0f)), ev_live("ref.hold.least", 0.75f), ev_live("ref.dark.least", 0.4f), g_evr_ao ? 1.0f : 0.0f,
-        ev_live("ref.dark.added", 0.85f), ev_live("ref.day.grey", 0.92f), ev_live("ref.shade", 0.05f), ev_live("ref.night", 1.6f), ev_live("ref.paint", 1.6f), 0 /* SNOW, below */, wx_wet() ? ev_live("ref.rain", 1.0f) : 0.0f, g_wx.kind || g_wx.hour ? ev_live("ref.flat", 1.0f) : 0.0f };
+        ev_live("ref.dark.added", 0.85f), ev_live("ref.day.grey", 0.92f), ev_live("ref.shade", 0.05f), ev_live("ref.night", 1.6f), ev_live("ref.paint", 1.6f), 0 /* SNOW, below */, wx_wet() ? ev_live("ref.rain", 1.0f) : 0.0f, g_wx.kind || g_wx.hour ? ev_live("ref.flat", 1.0f) : 0.0f, ev_live("ref.wall", 1.0f) };
     if (!g_evr_contact) u[5] = u[7] = u[17] = 0.0f;
     ev_tex* fog = ev_get("ref fog", w, h, DXGI_FORMAT_R8_UNORM); if (!fog) return;
     if (stage == EV_RESOLVE) { if (g_ev.src[EV_T_P] && ev_run(&g_evr[EVR_FOG], &fog, 1, NULL, 0, u, EVR_U)) g_evr_fogged = g_ld_frames; return; }

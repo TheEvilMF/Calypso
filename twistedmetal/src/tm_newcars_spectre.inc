@@ -39,7 +39,7 @@ struct SpeGhost {      /* a ghost of his car */
 struct SpeTrack { V3 p[24], s[24]; int n; float age, rest; };      /* the way of the tires on the road, the newest first, and to the side there */
 struct Spe {
     uint32_t v; int said; SpeGhost g; SpeTrack track; float wait /* until the ghost comes out */; bool starts, rides; float ride, there /* 1 he is solid */, want, clap, top; uint32_t had /* by player: he has gone through them */, next[4]; int nnext; float hold, clear;
-    uint32_t body /* a second picture of his car, while the renderer has no ghosts of its own */, light[2], tone, hull /* his body while it meets no car */; float flash; V3 flash_at; bool mist, hid; uint8_t views[3] /* in which views he and the two in him were drawn before we hid them; 0: not hidden */;
+    uint32_t body /* a second picture of his car, while the renderer has no ghosts of its own */, light[2], tone; float flash; V3 flash_at; bool mist, hid; uint8_t views[3] /* in which views he and the two in him were drawn before we hid them; 0: not hidden */;
     bool bare, plain;      /* the renderer has no room for his own ghost (then half of him stays to be seen), for the one that hunts */
     uint32_t him; float out, along, watch, swing; bool sees; float room, close, looks, nigh;      /* whose car the ghost is in; the view of who drives him: with the ghost that leaves him, with himself as the ghost, to the one who is hit (0..1 each); where that one is, radians to the left of straight ahead; is he to be seen at all; so far it may turn before a wall is in the way, and so much of its distance is free there; until it looks again; the distance now */
 } s_spe[SLOTS];
@@ -230,19 +230,23 @@ void spe_tracks(Game& f, SpeTrack& t, V3 at, V3 x, bool on, float d)
  * are used by nobody). That kind meets all that a car meets, but no car and no other ghost: several of him at once are no question, and no other body is touched. `passes` alone (points of contact that count for nothing) did not
  * do it: the two cars still threw each other over (seen online). */
 constexpr uint32_t SPE_MEETS = 30, SPE_PHYSICS = 0x11C9264u, SPE_FILTER = 0xEF8940u /* what the first word of the filter says */;
-void spe_unmet(Game& f, Spe& q, bool on)
+/* The way back must not fail once: until 1.1.8 it was left out while his body was not in the world (rd(b + 8) is 0: he dies, he comes back, a truck has him), the body kept the number, and nobody could ram him for the rest of
+ * the match; no later ride mended it, for it began with a number that was not a car's. Now the number goes back whether the body is in the world or not (it is asked for when the body comes in), and spe_solid_all looks at every picture. */
+void spe_meets(Game& f, uint32_t b, uint32_t kind)      /* the engine sorts his pairs anew, as in pass_by */
+{ const uint32_t w = rd(SPE_PHYSICS); wr(b + B_MEETS, (rd(b + B_MEETS) & ~31u) | kind); if (w && rd(b + 8)) { f.go(0x115A74u, { SPE_PHYSICS }); f.go(0xB434B8u, { w, b, 0, 1 }); f.go(0x115A60u, { SPE_PHYSICS }); } }
+bool spe_unmet(Game& f, Spe& q, bool on)      /* has it changed? */
 {
-    const uint32_t b = q.v ? rigid(q.v) : 0, w = rd(SPE_PHYSICS); if (!on && !q.hull) return; if (!b || !w || !rd(b + 8)) { if (!on) q.hull = 0; return; }
-    const uint32_t is = rd(b + B_MEETS); if (on ? (is & 31u) != ALL_CARS : (q.hull != b || (is & 31u) != SPE_MEETS)) { if (!on) q.hull = 0; return; }
-    if (on) { const uint32_t t = rd(w + 0x7C); if (!t || rd(t) != SPE_FILTER) return; const uint32_t row = rd(t + 0x34 + 4 * ALL_CARS) & ~(1u << ALL_CARS | 1u << SPE_MEETS); wr(t + 0x34 + 4 * SPE_MEETS, row); for (uint32_t i = 0; i < 32; i++) if (i != SPE_MEETS) { const uint32_t at = t + 0x34 + 4 * i, r = rd(at), want = (r & ~(1u << SPE_MEETS)) | (row >> i & 1u) << SPE_MEETS; if (r != want) wr(at, want); } }
-    wr(b + B_MEETS, (is & ~31u) | (on ? SPE_MEETS : ALL_CARS)); q.hull = on ? b : 0; f.go(0x115A74u, { SPE_PHYSICS }); f.go(0xB434B8u, { w, b, 0, 1 }); f.go(0x115A60u, { SPE_PHYSICS });      /* the engine sorts his pairs anew, as in pass_by */
+    const uint32_t b = q.v ? rigid(q.v) : 0, w = rd(SPE_PHYSICS); if (!b) return false; const uint32_t is = rd(b + B_MEETS) & 31u; if (!on) { if (is != SPE_MEETS) return false; spe_meets(f, b, ALL_CARS); return true; }
+    if (!w || !rd(b + 8) || is != ALL_CARS) return false;
+    const uint32_t t = rd(w + 0x7C); if (!t || rd(t) != SPE_FILTER) return false; const uint32_t row = rd(t + 0x34 + 4 * ALL_CARS) & ~(1u << ALL_CARS | 1u << SPE_MEETS); wr(t + 0x34 + 4 * SPE_MEETS, row); for (uint32_t i = 0; i < 32; i++) if (i != SPE_MEETS) { const uint32_t at = t + 0x34 + 4 * i, r = rd(at), want = (r & ~(1u << SPE_MEETS)) | (row >> i & 1u) << SPE_MEETS; if (r != want) wr(at, want); }
+    spe_meets(f, b, SPE_MEETS); return true;
 }
 /* ---- he himself as the ghost ---- */
 constexpr uint32_t SPE_TOP = 0x59F0 + 0xFF0;      /* his top speed, miles an hour (handling.md) */
 void spe_faster(Spe& q, bool on) { const uint32_t v = q.v; if (!own(v) || !on_wheels(v)) return; const float is = rf(v + SPE_TOP); if (on) { if (q.top > 0 || !(is > 20 && is < 400)) return; q.top = is; wf(v + SPE_TOP, is * SPE_RIDE_QUICK); } else { if (q.top > 0 && std::fabs(is - q.top * SPE_RIDE_QUICK) < .5f) wf(v + SPE_TOP, q.top); q.top = 0; } }
 void spe_solid(Game& f, Special& s, Spe& q)      /* the end of the ride, with a clap */
 {
-    if (!q.rides) return; q.rides = false; q.want = 1; const uint32_t v = s.veh, o = body(v); spe_faster(q, false); spe_unmet(f, q, false); if (!o) return; hush(f, o + 0x40); for (uint32_t i = 0; i < 4; i++) ended(f, s, i); if (alive(v)) vm_write8(o + SPE_O_IS, (uint8_t)(vm_read8(o + SPE_O_IS) | 0x40u)); else { q.there = 1; spe_see(q, 1); return; }
+    if (q.v && rigid(q.v) && !rd(rigid(q.v) + 8)) tell("player %u: the ride ends while his body is not in the world (until 1.1.8 he stayed a ghost)", player(q.v)); spe_unmet(f, q, false); if (!q.rides) return; q.rides = false; q.want = 1; const uint32_t v = s.veh, o = body(v); spe_faster(q, false); if (!o) return; hush(f, o + 0x40); for (uint32_t i = 0; i < 4; i++) ended(f, s, i); if (alive(v)) vm_write8(o + SPE_O_IS, (uint8_t)(vm_read8(o + SPE_O_IS) | 0x40u)); else { q.there = 1; spe_see(q, 1); return; }
     const V3 at = place(v); q.clap = .001f; q.there = std::fmax(q.there, .5f); bang(f, v, storm_sound(BLOW), at, 1, .1f); bang(f, v, A_THUMP, at, .9f, .5f); spe_burst(f, v, at, up(v).z > .6f ? up(v) : V3{ 0, 0, 1 }, 15, player(v) * 31u + 7u); q.flash = .7f; q.flash_at = at + V3{ 0, 0, 6 }; shake(f, v, .3f);
 }
 bool spe_overlaps(uint32_t a, uint32_t b, float share, float step)      /* does the box of b stand in his? share: of the sizes; step: how far he has gone since the last picture */
@@ -258,6 +262,7 @@ void spe_through(Game& f, Special& s, Spe& q, uint32_t v)      /* 30 points, fro
 }
 void spe_rides(Game& f, Special& s, Spe& q, float d)
 {
+    if (!q.rides) { done(f, s); return; }      /* forgotten in the middle of it (he got new weapons): it is over */
     const uint32_t v = s.veh, o = body(v); q.ride += d; const float t = q.ride; vm_write8(o + SPE_O_IS, (uint8_t)(vm_read8(o + SPE_O_IS) & ~0x40u));      /* the title's own shots ask this bit: they fly through him */
     spe_unmet(f, q, true); const bool late = t >= SPE_RIDE_FLICKERS; q.want = late && std::fmod((t - SPE_RIDE_FLICKERS) * 9, 1.f) < .45f ? .75f : 0;
     if (!own(v)) { if (t > SPE_RIDE_TIME + SPE_RIDE_MOST + 2) done(f, s); return; } const uint32_t pad = rd(v + V_PAD);
@@ -332,8 +337,20 @@ void spe_drawn(Game& f, Special& s)      /* he has been drawn: how much of him i
     if (q.g.is) { SpeGhost& g = q.g; const uint32_t v = g.host ? object(f, g.host) : 0; if (v && alive(v)) { if (g.is == SPE_SITS) spe_sits(g, v); else if (g.is == SPE_FALLS) spe_falls(g, v); } spe_body(f, q.body, body(s.veh), g, .5f * g.there, q.plain); } else if (q.body) spe_no_body(f, q.body);
 }
 bool spe_passes(const Special& s) { const Spe& q = spe_of(s); return q.rides && !s.over; }      /* no hit, no ram, no touch by a car */
+/* Once a picture: nobody is a ghost whose ride does not run, whatever ended it. The line in the log says that the way back above has missed a case. */
+void spe_solid_all(Game& f)
+{
+    if (s_log) for (auto& s : s_all) if (s.veh && s.car == SPECTRE && find(s.veh)) {      /* only in our tests: whatever changes in what others meet of him */
+        static uint32_t was[SLOTS]; const uint32_t b = rigid(s.veh), o = body(s.veh), is = (b ? rd(b + B_MEETS) & 31u : 31u) | (b && rd(b + 8) ? 32u : 0) | (o && vm_read8(o + SPE_O_IS) & 0x40u ? 64u : 0) | (alive(s.veh) ? 128u : 0) | (spe_of(s).rides ? 256u : 0) | 512u; uint32_t& w = was[slot_of(s)];
+        if (is != w) tell("Spectre of player %u: number %u, %s, shots %s him, %s%s, state %02X", player(s.veh), is & 31u, is & 32u ? "in the world" : "NOT in the world", is & 64u ? "meet" : "pass", is & 128u ? "alive" : "a wreck", is & 256u ? ", rides" : "", s.st); w = is; }
+    for (auto& s : s_all) if (s.veh && s.car == SPECTRE) { Spe& q = spe_of(s); if (q.rides && (s.over || s.st < SPE_RIDE || s.st > SPE_THROUGH || !find(s.veh))) spe_solid(f, s, q); }
+    each_car([&](uint32_t v) {
+        const uint32_t b = rigid(v); if (!b || (rd(b + B_MEETS) & 31u) != SPE_MEETS) return; const Special* s = find(v); if (s && s->car == SPECTRE && spe_of(*s).rides) return;
+        static int said; if (said++ < 20) fprintf(stderr, "[newcars] the car of player %u was still a ghost without a ride (state %02X, %s, %s): solid again\n", player(v), s ? s->st : 0, alive(v) ? "alive" : "a wreck", rd(b + 8) ? "in the world" : "not in the world"); spe_meets(f, b, ALL_CARS); });
+}
 void spe_on(Game& f, float d)
 {
+    spe_solid_all(f);
     for (auto& t : s_spe_star) if (t.size && (t.t += d) > 1.6f) t = SpeStar{};
     for (auto& c : s_spe_chill) if (c.v) {
         c.t += d; const uint32_t o = body(c.v); if (c.t >= c.last || !o || !alive(c.v)) { spe_thaws(c); continue; } if (c.lamps && c.t >= c.dark) spe_lamps(c, false);

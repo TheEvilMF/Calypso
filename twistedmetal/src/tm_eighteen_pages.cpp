@@ -182,20 +182,22 @@ void func_00455450(ppu_context* ctx)      /* (page): the list of the people in t
 }
 
 #if TM_E18_DOORS
-void func_00432E44(ppu_context* ctx)      /* (page, factory): MAX. PLAYERS with 0 to 16; 17 and 18 behind them. Its texts are read from behind the page now (0044F87C, 0043D408) */
+void func_00432E44(ppu_context* ctx)      /* (page, factory): MAX. PLAYERS with 0 to 16, and what a room may have beyond them (nothing: TM_ROOM). Its texts are read from behind the page now (0044F87C, 0043D408), 19 of them */
 {
     const uint32_t page = (uint32_t)ctx->gpr[3], factory = (uint32_t)ctx->gpr[4]; func_00432E44_lifted(ctx); drain(ctx); words(); Frame f(ctx, 0x500u);
     for (uint32_t i = 0; i <= WAS; i++) vm_write32(page + R_TEXTS_NEW + 4u * i, vm_read32(page + R_TEXTS + 4u * i));
-    for (uint32_t i = 0; i < DRIVERS - WAS; i++) { const uint32_t text = i ? T_18 : T_17; vm_write32(page + R_TEXTS_NEW + 4u * (WAS + 1u + i), text);
+    for (uint32_t i = 0; i < DRIVERS - WAS; i++) { const uint32_t n = WAS + 1u + i, text = n > TM_ROOM ? vm_read32(page + R_TEXTS + 4u * WAS) : i ? T_18 : T_17; vm_write32(page + R_TEXTS_NEW + 4u * n, text); if (n > TM_ROOM) continue;
         f.call(0x005F1874u, vm_read32(page + R_LIST), f.call(0x005F7F54u, factory, vm_read16(page + 0xA94u) + 0x28u, vm_read16(page + 0xA96u), text)); }
 }
 #if TM_E18_DOORS >= 2      /* the first game code of 12-29 (1) has not got this door */
-/* (page): MAX. PLAYERS and the kept places (health trucks) hold each other below 18 now (0043D720..7F0). A room of 16 stays what it was: no truck, and a truck asked for makes it 15 people. */
+/* (page): MAX. PLAYERS and the kept places (health trucks) hold each other below 18 in the game code (0043D720..7F0), below 16 on the console. Here, before it looks, what the console's own code did: the one that was changed
+ * stays, the other one makes room. A room of 16 has no truck, and a truck asked for makes it 15 people. */
 void func_0043D408(ppu_context* ctx)
 {
     const uint32_t page = (uint32_t)ctx->gpr[3], list = vm_read32(page + R_LIST), kept = vm_read32(page + 0x468u);
-    if (list && kept) { const int32_t most = (int8_t)vm_read8(list + 0x30u), trucks = (int8_t)vm_read8(kept + 0x30u);
-        if (most == (int32_t)WAS && trucks > 0 && trucks < 5) { Frame f(ctx, 0x500u); if (most != (int32_t)vm_read32(page + 0x1F08u)) f.call(0x005F1DB8u, kept, 0u); else f.call(0x005F1DB8u, list, WAS - (uint32_t)trucks); } }
+    if (list && kept) { constexpr int32_t ALL = (int32_t)TM_ROOM; const auto is = [](uint32_t l) { return (int32_t)(int8_t)vm_read8(l + 0x30u); }; Frame f(ctx, 0x500u); if (is(list) > ALL) f.call(0x005F1DB8u, list, TM_ROOM);
+        const int32_t most = is(list); if (most != (int32_t)vm_read32(page + 0x1F08u) && is(kept) > 0 && most + is(kept) > ALL && ALL - most < 5) f.call(0x005F1DB8u, kept, (uint32_t)(ALL - most));
+        const int32_t trucks = is(kept); if (trucks != (int32_t)vm_read32(page + 0x1F10u) && trucks > 0 && trucks < 5 && most + trucks > ALL) f.call(0x005F1DB8u, list, (uint32_t)(ALL - trucks)); }
     ctx->gpr[3] = page; func_0043D408_lifted(ctx);
 }
 #endif

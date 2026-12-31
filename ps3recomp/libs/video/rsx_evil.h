@@ -26,7 +26,7 @@ typedef struct {                                        /* as cbuffer ev_frame *
     float clip[16], world_of[16], clip_last[16], view[16], eye[4], rect[4], size[4], nearfar[4], time[4], sun[4], suncol[4], fog[4], fogp[4][4], cas[4][4][4], casr[4][4]; u32 still[4]; float u[16][4], nlamp[4], lamps[EV_LAMPS * 3][4], nfire[4], fire[EV_FIRES][4], nbox[4], box[EV_BOXES * 4][4];
 } ev_cb;
 typedef char ev_cb_fits[sizeof(ev_cb) <= EV_CB ? 1 : -1];
-typedef struct { ID3D12Resource* r; D3D12_RESOURCE_STATES state; u32 w, h, rtv; DXGI_FORMAT fmt; char name[24]; } ev_tex;      /* a picture of our own */
+typedef struct { ID3D12Resource* r; D3D12_RESOURCE_STATES state; u32 w, h, rtv; DXGI_FORMAT fmt; char name[24]; u32 again; } ev_tex;      /* a picture of our own */
 /* A pass: entry of text (or of the file LD_EVIL_SHADERS\<name>.hlsl when there is one: read again as it changes). cs: a compute shader. blend: 0 written over, 1 added, 2 multiplied */
 typedef struct { const char *name, *text; size_t len; const char* entry; int cs; DXGI_FORMAT fmt; int blend; ID3D12PipelineState* pso; int bad; FILETIME when; } ev_pass;
 typedef struct { const char* name; void (*run)(int stage); int on; } ev_part;      /* run is called at every stage that comes */
@@ -105,16 +105,23 @@ static ev_tex* ev_get(const char* name, u32 w, u32 h, DXGI_FORMAT fmt)
     ev_tex* t = NULL; for (u32 i = 0; i < g_ev.n_pool && !t; i++) if (!strcmp(g_ev.pool[i].name, name)) t = &g_ev.pool[i];
     if (!t) { if (g_ev.n_pool == EV_POOL) return NULL; t = &g_ev.pool[g_ev.n_pool++]; memset(t, 0, sizeof *t); snprintf(t->name, sizeof t->name, "%s", name); }
     if (t->r && t->w == w && t->h == h && t->fmt == fmt) return t;
+    if (t->again && (s32)(GetTickCount() - t->again) < 0) return NULL;      /* there was no room a moment ago: asked again after a second, not at every call of every picture */
     if (t->r) { retire_texture(t->r); t->r = NULL; }
     D3D12_HEAP_PROPERTIES hp = {0}; hp.Type = D3D12_HEAP_TYPE_DEFAULT; D3D12_RESOURCE_DESC rd = {0};
     rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = w; rd.Height = h; rd.DepthOrArraySize = 1; rd.MipLevels = 1; rd.Format = fmt; rd.SampleDesc.Count = 1; rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     const HRESULT hr = g.dev->lpVtbl->CreateCommittedResource(g.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, NULL, &IID_ID3D12Resource, (void**)&t->r);
-    if (FAILED(hr)) { t->r = NULL; static int said; if (!said++) fprintf(stderr, "[evil2] no room for %s (%ux%u): 0x%08lX\n", name, w, h, (unsigned long)hr); return NULL; }
-    t->w = w; t->h = h; t->fmt = fmt; t->state = D3D12_RESOURCE_STATE_COMMON; return t;
+    if (FAILED(hr)) { t->r = NULL; t->again = (GetTickCount() + 1000u) | 1u; static int said; if (!said++) fprintf(stderr, "[evil2] no room for %s (%ux%u): 0x%08lX\n", name, w, h, (unsigned long)hr); return NULL; }
+    t->w = w; t->h = h; t->fmt = fmt; t->state = D3D12_RESOURCE_STATE_COMMON; t->again = 0; return t;
 }
 enum { EV_READ = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE };
 static void ev_turn(ev_tex* t, D3D12_RESOURCE_STATES to) { if (t->state != to) { const D3D12_RESOURCE_BARRIER b = ld_turn(t->r, t->state, to); g.list->lpVtbl->ResourceBarrier(g.list, 1, &b); t->state = to; } }
 
+/* How long the driver took for a pipeline, said when a player could have felt it: it stands in no other number of the log (12-30: one such call held a match for 57 s, and [hitch] said "pipelines 0"). at 0: the time now */
+static double ev_long(const char* of, const char* entry, double at)
+{
+    LARGE_INTEGER f, t; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t); const double now = 1000.0 * (double)t.QuadPart / (double)f.QuadPart;
+    if (at > 0 && now - at > 20) fprintf(stderr, "[weather] pipeline %s %s took %.0f ms, %s\n", of, entry, now - at, g_wx.play ? "IN THE MATCH" : "while it loads"); return now;
+}
 /* The shader's code, ours or the one that lies in the folder of the live texts. 1: there is a pipeline */
 static int ev_ready(ev_pass* s)
 {
@@ -125,7 +132,7 @@ static int ev_ready(ev_pass* s)
     if (!newer) { if (s->pso) return 1; if (s->bad) return 0; }
     size_t n = s->len; const char* text = s->text;
     if (there) { FILE* f = fopen(fn, "rb"); if (f) { fseek(f, 0, SEEK_END); n = (size_t)ftell(f); rewind(f); own = malloc(n + 1); n = own ? fread(own, 1, n, f) : 0; fclose(f); if (own) { own[n] = 0; text = own; } } s->when = a.ftLastWriteTime; }
-    s->bad = 1; if (!text) { free(own); return s->pso != NULL; }
+    s->bad = 1; if (!text) { free(own); return s->pso != NULL; } const double t0 = ev_long(0, 0, 0);
     const size_t hl = sizeof g_ev_head - 1; char* all = malloc(hl + n); ID3DBlob *b = NULL, *vs = NULL, *err = NULL; ID3D12PipelineState* o = NULL; HRESULT hr = E_OUTOFMEMORY;
     if (all) { memcpy(all, g_ev_head, hl); memcpy(all + hl, text, n); hr = ld_compile(all, hl + n, s->name, NULL, NULL, s->entry, s->cs ? "cs_5_0" : "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &err); }
     if (SUCCEEDED(hr) && s->cs) {
@@ -139,7 +146,7 @@ static int ev_ready(ev_pass* s)
         d.SampleMask = ~0u; d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID; d.RasterizerState.CullMode = D3D12_CULL_MODE_NONE; d.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE; d.NumRenderTargets = 1; d.RTVFormats[0] = s->fmt; d.SampleDesc.Count = 1;
         hr = g.dev->lpVtbl->CreateGraphicsPipelineState(g.dev, &d, &IID_ID3D12PipelineState, (void**)&o);
     }
-    if (FAILED(hr)) fprintf(stderr, "[evil2] %s %s: 0x%08lX %s\n", s->name, s->entry, (unsigned long)hr, err ? (const char*)err->lpVtbl->GetBufferPointer(err) : "");
+    (void)ev_long(s->name, s->entry, t0); if (FAILED(hr)) fprintf(stderr, "[evil2] %s %s: 0x%08lX %s\n", s->name, s->entry, (unsigned long)hr, err ? (const char*)err->lpVtbl->GetBufferPointer(err) : "");
     else { if (s->pso) { ld_flush(LD_FLUSH_READBACK); s->pso->lpVtbl->Release(s->pso); fprintf(stderr, "[evil2] %s %s: new text taken\n", s->name, s->entry); } s->pso = o; s->bad = 0; }
     if (b) b->lpVtbl->Release(b); if (vs) vs->lpVtbl->Release(vs); if (err) err->lpVtbl->Release(err); free(all); free(own);
     return s->pso != NULL;

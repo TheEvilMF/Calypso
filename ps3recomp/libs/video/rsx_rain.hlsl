@@ -132,7 +132,11 @@ float4 ps_over(ev_v v) : SV_Target {
     if (thing && n.z > 0.5 && dist < 90) { const float2 q = w.xy * 9.0; const float t = T * 15, h = h1(floor(q) + floor(t) * 7.0); const float2 z = frac(q) - 0.5; const float l = length(z); c += step(0.972, h) * (smoothstep(0.22, 0.02, l) + 0.5 * exp(-(l - 0.36) * (l - 0.36) * 260)) * (SKY * 0.75 + AMB * 0.25) * k.x * saturate(1.2 - dist / 60); }      /* drops that burst on a car */
     return float4(c, was.a); }
 
-/* ================ the falling rain. Behind the upscaler, into the picture of the finished size: nothing smears it, and it is as fine as the screen ================ */
+/* ================ the falling rain. Behind the upscaler, into the picture of the finished size: nothing smears it, and it is as fine as the screen ================
+ * 12-30, the owner after 1.1.8: "still way too heavy". At speed every streak lay flat and pointed at the middle: a tunnel of long white lines over road and enemies. So of the car's own way only DRIVE counts in a streak (the drops themselves
+ * stay where they are in the world): the rain falls, also at full turbo. And no streak is longer than LONGEST, none hangs right in front of the eye. */
+#define DRIVE   0.25
+#define LONGEST 110                      /* points of a picture 1440 high */
 struct dv { float4 pos : SV_Position; float4 c : COLOR0; float4 q : TEXCOORD0; };      /* c: light and how much; q: across, along (-1 .. 1, 0 .. 1), feet along the view, kind */
 float3 light_at(float3 p, float3 view, float2 uv, uint most) {      /* what a drop gathers: the sky, what glows on the screen near it, the lamps around it. It bends light: lamps behind it are the brightest */
     float3 c = SKY * 0.9 + AMB * 0.10 + ev_x1.SampleLevel(ev_linear, uv, 0).rgb * 0.42; const uint n = min((uint)ev_nlamp.x, most);
@@ -142,10 +146,10 @@ dv vs_drop(uint v : SV_VertexID, uint i : SV_InstanceID) {
     dv o; o.pos = float4(0, 0, -1, 1); o.c = 0; o.q = 0; const float4 h = h4(i + (uint)SEED * 65536u), k = h4(i * 3u + 77u + (uint)SEED * 131072u); const float loop_ = 64;
     float3 vel = float3(WIND * (0.85 + 0.3 * k.x), -FALL * (0.82 + 0.36 * k.y)); vel = round(vel * loop_ / SIDE) * SIDE / loop_;      /* after 64 seconds every drop is where it began */
     const float3 fwd = float3(ev_view._m01, ev_view._m11, ev_view._m21), mid = ev_eye.xyz + fwd * SIDE * 0.36; const float3 f = frac((h.xyz * SIDE + vel * T - mid) / SIDE) - 0.5, rel = f * SIDE + (mid - ev_eye.xyz), p = ev_eye.xyz + rel; const float dist = length(rel);
-    const float4 a = mul(float4(p, 1), ev_clip), b = mul(float4(p - vel * DT, 1), ev_clip_last); if (a.w < 0.6 || b.w < 0.6) return o;
-    const float3 edge = abs(f); float much = saturate((0.5 - max(edge.x, max(edge.y, edge.z))) * 9) * (SIDE < 60 ? smoothstep(2.5, 7, dist) : smoothstep(SIDE * 0.10, SIDE * 0.24, dist)); if (much <= 0) return o;
+    const float4 a = mul(float4(p, 1), ev_clip), b = mul(float4(p - vel * DT, 1), ev_clip_last) + (1 - DRIVE) * (a - mul(float4(p, 1), ev_clip_last)); if (a.w < 0.6 || b.w < 0.6) return o;
+    const float3 edge = abs(f); float much = saturate((0.5 - max(edge.x, max(edge.y, edge.z))) * 9) * (SIDE < 60 ? smoothstep(5, 12, dist) : smoothstep(SIDE * 0.10, SIDE * 0.24, dist)); if (much <= 0) return o;
     if (open_way(p, WIND / FALL) <= 0) return o;
-    const float2 half_ = ev_rect.zw * 0.5 * OUT.xy, sa = a.xy / a.w * float2(1, -1) * half_, sb = b.xy / b.w * float2(1, -1) * half_; float2 way = (sa - sb) * SHUT; float len = length(way); const float2 dir = len > 0.01 ? way / len : float2(0, 1); const float px = ev_rect.w * OUT.y / 1440, longest = 260 * px; float thin = 1; if (len > longest) { thin = longest / len; len = longest; }
+    const float2 half_ = ev_rect.zw * 0.5 * OUT.xy, sa = a.xy / a.w * float2(1, -1) * half_, sb = b.xy / b.w * float2(1, -1) * half_; float2 way = (sa - sb) * SHUT; float len = length(way); const float2 dir = len > 0.01 ? way / len : float2(0, 1); const float px = ev_rect.w * OUT.y / 1440, longest = LONGEST * px; float thin = 1; if (len > longest) { thin = longest / len; len = longest; }
     const float focal = half_.y * abs(ev_clip._m21 * ev_view._m22 + ev_clip._m01 * ev_view._m02 + ev_clip._m11 * ev_view._m12), wide = WIDE * (0.6 + 0.8 * k.z * k.z) * focal / a.w, w = max(wide, 0.55 * max(px, 0.7)); thin *= min(1, wide / w + 0.08) * lerp(0.55, 1, k.w); const float2 side = float2(-dir.y, dir.x);
     const float x = v & 1 ? 1 : -1, y = v >> 1 ? 1 : 0; const float2 s = sa - dir * (y * (len + 2 * w) - w) + side * x * (w + 0.5); o.pos = float4(s / half_ * float2(1, -1) * a.w, 0.5 * a.w, a.w);
     const float2 uv = (ev_rect.xy + (a.xy / a.w * float2(0.5, -0.5) + 0.5) * ev_rect.zw) * ev_size.zw; o.c = float4(light_at(p, rel / dist, saturate(uv), SIDE < 200 ? 24 : 0), much * thin * BRIGHT); o.q = float4(x * (w + 0.5) / w, y, a.w, w); return o; }

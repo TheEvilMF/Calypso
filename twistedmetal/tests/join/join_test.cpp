@@ -64,5 +64,9 @@ int main()
     fresh(); both(26, 27, 30, true); two(2, 3); both(26, 27, 200, false); is(ended() && !she_ends(), "the same when his connection does not stand yet");
     fresh(); both(28, 29, 30, true); two(3, 3); s_now += 8000; both(28, 29, 60, true); is(!ended() && !she_ends(), "the host's PC stands still for 8 s: both stay");
     vm_write8(SEATS + 4, 1); both(28, 29, 700, false); is(!ended(), "he has his place and says nothing more: that is as it should be"); vm_write8(SEATS + 4, 0xFF);
+    /* a room for 16 (ROOM_MAX 17, the last one is the truck's): 16 people sit in it, a 17th comes */
+    { const auto sit = [](uint32_t n) { for (uint32_t i = 0; i < 17; i++) vm_write8(OWNER + i, i < n ? (uint8_t)i : 0xFF); }; const auto comes = [&](uint32_t ask, uint8_t arg) { fresh(); s_said.clear(); asks(ask, arg); return answer(); };
+      vm_write8(ROOM_MAX, 17); sit(16); is(comes(40, 0) == NP_J_FULL, "16 of 16: the 17th hears that the room is full"); is(comes(41, 1) == NP_J_FULL, ".. also with the word for watching that 1.1.8 knew"); sit(15); is(comes(42, 0) == NP_J_COME, "15 of 16: he is called"); is(comes(43, 1) == NP_J_COME, ".. the same with that word");
+      row(0); fresh(); s_said.clear(); for (int i = 0; i < 20; i++) { if (i % 18 == 0) { hears(HE, NP_J_WANT, 0, 44); hears(SHE, NP_J_WANT, 1, 45); } frame(-9, 16.7); } int come = 0; for (const Said& x : s_said) come += x.kind == NP_J_ANSWER && x.arg == NP_J_COME && x.to == SHE; is(!come && answer() != NP_J_FULL, "one place, two come: the second waits, nobody is let in beyond 16"); sit(1); }
     printf(bad ? "%d BAD\n" : "all good\n", bad); return bad != 0;
 }

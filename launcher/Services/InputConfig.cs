@@ -92,7 +92,7 @@ public static class InputConfig
         ("NEXT", "E", "RB"), ("PREV", "Q", "LB"), ("CAMERA", "C", "Y"), ("FREE", "V", "X"), ("DIRECTOR", "SPACE", "A"), ("MAP", "M", "BACK"), ("BOARD", "1", "UP"), ("NAMES", "2", "RIGHT"), ("KILLS", "3", "DOWN"), ("PLATE", "4", "LEFT"),
         ("CLEAN", "H", "RS"), ("KEYS", "I", "B"), ("FAST", "SHIFT", "LS"), ("UP", "R", "RT"), ("DOWN", "F", "LT"), ("FORWARD", "W", ""), ("BACK", "S", ""), ("LEFT", "A", ""), ("RIGHT", "D", ""), ("SLOW", "CTRL", ""),
     };
-    static bool WatchKey(string key, string to) => key != "ESC" && !key.StartsWith("WHEEL", StringComparison.Ordinal) && keyNames.Contains(key) && watchDefaults.Any(w => w.To == to);
+    static bool WatchKey(string key, string to) => Parts(key) is { } parts && parts.All(k => k != "ESC" && !k.StartsWith("WHEEL", StringComparison.Ordinal)) && IsInput(key, keyNames.Contains) && watchDefaults.Any(w => w.To == to);
     const int MaxWatchKeys = 40;     // (the game's)
 
     /// <summary>What a key or a controller's button can do besides a PS3 button (a key also two: L1+R1): a stick's direction, or an action of the game's (cellPad.c, pad_cfg_ps3_button).</summary>
@@ -105,6 +105,16 @@ public static class InputConfig
     /// <summary>What pad.&lt;button&gt; takes. The talk button has a setting of its own (talk_button).</summary>
     static bool PadTarget(string v) => ps3Buttons.Contains(v) || (keyActions.Contains(v) && v != "TALK");
     const int MaxKeys = 128;     // (the game's)
+
+    /// <summary>An input is more than a button or a key pressed once: "B*2" twice quickly, "LB+B" the second while the first is held; a controller's sticks have four directions each (cellPad.c, pad_cfg_input).
+    /// A Calypso before 1.1.9 passes over such lines.</summary>
+    static string[] Parts(string s) => s.EndsWith("*2", StringComparison.Ordinal) ? new[] { s[..^2] } : s.Split('+');
+    static bool IsInput(string s, Func<string, bool> one) => Parts(s) is { Length: 1 or 2 } p && p.All(one) && (p.Length == 1 || p[0] != p[1]);
+    static readonly string[] ways = { "LS_UP", "LS_DOWN", "LS_LEFT", "LS_RIGHT", "RS_UP", "RS_DOWN", "RS_LEFT", "RS_RIGHT" };
+    /// <summary>One of the controller's inputs that is no button pressed once.</summary>
+    static bool MoreInput(string s) => !padDefaults.Any(p => p.Pad == s) && IsInput(s, b => ways.Contains(b) || padDefaults.Any(p => p.Pad == b));
+    static bool MoreWatch(string s) => MoreInput(s) && !Parts(s).Contains("START");
+    const int MaxMore = 64;     // (the game's)
 
     static bool KeyLine(string k, out string when, out string key)
     {
@@ -123,6 +133,7 @@ public static class InputConfig
             var there = false;
             for (int i = 0; i < keys.Count; i++)
             {
+                if (keys[i] is JsonObject two && (string?)two["key"] is { } name && name != key && Parts(name).Contains(key) && (string?)two["when"] is "menu" or "key") { if ((string?)two["when"] == "menu") keys.RemoveAt(i--); else two["when"] = "drive"; continue; }
                 if (keys[i] is not JsonObject k || (string?)k["key"] != key || (string?)k["when"] is "drive" or "fly") continue;
                 if ((string?)k["to"] == to) there = true;
                 else if ((string?)k["when"] == "menu") keys.RemoveAt(i--);
@@ -161,7 +172,7 @@ public static class InputConfig
 
     /// <summary>What the Controls page shows: {exists, path, values:{key: number (as the file gives it, else the
     /// default)}, given:[keys the file sets], pad:[{button:'A', ps3:'CROSS'}, ...] (every controller button, the file's
-    /// map over the defaults), keys:[{when:'drive', key:'W', to:'GAS'}, ...] (the file's keyboard lines, else the defaults),
+    /// map over the defaults), more:[{button:'B*2', ps3:'REVTURBO'}, ...] (its other inputs that do something), watchPad, watchMore: the same while watching (to), keys:[{when:'drive', key:'W', to:'GAS'}, ...] (the file's keyboard lines, else the defaults),
     /// keyLines:n (keyboard lines in the file), signs:[{key:'SEMICOLON', text:'\u00DC'}, ...] (what stands on this keyboard's keys where
     /// it is not the US sign)}.</summary>
     public static JsonObject Read()
@@ -175,6 +186,7 @@ public static class InputConfig
         var keys = new JsonArray();
         int keyLines = 0, watchLines = 0;
         var watch = new JsonArray();      // (after the others: their own rules do not count for these)
+        var more = new Dictionary<string, string>(StringComparer.Ordinal); var watchMore = new Dictionary<string, string>(StringComparer.Ordinal);
         var watchMap = watchDefaults.Where(w => w.Pad != "").ToDictionary(w => w.Pad, w => w.To, StringComparer.Ordinal);
         bool exists = false;
         lock (gate)
@@ -202,11 +214,13 @@ public static class InputConfig
                         {
                             var b = k[4..].ToUpperInvariant();
                             if (map.ContainsKey(b) && PadTarget(v)) map[b] = v;
+                            else if (MoreInput(b) && (PadTarget(v) || v == "TALK")) { if (v == "NONE") more.Remove(b); else if (more.ContainsKey(b) || more.Count < MaxMore) more[b] = v; }
                             else if (map.ContainsKey(b) && v == "TALK") values["talk_button"] = b.ToLowerInvariant();      // (the setting's other name)
                         }
                         else if (k.StartsWith("watchpad.", StringComparison.Ordinal))
                         {
-                            if (watchMap.ContainsKey(k[9..].ToUpperInvariant()) && watchDefaults.Any(w => w.To == v && w.Pad != "")) watchMap[k[9..].ToUpperInvariant()] = v;
+                            if (MoreWatch(k[9..].ToUpperInvariant()) && watchDefaults.Any(w => w.To == v && w.Pad != "")) watchMore[k[9..].ToUpperInvariant()] = v;
+                            else if (watchMap.ContainsKey(k[9..].ToUpperInvariant()) && watchDefaults.Any(w => w.To == v && w.Pad != "")) watchMap[k[9..].ToUpperInvariant()] = v;
                         }
                         else if (Array.FindIndex(words, w => w.Key == k) is var wi && wi >= 0)
                         {
@@ -221,7 +235,7 @@ public static class InputConfig
                         else if (when is "key" or "drive" or "fly" or "menu")
                         {
                             keyLines++;
-                            if (keyNames.Contains(key) && KeyTarget(v) && v != "NONE" && keys.Count < MaxKeys) keys.Add(new JsonObject { ["when"] = when, ["key"] = key, ["to"] = v });
+                            if (IsInput(key, keyNames.Contains) && KeyTarget(v) && v != "NONE" && keys.Count < MaxKeys) keys.Add(new JsonObject { ["when"] = when, ["key"] = key, ["to"] = v });
                         }
                     }
                 }
@@ -239,6 +253,7 @@ public static class InputConfig
         foreach (var p in padDefaults) if (watchMap.TryGetValue(p.Pad, out var to)) watchPad.Add(new JsonObject { ["button"] = p.Pad, ["to"] = to });
         return new JsonObject
         {
+            ["more"] = new JsonArray(more.Select(m => (JsonNode)new JsonObject { ["button"] = m.Key, ["ps3"] = m.Value }).ToArray()), ["watchMore"] = new JsonArray(watchMore.Select(m => (JsonNode)new JsonObject { ["button"] = m.Key, ["to"] = m.Value }).ToArray()),
             ["keys"] = keys, ["exists"] = exists, ["path"] = file, ["values"] = values, ["given"] = given, ["pad"] = pad, ["watchPad"] = watchPad, ["keyLines"] = keyLines, ["signs"] = Signs(), ["layout"] = Layout(),
         };
     }
@@ -308,7 +323,7 @@ public static class InputConfig
             {
                 string S(string f) => ((n as JsonObject)?[f] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "").Trim();
                 string when = S("when"), key = S("key").ToUpperInvariant(), to = S("to").ToUpperInvariant();
-                if (when == "watch" ? !WatchKey(key, to) : when is not ("key" or "drive" or "fly" or "menu") || !keyNames.Contains(key) || !KeyTarget(to)) throw new ArgumentException($"input.cfg: no key line '{when}.{key}={to}'");
+                if (when == "watch" ? !WatchKey(key, to) : when is not ("key" or "drive" or "fly" or "menu") || !IsInput(key, keyNames.Contains) || !KeyTarget(to)) throw new ArgumentException($"input.cfg: no key line '{when}.{key}={to}'");
                 lines.Add(when + "." + key + "=" + to);
             }
             var watching = lines.Count(l => l.StartsWith("watch.", StringComparison.Ordinal));
@@ -352,12 +367,14 @@ public static class InputConfig
                 else if (k.StartsWith("pad.", StringComparison.Ordinal))
                 {
                     var b = k[4..].ToUpperInvariant();
+                    if (MoreInput(b)) { text.RemoveAt(i--); continue; }
                     var d = padDefaults.FirstOrDefault(p => p.Pad == b);
                     text[i] = "# pad." + b + "=" + (d.Ps3 ?? "NONE");
                 }
                 else if (k.StartsWith("watchpad.", StringComparison.Ordinal))
                 {
                     var b = k[9..].ToUpperInvariant();
+                    if (MoreInput(b)) { text.RemoveAt(i--); continue; }
                     text[i] = "# watchpad." + b + "=" + (watchDefaults.FirstOrDefault(w => w.Pad == b).To ?? "NONE");
                 }
             }
@@ -395,16 +412,16 @@ public static class InputConfig
         if (key.StartsWith("pad.", StringComparison.OrdinalIgnoreCase))
         {
             var b = key[4..].ToUpperInvariant();
-            if (!padDefaults.Any(p => p.Pad == b)) throw new ArgumentException("input.cfg: no controller button '" + key[4..] + "'");
+            if (!padDefaults.Any(p => p.Pad == b) && !MoreInput(b)) throw new ArgumentException("input.cfg: no controller button '" + key[4..] + "'");
             var v = (value is JsonValue jv && jv.TryGetValue<string>(out var s) ? s : "").Trim().ToUpperInvariant();
-            if (!PadTarget(v)) throw new ArgumentException("input.cfg: no PS3 button or action '" + v + "'");
+            if (!PadTarget(v) && !(v == "TALK" && MoreInput(b))) throw new ArgumentException("input.cfg: no PS3 button or action '" + v + "'");
             return ("pad." + b, v);
         }
         if (key.StartsWith("watchpad.", StringComparison.OrdinalIgnoreCase))
         {
             var b = key[9..].ToUpperInvariant();
             var v = (value is JsonValue jv && jv.TryGetValue<string>(out var s) ? s : "").Trim().ToUpperInvariant();
-            if (b.Length == 0 || !watchDefaults.Any(w => w.Pad == b) || !watchDefaults.Any(w => w.To == v && w.Pad != "")) throw new ArgumentException("input.cfg: no line 'watchpad." + b + "=" + v + "'");
+            if (MoreWatch(b) ? v != "NONE" && !watchDefaults.Any(w => w.To == v && w.Pad != "") : b.Length == 0 || !watchDefaults.Any(w => w.Pad == b) || !watchDefaults.Any(w => w.To == v && w.Pad != "")) throw new ArgumentException("input.cfg: no line 'watchpad." + b + "=" + v + "'");
             return ("watchpad." + b, v);
         }
         throw new ArgumentException("input.cfg: Calypso does not change '" + key + "'");
@@ -438,10 +455,12 @@ public static class InputConfig
     /// commented line for it in the template ("# deadzone_left=0") becomes the setting; else a new line at the end.</summary>
     static void Put(List<string> text, string key, string value)
     {
-        bool done = false;
+        bool done = value == "NONE" && Prefix(key) is { Length: > 0 } p && MoreInput(key[p.Length..]);      // (such a line is there or it is not)
+        var gone = done;
         for (int i = 0; i < text.Count; i++)
         {
             if (!Parse(text[i], out var k, out _) || !SameKey(k, key)) continue;
+            if (gone) { text.RemoveAt(i--); continue; }
             var hash = text[i].IndexOf('#');
             var note = hash >= 0 ? "  " + text[i][hash..].TrimEnd() : "";
             text[i] = key + "=" + value + note;

@@ -197,7 +197,7 @@ static void last_one_leaves(int mode, const char* people, int bots)
 int main(int argc, char** argv)
 {
     vm_base = (uint8_t*)VirtualAlloc(nullptr, 0x7F800000u, MEM_RESERVE, PAGE_NOACCESS); VirtualAlloc(vm_base, MEMORY, MEM_COMMIT, PAGE_READWRITE); VirtualAlloc(vm_base + FAR_AT, FAR_SIZE, MEM_COMMIT, PAGE_READWRITE); image.resize(0x1A00000); FILE* f = fopen(argv[1], "rb"); if (!f || fread(image.data(), 1, image.size(), f) != image.size()) return 2; fclose(f); freopen("NUL", "w", stderr);
-    for (uint32_t room : { 15u, TM_DRIVERS }) for (int mode : { 0, 1, 2, 3, 4, 5, 6 }) {
+    for (uint32_t room : { 15u, TM_ROOM }) for (int mode : { 0, 1, 2, 3, 4, 5, 6 }) {
         if (room == 16u) break; seats = room; const bool more = seats > 15;
         const bool teams = mode >= 3 && mode <= 5; const int was = bad, had = points;
         for (int bots : more ? std::vector<int>{ 3, 14, 15, 16, 17 } : std::vector<int>{ 1, 3, 7, 14 }) for (const char* people : { "2", "0", "1", "00", "11", "01", "10", "0001", "111" }) {

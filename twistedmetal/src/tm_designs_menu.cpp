@@ -8,6 +8,7 @@
  * A film without the clips for that (a mod's own ui.gfx) has no rows and no line; L2 / R2 work all the same.
  * BCUS98106 1.06. Pages, lists, wheels, the film's clips: our notes.
  */
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -203,13 +204,40 @@ void follow(ppu_context* ctx, uint32_t page)
     if (kind == VEHICLE) row(ctx, page, wears, says); else if (kind == MATCH) match_line(f, page, pad, says); else line(ctx, page, kind, pad, says, name);
 }
 
+/* LOADING CUSTOM PAINT. The two pages with that text (the story's and challenge's, SELECT VEHICLE) show it while the car on the page has no paint yet, and also while the mixer works on any other
+ * car. The game painted its seventeen once, when the menus opened. Ours are read and painted while he goes through the cars, always the next ones in advance, so the text stood over every car for a
+ * sixth of a second although that car was finished (until 1.1.8). Now it comes only when the car he looks at has had no paint for a second. Both flags are looked at by the two updates for
+ * nothing but this text (listing 3FD50C, 49C8E4), and nothing they call begins or ends the mixer's work: so they see what we want them to while they run. */
+struct Quiet {
+    uint32_t row; bool ready, idle;
+    Quiet(uint32_t page, uint32_t r) : row(r), ready(false), idle(false)
+    {
+        using Clock = std::chrono::steady_clock; static struct { uint32_t page, row; Clock::time_point since; } s[8]; static uint32_t next;
+        if (row >= TM_ROWS) return;
+        auto* w = &s[0]; bool known = false; for (auto& e : s) if (e.page == page) { w = &e; known = true; break; }
+        if (!known) { w = &s[next++ & 7u]; *w = { page, ~0u, {} }; }
+        const bool has = vm_read8(READY + row) != 0; const auto now = Clock::now(); if (has || w->row != row) { w->row = row; w->since = now; }
+        if (!has && now - w->since > std::chrono::seconds(1)) return;
+        if (!has) { ready = true; vm_write8(READY + row, 1); }
+        if (!vm_read32(PAINTED)) { idle = true; vm_write32(PAINTED, 1); }
+    }
+    ~Quiet() { if (ready) vm_write8(READY + row, 0); if (idle) vm_write32(PAINTED, 0); }
+    Quiet(const Quiet&) = delete; Quiet& operator=(const Quiet&) = delete;
+};
+
 /* The pages whose update has no hook of its own: they are only ever called through their vtables, so the table of functions is told about ours. */
 void (*s_was[7])(ppu_context*);
+void story(ppu_context* ctx)
+{
+    const uint32_t page = (uint32_t)ctx->gpr[3];
+    { const Quiet q(page, vm_read8(page + 0xCDu) < 3u ? (uint32_t)place(vm_read32(page + 0xC4u)) : (uint32_t)(int16_t)vm_read16(page + 0xD4u)); s_was[2](ctx); drain(ctx); }
+    follow(ctx, page);
+}
 template <int N> void after(ppu_context* ctx) { const uint32_t page = (uint32_t)ctx->gpr[3]; s_was[N](ctx); drain(ctx); follow(ctx, page); }
 void match_opens(ppu_context* ctx) { const uint32_t page = (uint32_t)ctx->gpr[3]; s_was[6](ctx); drain(ctx); vm_write32(page + 0x30u, R2); vm_write32(page + 0x34u, L2); }
 void listen()
 {
-    static const struct { uint32_t fn; void (*ours)(ppu_context*); } T[7] = { { 0x0049F6B8u, after<0> }, { 0x004BF6F0u, after<1> }, { 0x003FD50Cu, after<2> }, { 0x003FF504u, after<3> }, { 0x00458A48u, after<4> }, { 0x0046D920u, after<5> }, { 0x0046D05Cu, match_opens } };
+    static const struct { uint32_t fn; void (*ours)(ppu_context*); } T[7] = { { 0x0049F6B8u, after<0> }, { 0x004BF6F0u, after<1> }, { 0x003FD50Cu, story }, { 0x003FF504u, after<3> }, { 0x00458A48u, after<4> }, { 0x0046D920u, after<5> }, { 0x0046D05Cu, match_opens } };
     for (int i = 0; i < 7; i++) if (!s_was[i] && (s_was[i] = (void (*)(ppu_context*))ppu_lookup_function(T[i].fn))) ppu_register_function(T[i].fn, T[i].ours);
 }
 
@@ -333,7 +361,7 @@ HOOK(0049BFC8)
 }
 HOOK(0049C8E4)
 {
-    const uint32_t page = (uint32_t)ctx->gpr[3]; GAMES_OWN(0049C8E4);
+    const uint32_t page = (uint32_t)ctx->gpr[3]; { const Quiet q(page, (uint32_t)place(vm_read32(page + 0x90u))); GAMES_OWN(0049C8E4); }
     if (const Row* const r = row_of(page)) { int by; { Frame f(ctx); by = turned(f, r->wheel); } if (by) change(ctx, page, by, false); }
     follow(ctx, page);
 }

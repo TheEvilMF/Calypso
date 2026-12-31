@@ -20,8 +20,8 @@ namespace Calypso;
 /// </summary>
 public static class ModHouse
 {
-    /// <summary>Asked: when the player said yes to its program. Programs: the package's files that are one, with their sizes. Data: for a tool, which of its files are the mod in mods\, from -> to. Big: its second names of files in _big: name -> checksum, and size and time as they were then.</summary>
-    public sealed record House(ModPack.Kind Kind, string Play, string[] Mods, string Version, long Asked, SortedDictionary<string, long> Programs, string[][]? Data = null, SortedDictionary<string, string[]>? Big = null);
+    /// <summary>Asked: when the player said yes to its program. Programs: the package's files that are one, with their sizes. Data: for a tool, which of its files are the mod in mods\, from -> to. Rule: 1, its Version comes from the file (ModMade.cs); 0, a launcher up to 1.1.8 has put it in, which gave some mods always the same version. Big: its second names of files in _big: name -> checksum, and size and time as they were then.</summary>
+    public sealed record House(ModPack.Kind Kind, string Play, string[] Mods, string Version, long Asked, SortedDictionary<string, long> Programs, string[][]? Data = null, SortedDictionary<string, string[]>? Big = null, int Rule = 0);
     sealed record Note(Mods.Origin Origin, House House);
     static readonly JsonSerializerOptions json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
@@ -71,8 +71,15 @@ public static class ModHouse
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or NullReferenceException or FormatException) { return null; }
     }
     static string OldFiles => Path.Combine(Updater.Dir, "old");
-    /// <summary>Where files of that version may lie: what was kept, what the last update put aside, Calypso itself, the other houses.</summary>
-    static IEnumerable<string> Places(string version) => new[] { Kept(version), OldFiles, Paths.Root }.Concat(Directory.Exists(Dir) ? Directory.GetDirectories(Dir).Where(d => char.IsAsciiDigit(Path.GetFileName(d)[0])) : []).Where(Directory.Exists);
+    /// <summary>Where files of that version may lie (two versions have most of them in common, each file is known by its checksum): what was kept, what the last update put aside, Calypso itself, the other houses.</summary>
+    static IEnumerable<string> Places(string version) => new[] { Kept(version), OldFiles, Paths.Root }.Concat(Directory.Exists(Dir) ? Directory.GetDirectories(Dir).Where(d => char.IsAsciiDigit(Path.GetFileName(d)[0]) || Keeps(d) && d != Kept(version)) : []).Where(Directory.Exists);
+    static bool Keeps(string dir) => Path.GetFileName(dir) is ['_', .. var v] && UpdateList.Number(v) != null;
+    /// <summary>What the release.json files on this PC say: of the version that is here, and of those that were here before.</summary>
+    public static IEnumerable<ModMade.Row> Releases()
+    {
+        var l = Directory.Exists(Dir) ? Directory.GetDirectories(Dir, "_*").Where(Keeps).Select(d => (d, Path.GetFileName(d)[1..])).ToList() : []; if (Updater.Installed is { } here) l.Add((Paths.Root, here));
+        foreach (var (d, v) in l) if (Said(d, v) is { } r) yield return new(v, r.Id, r.Cars, r.Files.TryGetValue("engine/newcars.pack", out var c) ? c.Bytes : 0, 0, new[] { "Calypso.exe", "engine/TwistedMetal.exe" }.Where(r.Files.ContainsKey).Select(p => r.Files[p].Sha).ToArray());
+    }
     static Release? Said(string version) => Places(version).Select(p => Said(p, version)).FirstOrDefault(r => r != null);
 
     /// <summary>The files of a version that a house gets: the program with what lies beside it, and for a program of the maker's own also what his checks and tools look for (the launcher with its page, our Python, our tools).</summary>
@@ -87,7 +94,7 @@ public static class ModHouse
     static string Text(string root, string name) { try { return JsonNode.Parse(File.ReadAllText(Path.Combine(root, "setup.json")))?[name]?.GetValue<string>() ?? ""; } catch (Exception) { return ""; } }
 
     // ---------------- the new cars and the game code of a version: made on this PC, so nobody has a list of them. Quick (There...) for the page, and by their checksums before they are used
-    static bool CarsThere(string p, Release r) => File.Exists(Path.Combine(p, "newcars", "newcars.stamp")) && Text(p, "cars") == r.Cars;
+    static bool CarsThere(string p, string cars) => cars.Length > 0 && File.Exists(Path.Combine(p, "newcars", "newcars.stamp")) && Text(p, "cars") == cars;
     static IEnumerable<(string Name, FileInfo File)> CarFiles(string p) => new[] { "newcars", "othercars" }.SelectMany(d => Links.Below(Path.Combine(p, d), d + "/")).Where(x => !x.Name.EndsWith("/.lock", StringComparison.Ordinal));
     static string Code(string id) => "game/code/" + id + ".dat";
     static bool CodeThere(string p, string id) => id.Length > 0 && new FileInfo(Path.Combine(p, Os.Native(Code(id)))) is { Exists: true, Length: > 0 } f && (Text(p, "id") != id || Text(p, "datBytes") == f.Length.ToString(CultureInfo.InvariantCulture));
@@ -117,7 +124,7 @@ public static class ModHouse
     /// <summary>The cars in this place, each big file with its checksum; null: not there, or one is not as it was.</summary>
     static Dictionary<string, string>? Cars(string p, Release r)
     {
-        if (!CarsThere(p, r)) return null; var noted = Noted(p, r); var d = new Dictionary<string, string>(StringComparer.Ordinal); bool house = File.Exists(Path.Combine(p, "house.json"));
+        if (!CarsThere(p, r.Cars)) return null; var noted = Noted(p, r); var d = new Dictionary<string, string>(StringComparer.Ordinal); bool house = File.Exists(Path.Combine(p, "house.json"));
         foreach (var (n, f) in CarFiles(p))
         {
             bool big = f.Length >= Small, known = noted.TryGetValue(n, out var was); if (!big && !known) continue; var sha = Updater.Sha(f.FullName);
@@ -138,7 +145,7 @@ public static class ModHouse
         return null;
     }
 
-    const long LoadPrograms = 62_000_000, LoadCars = 214_000_000, LoadTools = 150_000_000;
+    const long LoadPrograms = 62_000_000, LoadTools = 150_000_000;
     /// <summary>What a mod of that version needs besides its package. Load: so many bytes from its release, about. Make: its game code is not here and is made first, on this PC. No: it can not be made either.</summary>
     public sealed record Lack(long Load, bool Make, bool No);
     static readonly Dictionary<(string, ModPack.Kind), (long At, Lack L)> asked = new();
@@ -146,8 +153,8 @@ public static class ModHouse
     public static Lack Besides(string version, ModPack.Kind k)
     {
         if (version.Length == 0 || version == Updater.Installed) return new(0, false, false); lock (asked) if (asked.TryGetValue((version, k), out var a) && Environment.TickCount64 - a.At < 3000) return a.L;
-        var r = Said(version); var places = Places(version).ToList(); var id = r?.Id ?? (version == ModRecipes.Old ? ModRecipes.OldId : ""); bool code = places.Any(p => CodeThere(p, id));
-        long load = r == null ? LoadPrograms + LoadCars : (r.Files.Where(f => Needed(f.Key, k)).All(f => places.Any(p => Same(Path.Combine(p, Os.Native(f.Key)), f.Value.Bytes))) ? 0 : LoadPrograms) + (r.Cars.Length == 0 || places.Any(p => CarsThere(p, r)) ? 0 : LoadCars);
+        var r = Said(version); var m = ModMade.Of(version); var places = Places(version).ToList(); var id = r?.Id ?? m?.Id ?? ""; var pack = r?.Cars ?? m?.Cars ?? ""; bool code = places.Any(p => CodeThere(p, id));
+        long load = (r != null && r.Files.Where(f => Needed(f.Key, k)).All(f => places.Any(p => Same(Path.Combine(p, Os.Native(f.Key)), f.Value.Bytes))) ? 0 : LoadPrograms) + (pack.Length == 0 || places.Any(p => CarsThere(p, pack)) ? 0 : r != null ? r.Files["engine/newcars.pack"].Bytes : m?.CarsBytes ?? 0);
         var l = new Lack(load + (code || r != null && r.Files.Where(f => Tools(f.Key)).All(f => places.Any(p => Same(Path.Combine(p, Os.Native(f.Key)), f.Value.Bytes))) ? 0 : LoadTools), !code, !code && !File.Exists(Boot)); lock (asked) asked[(version, k)] = (Environment.TickCount64, l); return l;
     }
     static void Asked() { lock (asked) asked.Clear(); }
@@ -304,19 +311,19 @@ public static class ModHouse
         }
         q.WaitForExit(); var made = Path.Combine(Making, Os.Native(Code(r.Id))); string why; lock (said) why = stop;
         if (q.ExitCode != 0 || new FileInfo(made) is not { Exists: true, Length: > 0 }) throw new ModPack.Refused(why.StartsWith("4 ", StringComparison.Ordinal) ? ModPack.No.Room : why.StartsWith("5 ", StringComparison.Ordinal) ? ModPack.No.Memory : ModPack.No.Make, "the game code of " + r.Version + ": " + q.ExitCode + " " + why);
-        var kept = KeepCode(made, r.Id) ?? throw new IOException("the game code of " + r.Version + " could not be put away"); return kept;      // (the folder goes when the house stands: its files come out of it, too)
+        return KeepCode(made, r.Version, r.Id);      // (the folder goes when the house stands: its files come out of it, too)
     }
     /// <summary>Into what is kept of that older version, with its checksum.</summary>
-    static (string File, string Sha)? KeepCode(string from, string id)
+    static (string File, string Sha) KeepCode(string from, string version, string id)
     {
-        if (id != ModRecipes.OldId) return null; var k = Kept(ModRecipes.Old); var to = Path.Combine(k, Os.Native(Code(id))); Directory.CreateDirectory(Path.GetDirectoryName(to)!); var sha = Updater.Sha(from); File.Move(from, to, true);
+        var k = Kept(version); var to = Path.Combine(k, Os.Native(Code(id))); Directory.CreateDirectory(Path.GetDirectoryName(to)!); var sha = Updater.Sha(from); File.Move(from, to, true);
         Dictionary<string, string> d = new(); try { if (File.Exists(SumsFile(k))) d = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(SumsFile(k))) ?? d; } catch (JsonException) { } d[Code(id)] = sha; Sums(k, d); Asked(); return (to, sha);
     }
     /// <summary>The setup clears old game code away (PlayerSetup.ClearOld): the one these mods need goes to them instead. For players who came here in whatever way, also by unzipping a newer Calypso over their folder. True: it is not there any more.</summary>
     public static bool Takes(string dat)
     {
-        if (!Wanted || !Path.GetFileNameWithoutExtension(dat).Equals(ModRecipes.OldId, StringComparison.OrdinalIgnoreCase) || File.Exists(Path.Combine(Kept(ModRecipes.Old), Os.Native(Code(ModRecipes.OldId))))) return false;
-        try { KeepCode(dat, ModRecipes.OldId); Log.Write("mods: the game code of " + ModRecipes.Old + " is kept"); return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("mods: the game code of " + ModRecipes.Old + ": " + e.Message); return false; }
+        var id = Path.GetFileNameWithoutExtension(dat).ToLowerInvariant(); var v = ModMade.First(id); if (!Wanted || v.Length == 0 || Directory.Exists(Dir) && Directory.GetDirectories(Dir, "_*").Any(d => Keeps(d) && File.Exists(Path.Combine(d, Os.Native(Code(id)))))) return false;
+        try { KeepCode(dat, v, id); Log.Write("mods: the game code of " + v + " is kept"); return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("mods: the game code of " + v + ": " + e.Message); return false; }
     }
     /// <summary>Linux: no mod with a program can be had there yet, so nothing is kept for one.</summary>
     static bool Wanted => !Os.Linux || ModRecipes.Linux;
@@ -361,7 +368,8 @@ public static class ModHouse
     static void Inherit(int mod)
     {
         var old = Path.Combine(Old, mod.ToString(CultureInfo.InvariantCulture)); if (!Directory.Exists(old)) return; var to = Of(mod);
-        foreach (var k in ModRecipes.Of(mod, 0).Keep.Concat(["saves", "designs", ".saves"]))
+        bool same = Read(old)?.House.Version is { } v && v == Read(to)?.House.Version;      // (what a mod has built for another Calypso is of no use to it, and it builds it again by itself)
+        foreach (var k in ModRecipes.Of(mod, 0).Keep.Where(k => same || !k.StartsWith("cache/", StringComparison.Ordinal)).Concat(["saves", "designs", ".saves"]))
         {
             var a = Path.Combine(old, Os.Native(k)); var b = Path.Combine(to, Os.Native(k)); if (Links.Is(a)) continue;
             if (File.Exists(a)) { Directory.CreateDirectory(Path.GetDirectoryName(b)!); File.Move(a, b, true); } else if (Directory.Exists(a)) { if (Directory.Exists(b)) Links.Clear(b); Directory.CreateDirectory(Path.GetDirectoryName(b)!); Move(a, b); }
@@ -422,20 +430,20 @@ public static class ModHouse
 
     // ------------------------------------------------------------------------------------------------------------- an update of Calypso
     /// <summary>
-    /// Right after an update of Calypso, while the replaced files are still beside the new ones: what mods made for that version look for is kept. For everybody the game code (126 MB: nobody can load it,
+    /// Right after an update of Calypso, while the replaced files are still beside the new ones: what mods made for that version look for is kept. For everybody its release.json, and when the new version has another one the game code (126 MB: nobody can load it,
     /// to make it again takes up to half an hour) and the cars as they were (second names of the same files: they take room only where the new version brings others), with the notes that go with them and the checksums. The programs too when he has such a mod, or has put one in by
-    /// hand; what is missing later is loaded (OldRelease.cs).
+    /// hand; what is missing later is loaded (OldRelease.cs). (1.1.9 has the game code and the cars of 1.1.8: then nothing is kept twice.)
     /// </summary>
     public static void Keep()
     {
         try
         {
-            if (!Paths.Player || !Wanted || !Directory.Exists(OldFiles) || Said(OldFiles, ModRecipes.Old) is not { } r || Updater.Installed == r.Version || r.Cars.Length == 0) return; var to = Kept(r.Version); var full = Uses(r.Version);
-            if (Said(to, r.Version) != null && CodeThere(to, r.Id) && (!full || File.Exists(Path.Combine(to, "engine", "TwistedMetal.exe")))) return; using var one = Mods.Lock("play"); if (one == null) return;
+            if (!Paths.Player || !Wanted || !Directory.Exists(OldFiles) || Was(OldFiles) is not { } was || Updater.Installed is not { } here || Said(OldFiles, was) is not { } r || here == was || UpdateList.Newer(ModMade.Oldest, was) || r.Cars.Length == 0) return; var to = Kept(r.Version); var full = Uses(r.Version);
+            var now = Said(Paths.Root, here); bool first = was == ModMade.Oldest, itsCode = first || now?.Id != r.Id, itsCars = first || now?.Cars != r.Cars; if (Said(to, r.Version) != null && (!itsCode || CodeThere(to, r.Id)) && (!full || File.Exists(Path.Combine(to, "engine", "TwistedMetal.exe")))) return; using var one = Mods.Lock("play"); if (one == null) return;
             var at = to + ".new"; Links.Gone(at); Directory.CreateDirectory(Path.Combine(at, "engine")); int n = 0, lost = 0; var sums = new Dictionary<string, string>();
             void Second(string from, string p) { var f = Path.Combine(at, Os.Native(p)); Directory.CreateDirectory(Path.GetDirectoryName(f)!); Links.Hard(from, f); n++; }
-            var code = CodeOf(r); if (code is { } x0) { Second(x0.File, Code(r.Id)); sums[Code(r.Id)] = x0.Sha; }
-            if (CarsThere(Paths.Root, r))
+            var code = itsCode ? CodeOf(r) : null; if (code is { } x0) { Second(x0.File, Code(r.Id)); sums[Code(r.Id)] = x0.Sha; }
+            if (itsCars && CarsThere(Paths.Root, r.Cars))
             {
                 foreach (var (p, f) in new[] { "newcars", "othercars" }.SelectMany(d => Links.Below(Path.Combine(Paths.Root, d), d + "/"))) if (p.EndsWith(".stamp", StringComparison.Ordinal)) { var to2 = Path.Combine(at, Os.Native(p)); Directory.CreateDirectory(Path.GetDirectoryName(to2)!); Copy(f.FullName, to2); } else if (!p.EndsWith("/.lock", StringComparison.Ordinal)) Second(f.FullName, p);
                 File.Copy(Path.Combine(Paths.Root, "setup.json"), Path.Combine(at, "setup.json")); foreach (var (p, sha) in Noted(Paths.Root, r)) sums[p] = sha;
@@ -444,10 +452,12 @@ public static class ModHouse
             {
                 foreach (var (p, f) in r.Files.Where(f => Needed(f.Key, ModPack.Kind.Game))) if (new[] { OldFiles, Paths.Root }.Select(d => Path.Combine(d, Os.Native(p))).FirstOrDefault(x => Same(x, f.Bytes) && Updater.Sha(x) == f.Sha) is { } x) Second(x, p); else lost++;
             }
-            Sums(at, sums); File.WriteAllBytes(Path.Combine(at, "engine", "release.json"), r.Text); Links.Gone(to); Move(at, to); Asked(); Log.Write("mods: of Calypso " + r.Version + " is kept: " + n + " files" + (full ? ", all of it" : ", its cars") + (code == null ? ", its game code was not there" : "") + (lost > 0 ? ", " + lost + " were not as they should be" : ""));
+            Sums(at, sums); File.WriteAllBytes(Path.Combine(at, "engine", "release.json"), r.Text); Links.Gone(to); Move(at, to); Asked(); Log.Write("mods: of Calypso " + r.Version + " is kept: " + n + " files" + (full ? ", all of it" : itsCars ? ", its cars" : "") + (itsCode && code == null ? ", its game code was not there" : "") + (lost > 0 ? ", " + lost + " were not as they should be" : ""));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("mods: nothing is kept of the old version: " + e.Message); }
     }
+    /// <summary>The version that this folder says it is.</summary>
+    static string? Was(string root) { try { return JsonNode.Parse(File.ReadAllText(Path.Combine(root, "engine", "release.json")))?["version"]?.GetValue<string>() is { } v && UpdateList.Number(v) != null ? v : null; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; } }
     /// <summary>Has he a mod made for that version: here, or put in by hand as its maker says (a start file in mods\, a DLL beside the game's program, the place its "Install ..." file used)?</summary>
     static bool Uses(string version)
     {

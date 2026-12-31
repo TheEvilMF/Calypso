@@ -100,6 +100,8 @@ float4 ps_lie(ev_v v) : SV_Target
     /* grey and flat is a road: thinner where cars drive, with their ruts along the street, thick at its edges */
     float road = 0; if (flat_ > 0 && OWN <= 0) {      /* a map with snow of its own (OWN): its white ground is neither road nor not, that changed with every step of the camera, and ruts came and went */
         const int r = clamp(1.2 / foot, 1, 60), q = max(r * 2 / 5, 1); road = flat_ * ss(0.35, 0.65, (grey_at(p) + grey_at(p + int2(r, q)) + grey_at(p + int2(-r, q)) + grey_at(p + int2(r / 2, -q)) + grey_at(p + int2(-r / 2, -q))) * 0.2); }      /* over a foot round about: a pebble or a painted line says nothing */
+    /* It comes from single pixels of the ground's colour: on gravel it jumped from pixel to pixel, and the slope of the snow with it (dark grain, until 12-31). So one value for each 2 x 2 pixels: the slope is taken inside them (ddx, ddy). */
+    road += (0.5 - (p.x & 1)) * ddx_fine(road); road += (0.5 - (p.y & 1)) * ddy_fine(road);
     float rut = 0; const float kerb = flat_ > 0 && ev_u[6].y > 0 ? (fm.g + kerb_at(w.xy + float2(7, 3)) + kerb_at(w.xy + float2(-3, 7)) + kerb_at(w.xy + float2(-7, -3)) + kerb_at(w.xy + float2(3, -7))) * 9.6 : 48, lanes = ev_u[6].y > 0 ? 1 - ss(22, 34, kerb) : 0;
     [branch] if (road > 0.05 && dist < 520 && lanes > 0) {
         /* wheels run along the kerb, two and two, a lane of 12 feet beside the other */

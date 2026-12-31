@@ -272,19 +272,19 @@ def test_a_tool(c):
     n = c.till(lambda n: 55 in n['house'] and 'gb55 Tuner' in n['my']); c.ok(c.on() == ['gb55 Tuner'], 'not on: %s' % c.on()); c.play(55, 'Settings'); c.ok(open(os.path.join(c.root, 'mods', 'gb55 Tuner', 'balance.csv')).read() == 'AXEL_HEALTH,999', 'what it made is not in the mod'); c.gone(55); c.same(before, 'after REMOVE', ('mods/mods.txt',))
 
 # ------------------------------------------------------------------ after the next version of Calypso
-def site(files, note, dir):
-    """what lies in the release v1.1.7: the signed list and the packs, with a key of our own"""
+def site(files, note, dir, key=None):
+    """what lies in the release of a version: the signed list and the packs, with a key of our own"""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'tools')); import base64, update_list as L; from Crypto.PublicKey import ECC
-    a = os.path.join(dir, 'calypso'); lay(a, {**files, 'engine/release.json': json.dumps(note).encode()}); L.site(a, dir, ['news']); key = ECC.generate(curve='P-256'); raw = open(os.path.join(dir, 'list.json'), 'rb').read(); open(os.path.join(dir, 'upload', 'update-list.txt'), 'wb').write(L.seal(raw, key)); shutil.rmtree(a); return base64.b64encode(key.public_key().export_key(format='DER')).decode(), os.path.join(dir, 'upload')
+    a = os.path.join(dir, 'calypso'); lay(a, {**files, 'engine/release.json': json.dumps(note).encode()}); L.site(a, dir, ['news']); key = key or ECC.generate(curve='P-256'); raw = open(os.path.join(dir, 'list.json'), 'rb').read(); open(os.path.join(dir, 'upload', 'update-list.txt'), 'wb').write(L.seal(raw, key)); shutil.rmtree(a); return base64.b64encode(key.public_key().export_key(format='DER')).decode(), os.path.join(dir, 'upload')
 class Release:
-    """a server for one folder"""
-    def __init__(s, dir):
+    """a server for the folders of some versions"""
+    def __init__(s, dirs):
         import http.server, threading
         class H(http.server.BaseHTTPRequestHandler):
             protocol_version = 'HTTP/1.1'
             def log_message(h, *a): pass
             def do_GET(h):
-                s.seen.append(h.path); p = os.path.join(dir, h.path.rsplit('/', 1)[-1]); b = open(p, 'rb').read() if h.path.startswith('/v1.1.7/') and os.path.isfile(p) and not s.down else None; r = h.headers.get('Range')
+                s.seen.append(h.path); p = os.path.join(dirs.get(h.path.split('/')[1][1:], ''), h.path.rsplit('/', 1)[-1]); b = open(p, 'rb').read() if h.path.count('/') == 2 and os.path.isfile(p) and not s.down else None; r = h.headers.get('Range')
                 if b is None: h.send_response(404); h.send_header('Content-Length', '0'); h.end_headers(); return
                 at = int(r[6:].split('-')[0]) if r else 0; h.send_response(206 if r else 200); r and h.send_header('Content-Range', 'bytes %d-%d/%d' % (at, len(b) - 1, len(b))); b = b[at:]; b = b if not s.lie or not p.endswith('.zip') else b[:-1] + bytes([b[-1] ^ 1]); h.send_header('Content-Length', str(len(b))); h.end_headers(); k = len(b) // 2 if s.slow and p.endswith('.zip') else 0
                 if k: h.wfile.write(b[:k]); h.wfile.flush(); time.sleep(s.slow)
@@ -302,12 +302,12 @@ def test_from_the_game(c):
 NEXT = 'cf2d9cb07cc5f3b8'      # (the number of the game code in the version for 18 players)
 def next_version(c, kept, files={}):
     """1.1.8 with another game code: of 1.1.7 only what every update keeps (kept), or nothing, as for a player who starts with 1.1.8"""
-    old = calypso(OLD, files=files); key, up = site(*old, os.path.join(TOP, c.name + '_site')); r = Release(up); c.env.update(CALYPSO_UPDATE_SERVER=r.at, CALYPSO_UPDATE_KEY=key); shutil.rmtree(os.path.join(c.root, 'game', 'code')); c.release('1.1.8', NEXT, cars=b'other cars'); real_python(c); lay(c.root, {'updates/eboot/EBOOT.BIN': b'his update'}); dat = b'game code ' + ID.encode()
+    old = calypso(OLD, files=files); key, up = site(*old, os.path.join(TOP, c.name + '_site')); r = Release({OLD: up}); c.env.update(CALYPSO_UPDATE_SERVER=r.at, CALYPSO_UPDATE_KEY=key); shutil.rmtree(os.path.join(c.root, 'game', 'code')); c.release('1.1.8', NEXT, cars=b'other cars'); real_python(c); lay(c.root, {'updates/eboot/EBOOT.BIN': b'his update'}); dat = b'game code ' + ID.encode()
     if kept: lay(c.root, {'mods/_play/_%s/game/code/%s.dat' % (OLD, ID): dat, 'mods/_play/_%s/sums.json' % OLD: json.dumps({'game/code/%s.dat' % ID: sha(dat)}).encode()})
     shop(764790, 'Tournament Mode', pack(tournament()), zip='tournament_1.1.7.zip'); shop(765073, 'TM4 Car Pack', pack(SEVEN[765073][2])); return old, r, dat
 def test_after_the_next_version(c):
     """nothing of 1.1.7 is on this PC any more but the game code, which the update kept: the rest is loaded from its release, signed; the mod gets its 1.1.7 beside the new one. Taken away and got again: the same"""
-    old, r, dat = next_version(c, True); before = c.every(); c.start().ask('list newest'); n = c.till(lambda n: len(n['prog']) == 2); c.ok(n['prog'][764790]['version'] == OLD and int(n['prog'][764790]['load']) == 276000000 and n['gb'][764790]['can'] == '1', str(n['prog'])); r.down = True; j = c.yes(764790); c.ok(j.get('why') == 'nocalypso', str(j)); r.down = False; r.lie = True; j = c.yes(764790); c.ok(j.get('why') == 'nocalypso', 'damaged: %s' % j); r.lie = False
+    old, r, dat = next_version(c, True); before = c.every(); c.start().ask('list newest'); n = c.till(lambda n: len(n['prog']) == 2); c.ok(n['prog'][764790]['version'] == OLD and int(n['prog'][764790]['load']) == 62000000 + 213104919 and n['gb'][764790]['can'] == '1', str(n['prog'])); r.down = True; j = c.yes(764790); c.ok(j.get('why') == 'nocalypso', str(j)); r.down = False; r.lie = True; j = c.yes(764790); c.ok(j.get('why') == 'nocalypso', 'damaged: %s' % j); r.lie = False
     j = c.yes(764790); c.ok(j.get('step') == 'done', str(j)); h = lambda *p: open(c.house(764790, *p), 'rb').read(); c.ok(h('engine', 'TwistedMetal.exe') == old[0]['engine/TwistedMetal.exe'] and h('newcars', 'cars', 'minion.psarc').endswith(b'the cars') and json.loads(h('engine', 'release.json'))['version'] == OLD and h('game', 'code', ID + '.dat') == dat, 'not the old one')
     n = c.till(lambda n: n['prog'][765073]['load'] in ('0', '62000000')); j = c.yes(765073); c.ok(j.get('step') == 'done', str(j)); s = c.play(764790); c.ok(not s, str(s)); c.play(765073); c.got(765073, 'mods', 'TM4 Car Pack', 'kit', 'got_TM4Cars117.txt'); c.same(before, 'his own Calypso')
     for m in (764790, 765073): c.ask('off %d' % m); c.till(lambda n: m not in n['house'])
@@ -326,12 +326,81 @@ os.makedirs(at('game', 'code'), exist_ok=True); open(at('game', 'code', '70cea7f
 def test_who_starts_with_the_next_version(c):
     """no Calypso 1.1.7 was ever here: the page says before the question that its game has to be built, the game's own page sends him to the launcher; broken off it goes on, a fault is said, and then all of it is as for the others"""
     py = os.path.join(KIT, 'ship_16', 'Calypso', 'engine', 'kit', 'python'); files = {'engine/kit/python/' + os.path.relpath(os.path.join(d, f), py).replace('\\', '/'): rd(d, f) for d, _, n in os.walk(py) for f in n}; old, r, dat = next_version(c, False, {**files, 'engine/kit/src/tools/player/setup_player.py': MAKES}); before = c.every(); play = os.path.join(c.root, 'mods', '_play'); c.start().ask('list newest'); n = c.till(lambda n: len(n['prog']) == 2)
-    c.ok(n['gb'][764790]['can'] == '2' and n['gb'][764790]['why'] == 'launcher' and int(n['prog'][764790]['load']) == 426000000, str((n['gb'][764790], n['prog']))); c.ask('get 764790 7647900 0 1'); c.till(lambda n: n['job'].get(764790, {}).get('step') == 'code' and int(n['job'][764790]['done']) > 3, 60, 'that it is built'); c.ask('stop 764790'); c.till(lambda n: 764790 not in n['job'], 20); c.ok(os.path.isdir(os.path.join(play, '_make', 'setup')), 'nothing is left to go on with')
+    c.ok(n['gb'][764790]['can'] == '2' and n['gb'][764790]['why'] == 'launcher' and int(n['prog'][764790]['load']) == 212000000 + 213104919, str((n['gb'][764790], n['prog']))); c.ask('get 764790 7647900 0 1'); c.till(lambda n: n['job'].get(764790, {}).get('step') == 'code' and int(n['job'][764790]['done']) > 3, 60, 'that it is built'); c.ask('stop 764790'); c.till(lambda n: 764790 not in n['job'], 20); c.ok(os.path.isdir(os.path.join(play, '_make', 'setup')), 'nothing is left to go on with')
     j = c.yes(764790, 90); c.ok(j.get('why') == 'memory', 'the second time: %s' % j); j = c.yes(764790, 90); c.ok(j.get('step') == 'done', 'the third time: %s' % j); c.ok(rd(c.house(764790, 'game', 'code', ID + '.dat')) == dat and rd(play, '_' + OLD, 'game', 'code', ID + '.dat') == dat and not os.path.exists(os.path.join(play, '_make')), 'the code'); c.ok(len([p for p in r.seen if 'kit' in p or 'python' in p]) < 20, 'loaded again and again: %s' % r.seen)
     s = c.play(764790); c.ok(not s, str(s)); n = c.till(lambda n: n['gb'][765073]['can'] == '1'); c.ok(c.yes(765073).get('step') == 'done', 'the second mod'); c.same(before, 'his own Calypso', ('logs/older_game.txt',))
 def test_too_old(c):
     """neither the code nor what it is made of: said in the list, before the question and before anything is loaded"""
     next_version(c, False); os.remove(os.path.join(c.root, 'updates', 'eboot', 'EBOOT.BIN')); c.start().ask('list newest'); n = c.till(lambda n: len(n['prog']) == 2); c.ok(all(n['gb'][m]['can'] == '2' and n['gb'][m]['why'] == 'old' for m in (764790, 765073)), str(n['gb']))
+# ------------------------------------------------------------------ mods that their makers bring up to date (ModMade.cs)
+OUT8, ID8 = 1798679580, '7afb424d31b9260d'      # (1.1.8 was public on 2026-12-31 at 01:13 UTC; 1.1.9 has its game code)
+PAGE = '<p>If installing from the launcher itself is reverting your game to 1.1.7, INSTALL MANUALLY.</p>' + '<p>Words, words, words.</p>' * 60 + '<p>Offline only. Tested on Calypso 1.1.8.</p>'
+def nineteen(c, seven=True, note=True):
+    """1.1.9 is here. seven: the game code of 1.1.7 was kept; note: 1.1.8 was here before (its release.json is kept). All that is missing of both lies in their releases"""
+    from Crypto.PublicKey import ECC
+    key = ECC.generate(curve='P-256'); c.old = {OLD: calypso(OLD), '1.1.8': calypso('1.1.8', ID8, b'cars of 1.1.8')}; dirs = {}
+    for v, x in c.old.items(): k, dirs[v] = site(*x, os.path.join(TOP, c.name + '_site', v), key)
+    r = Release(dirs); c.env.update(CALYPSO_UPDATE_SERVER=r.at, CALYPSO_UPDATE_KEY=k); shutil.rmtree(os.path.join(c.root, 'game', 'code')); c.release('1.1.9', ID8, cars=b'cars of 1.1.8'); real_python(c); lay(c.root, {'updates/eboot/EBOOT.BIN': b'his update'}); dat = b'game code ' + ID.encode()
+    if seven: lay(c.root, {'mods/_play/_%s/game/code/%s.dat' % (OLD, ID): dat, 'mods/_play/_%s/sums.json' % OLD: json.dumps({'game/code/%s.dat' % ID: sha(dat)}).encode()})
+    if note: lay(c.root, {'mods/_play/_1.1.8/engine/release.json': json.dumps(c.old['1.1.8'][1]).encode()})
+    return r
+def version(c, id): return json.load(open(c.house(id, 'house.json'), encoding='utf-8'))['house']['version']
+def changed(id, more): f = dict(SEVEN[id][2]); f.update(more); return pack(f)
+def test_brought_up_to_date(c):
+    """each of the seven as it was: 1.1.7, as ever. Then its maker brings a newer one: the page's own update puts it in for the version it is made for, the save and the settings stay, and it plays"""
+    r = nineteen(c); names = {764790: 'brimstones-tournament-mode-101.zip', 763403: 'balancing_tweaks_211.zip', 764893: 'psx-sweet-tooth-110-rc2-calypso-117.zip', 764943: 'hammerhead-100-calypso-117.zip', 765867: 'spe-paper-coupe-100-calypso-117.zip', 765073: 'tm4-car-pack-090-calypso-117.zip', 765126: 'tm3-car-pack-0130-calypso-117.zip'}
+    for id, (name, _, f, _) in SEVEN.items(): shop(id, name, pack(f), zip=names[id], date=OUT8 - 90000 + id % 1000)
+    c.start().ask('list newest'); n = c.till(lambda n: len(n['prog']) == 7); c.ok(all(p['version'] == OLD for p in n['prog'].values()), 'old files: %s' % {k: p['version'] for k, p in n['prog'].items()})
+    for id, (name, *_) in SEVEN.items(): j = c.yes(id, 60); c.ok(j.get('step') == 'done' and version(c, id) == OLD, '%s, old: %s' % (name, j)); c.ok(not c.play(id), name + ', old: PLAY'); open(c.house(id, 'saves', 'slot1.bin'), 'wb').write(b'played in ' + name.encode())
+    lay(c.house(765073), {'TM4CarsProfile/saves/a.bin': b'his', 'cache/TM4Cars117/x.bin': b'built for 1.1.7'}); lay(c.house(763403), {'mods/Balancing Tweaks/options.json': b'{"on":7}'}); stock = c.old['1.1.8'][1]['files']['engine/TwistedMetal.exe'][1]; b = lambda s: s.encode()
+    new = {764790: ('brimstones-tournament-mode-102.zip', {'engine/winmm.dll': D + b'2'}, '1.1.9'),                                                             # nothing says it, only the day
+           763403: ('balancing_tweaks_212.zip', {'engine/version.dll': D + b'2', 'mods/Balancing Tweaks/README.txt': b'Tested on Calypso 1.1.8.'}, '1.1.9'),       # a DLL: the same game code is as good
+           764943: ('hammerhead-110-calypso-118.zip', {'kit/roster.py': b('ID = "%s"\nrequire((release.get("version"), release.get("id")) == ("1.1.8", ID))' % ID8)}, '1.1.8'),
+           764893: ('psx-sweet-tooth-120.zip', {'play/setup.py': b("VERSION = '1.2.0'\nSTOCK = '%s'\n" % stock)}, '1.1.8'),                                         # only the checksum of our program
+           765867: ('spe-paper-coupe-110.zip', {'Play SPE.exe': Y + b('\0' + ID8 + '\0{"version":"1.1.8"}\0')}, '1.1.8'),
+           765073: ('tm4-car-pack-0110.zip', {'kit/TM4Cars118.exe': Y + b('\0' + ID8 + '\0'), 'kit/TM4Cars117.exe': None}, '1.1.8'),
+           765126: ('tm3-car-pack-0160-calypso-117.zip', {'play/setup.py': b("require(release.get('version')=='1.1.8' and release.get('id')=='%s')" % ID8)}, '1.1.8')}      # (its maker forgot the name of the zip)
+    for i, (id, (zip, more, _)) in enumerate(new.items()):
+        f = dict(SEVEN[id][2]); [f.update({(SEVEN[id][0] + '/' if id not in (764790, 763403, 765867) else '') + k: v}) for k, v in more.items()]; f = {k: v for k, v in f.items() if v is not None}
+        if id == 765073: f['TM4 Car Pack/Play TM4 Cars.cmd'] = cmd('"kit\\TM4Cars118.exe"'); f['TM4 Car Pack/kit/TM4Cars118.act'] = f.pop('TM4 Car Pack/kit/TM4Cars117.act', b'')
+        Site.mods[id].files.insert(0, File(900 + i, zip, pack(f), date=OUT8 + 5000 + i)); Site.mods[id].date = OUT8 + 5000 + i
+    Site.mods[763403].html = PAGE; c.ask('mine'); n = c.till(lambda n: all(m['up'] == '1' for m in n['my'].values()), 30, 'seven newer ones')
+    for i, (id, (_, more, want)) in enumerate(new.items()):
+        name = SEVEN[id][0]; c.ask('up %d 1 %d' % (id, 900 + i)); c.till(lambda n: n['job'].get(id, {}).get('step') in ('done', 'failed') and n['job'][id]['step'] == 'done' and n['my']['_play/%d' % id]['up'] == '0', 60, name + ', the newer one'); c.ok(version(c, id) == want, '%s is in %s, not in %s' % (name, version(c, id), want)); h = lambda *p: rd(c.house(id, *p))
+        note = json.loads(h('engine', 'release.json')); have = c.rel if want == '1.1.9' else c.old[want][0]; c.ok(note['version'] == want and note['id'] == ID8 and h('engine', 'TwistedMetal.exe') == have['engine/TwistedMetal.exe'] and h('game', 'code', ID8 + '.dat') == b('game code ' + ID8) and h('newcars', 'cars', 'minion.psarc').endswith(b'cars of 1.1.8') and not os.path.exists(c.house(id, 'game', 'code', ID + '.dat')), name + ': its Calypso is not whole')
+        if id not in (764790, 763403): c.ok(h('Calypso.exe') == have['Calypso.exe'], name + ': the launcher in it')
+        c.ok(h('saves', 'slot1.bin') == b'played in ' + name.encode(), name + ': his save'); s = c.play(id); c.ok(not s, '%s: %s' % (name, s)); c.ok(h('saves', 'slot1.bin') == b'played in ' + name.encode(), name + ': his save after PLAY')
+        g = SEVEN[id][3].replace('TM4Cars117', 'TM4Cars118'); c.ok(os.path.isfile(c.house(id, *g.split('/'))), name + ' was not started')
+    c.ok(rd(c.house(765073, 'TM4CarsProfile', 'saves', 'a.bin')) == b'his' and not os.path.exists(c.house(765073, 'cache', 'TM4Cars117')), 'what a mod keeps, and what it had built for 1.1.7'); c.ok(rd(c.house(763403, 'mods', 'Balancing Tweaks', 'options.json')) == b'{"on":7}', 'his settings')
+    c.ok(not [p for p in r.seen if '/v1.1.8/' in p and 'newcars' in p], 'the cars are here and were loaded: %s' % r.seen); c.ok(len([p for p in r.seen if '/v1.1.8/' in p and p.endswith('.zip')]) == len({p for p in r.seen if '/v1.1.8/' in p and p.endswith('.zip')}), 'loaded twice: %s' % r.seen)
+    for id in SEVEN: c.ask('off %d' % id); c.till(lambda n: id not in n['house'])
+    c.ok(os.listdir(os.path.join(c.root, 'mods', '_play')) == ['_' + OLD], 'what is left: %s' % os.listdir(os.path.join(c.root, 'mods', '_play')))
+def test_only_the_new_game_is_here(c):
+    """he began with 1.1.8 (or 1.1.9): one made for 1.1.8 needs no other game, one for 1.1.7 says so before the question"""
+    r = nineteen(c, False, False); shop(1, 'Newer', pack(pack_of('Newer', 'Play Newer.cmd', 'kit/N.exe', more={'kit/p.py': b"v == '1.1.8'"})), zip='newer-calypso-118.zip', date=OUT8 + 100); shop(2, 'Older', pack(pack_of('Older', 'Play Older.cmd', 'kit/O.exe')), zip='older-117.zip', date=OUT8 + 100); before = c.every(); c.start().ask('list newest'); n = c.till(lambda n: len(n['prog']) == 2)
+    c.ok(n['prog'][1]['version'] == '1.1.8' and n['gb'][1]['can'] == '1', str((n['prog'][1], n['gb'][1]))); c.ok(n['prog'][2]['version'] == OLD and n['gb'][2]['why'] == 'launcher', str((n['prog'][2], n['gb'][2]))); j = c.yes(1, 60); c.ok(j.get('step') == 'done' and version(c, 1) == '1.1.8', str(j)); s = c.play(1); c.ok(not s, str(s)); c.got(1, 'mods', 'Newer', 'kit', 'got_N.txt'); c.ok(not [p for p in r.seen if OLD in p or 'newcars' in p], 'loaded: %s' % r.seen); c.same(before, 'his own Calypso'); c.gone(1)
+def test_put_up_later_for_the_older_one(c):
+    """put up after 1.1.8 came out, and made for 1.1.7 all the same: what the page says counts, and what the package says counts more"""
+    nineteen(c); shop(1, 'The Limousine', pack({'engine/version.dll': D, 'mods/Limo/mod.json': b'{"name":"Limo"}'}), zip='limo_0997.zip', date=OUT8 + 3000); Site.mods[1].html = '<p>Hello.</p>' * 90 + 'Needs Calypso (made for 1.1.7) and your own copy.'; shop(2, 'Trucks', pack(pack_of('Trucks', 'Play Trucks.cmd', 'kit/T.exe', more={'kit/p.py': b"config.get('version')=='1.1.7'"})), zip='trucks.zip', date=OUT8 + 3000)
+    c.start().ask('list newest'); n = c.till(lambda n: len(n['prog']) == 2); c.ok(n['prog'][1]['version'] == OLD and n['prog'][2]['version'] == '', str(n['prog']))
+    for m in (1, 2): j = c.yes(m, 60); j = c.yes(m, 60) if j.get('why') == 'ask' else j; c.ok(j.get('step') == 'done' and version(c, m) == OLD, '%s: %s' % (m, j)); c.ok(not c.play(m), 'PLAY')
+def test_it_needs_more_than_he_was_told(c):
+    """the page says nothing, the package looks for 1.1.7, and that would have to be built here: asked anew, with the right words, and not loaded twice"""
+    nineteen(c, False); shop(2, 'Trucks', pack(pack_of('Trucks', 'Play Trucks.cmd', 'kit/T.exe', more={'kit/p.py': b"config.get('version')=='1.1.7'"})), zip='trucks.zip', date=OUT8 + 3000); c.start().ask('list newest'); n = c.till(lambda n: 2 in n['prog']); c.ok(n['prog'][2]['version'] == '' and n['gb'][2]['can'] == '1', str(n['prog'])); j = c.yes(2); c.ok(j.get('step') == 'failed' and j.get('why') == 'ask', str(j)); c.ok('he was not told that it needs Calypso 1.1.7' in c.log(), 'the log')
+    n = c.till(lambda n: n['prog'][2]['version'] == OLD); c.ok(n['gb'][2]['why'] == 'launcher' and not os.path.exists(c.house(2)), str((n['prog'], n['gb']))); c.ok(os.path.isfile(os.path.join(c.root, 'mods', '_load', '20.part')), 'what was loaded is gone')
+def test_what_a_text_says(c):
+    """numbers that are ours, and numbers that only look like it. (A game of its own maker: named 1.1.8, it gets exactly that.)"""
+    nineteen(c); G = lambda more={}: pack(pack_of('M', 'Play M.cmd', 'kit/M.exe', more=more)); want = {}
+    for i, (w, k) in enumerate([('1.1.8', dict(html='Tested with Calypso 1.1.8.')), ('1.1.8', dict(html='Made for 1.1.7 and 1.1.8')), (OLD, dict(html='Made for Calypso 1.1.7. Does not work with 1.1.8 yet.')), (OLD, dict(html='Needs 1.1.7, not 1.1.8.')), ('', dict(html='Uses either-1.1.7 and 21.1.7 and 1.1.7.4')), ('', dict(html='Version 1.1.7 of my mod', version='1.1.7')), (OLD, dict(html='Version 1.1.7 for Calypso 1.1.7', version='1.1.7')), (OLD, dict(name='Wheels for Calypso 1.1.7')), ('1.1.8', dict(name='Wheels for Calypso 1.1.7', zip='wheels-calypso-118.zip')), ('', dict(zip='wheels_1180.zip')), ('', dict(zip='wheels_1.1.8.zip', version='1.1.8')), (OLD, dict(html='Works with 1.1.8, too', date=OUT8 - 3000)), (OLD, dict(date=OUT8 - 60)), ('', dict(date=OUT8 + 60))]):
+        id = 100 + i; k = dict(k); v = k.pop('version', ''); html = k.pop('html', ''); name = k.pop('name', 'Mod %d' % id); Site.mods[id] = Mod(id, name, [File(id * 10, k.get('zip', 'x.zip'), G(), version=v, date=k.get('date', OUT8 + 3000))], html=html, date=OUT8 + i); want[id] = (w, html or k)
+    c.start().ask('list newest'); n = c.till(lambda n: len(n['prog']) == len(want), 40); [c.ok(n['prog'][id]['version'] == w, '%s: %r, not %r' % (t, n['prog'][id]['version'], w)) for id, (w, t) in want.items() if id in n['prog']]
+def test_put_in_by_an_older_launcher(c):
+    """1.1.8's launcher had given a file for 1.1.8 a Calypso 1.1.7: that is seen, UPDATE puts the same file in for the right one, and then nothing more is offered. One that is right is left alone"""
+    nineteen(c); shop(1, 'Trucks', pack(pack_of('Trucks', 'Play Trucks.cmd', 'kit/T.exe', more={'kit/p.py': b"config.get('version')=='1.1.8'"})), zip='trucks-117.zip', date=OUT8 + 3000); shop(2, 'Cars', pack(pack_of('Cars', 'Play Cars.cmd', 'kit/C.exe')), zip='cars-117.zip', date=OUT8 - 3000); c.start(); c.yes(1, 60); c.yes(2, 60); c.end()
+    for m in (1, 2): p = c.house(m, 'house.json'); o = json.load(open(p, encoding='utf-8')); o['house']['version'] = OLD; o['house'].pop('rule'); json.dump(o, open(p, 'w', encoding='utf-8'))
+    open(c.house(1, 'saves', 'slot1.bin'), 'wb').write(b'played there'); c.run = '%016x' % 5; c.no = 0; c.asked = []; c.start().ask('mine'); n = c.till(lambda n: n['my']['_play/1']['up'] == '1', 20, 'that it is seen'); c.ok(n['my']['_play/2']['up'] == '0' and n['house'][1]['up'] == '10', str(n['my'])); c.ask('up 1 1 10'); c.till(lambda n: n['job'].get(1, {}).get('step') == 'done' and n['my']['_play/1']['up'] == '0', 60, 'the update'); c.ok(version(c, 1) == '1.1.8' and rd(c.house(1, 'saves', 'slot1.bin')) == b'played there', version(c, 1)); c.end()
+    c.run = '%016x' % 6; c.no = 0; c.asked = []; c.start().ask('mine'); c.till(lambda n: True); time.sleep(2); n = c.now(); c.ok(all(m['up'] == '0' for m in n['my'].values()), 'offered again: %s' % n['my'])
+
 # (what an update keeps of the version before it: tools/test_update.py kept_for_mods)
 if __name__ == '__main__':
     os.makedirs(TOP, exist_ok=True); h = G.serve(); good = 0

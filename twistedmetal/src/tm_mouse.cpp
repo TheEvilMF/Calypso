@@ -133,7 +133,7 @@ int port_drives(u32 port)
 {
     if (!runs() || tm_pc_options_is_open() || skips()) return 0; if (!port) return !page_open() && !tm_watch_view();
     for (uint32_t k = 0; k < 4; k++) if (const uint32_t page = page_of(k); page && (vm_read8(page + 0x54u) >> port & 1)) return 0;
-    return 1;
+    const Seat& s = s_seat[port & 3]; return PAD_DRIVE_CAR | (s.flies ? PAD_DRIVE_FLIES : 0) | (s.rides ? PAD_DRIVE_RIDES : 0) | (s.aims ? PAD_DRIVE_AIMS : 0);      /* what the sticks are for then (cellPad.c, pad_sticks_free) */
 }
 int a_view(u32 port) { return (s_views >> port) & 1; }
 

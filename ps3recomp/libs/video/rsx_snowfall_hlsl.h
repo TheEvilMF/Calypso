@@ -80,6 +80,7 @@ static const char g_snf_hlsl[] =
     "float lies = ss(0.34, 0.74, up + (n2.r - 0.5) * 0.35 + (n3.r - 0.5) * 0.2);\n"
     "float road = 0; if (flat_ > 0 && OWN <= 0) {\n"
     "const int r = clamp(1.2 / foot, 1, 60), q = max(r * 2 / 5, 1); road = flat_ * ss(0.35, 0.65, (grey_at(p) + grey_at(p + int2(r, q)) + grey_at(p + int2(-r, q)) + grey_at(p + int2(r / 2, -q)) + grey_at(p + int2(-r / 2, -q))) * 0.2); }\n"
+    "road += (0.5 - (p.x & 1)) * ddx_fine(road); road += (0.5 - (p.y & 1)) * ddy_fine(road);\n"
     "float rut = 0; const float kerb = flat_ > 0 && ev_u[6].y > 0 ? (fm.g + kerb_at(w.xy + float2(7, 3)) + kerb_at(w.xy + float2(-3, 7)) + kerb_at(w.xy + float2(-7, -3)) + kerb_at(w.xy + float2(3, -7))) * 9.6 : 48, lanes = ev_u[6].y > 0 ? 1 - ss(22, 34, kerb) : 0;\n"
     "[branch] if (road > 0.05 && dist < 520 && lanes > 0) {\n"
     "const float x = kerb + (NOISE.SampleLevel(ev_wrap, w.xy / 640.0, 0).g - 0.5) * 5.0 + (n2.g - 0.5) * 0.3 + (n3.r - 0.5) * 0.15, lane = frac((x - 2.5) / 12) * 12; rut = max(1 - ss(0.35, 1.15, abs(lane - 3.0)), 1 - ss(0.35, 1.15, abs(lane - 8.4))) * lanes * ss(0.44, 0.64, n1.g * 0.92 + n2.r * 0.12) * (1 - ss(260, 520, dist)); }\n"

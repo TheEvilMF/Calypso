@@ -320,7 +320,7 @@ const NEWS = () => [
   ['Showcase', 'share your paint jobs, rate the others, and put the ones you like on your own car.'],
   ['Weather, day and night', 'rain, fog, snow or a clear sky, by day or by night.'],
   ['Mods', 'find them and install them right here.'],
-  noServer() ? ['Online, once it opens', 'up to 18 players, and bots that fill up the match.'] : ['Online', 'up to 18 players, the Electric Cage, and bots that fill up the match.'],
+  noServer() ? ['Online, once it opens', 'up to 16 players, and bots that fill up the match.'] : ['Online', 'up to 16 players, the Electric Cage, and bots that fill up the match.'],
 ];
 const PRESENT_SHORT = { default: '', vsync: 'V-Sync', half: 'V-Sync at half rate', vrr: 'G-Sync / FreeSync' };
 /* the size of the 3D scene at this Resolution, in the shape its picture will have (options_display.js, picAcross) */
@@ -1010,7 +1010,9 @@ function padName(id) {
   if (/xbox|xinput|045e/i.test(id)) return 'Xbox controller';
   return id.replace(/\s*\(.*$/, '').slice(0, 40) || 'Controller';
 }
-const padLabel = b => (PAD_LABEL[promptKind()] || {})[b] || b;
+const WAY_LABEL = { UP: '\u2191', DOWN: '\u2193', LEFT: '\u2190', RIGHT: '\u2192' };
+const padLabel = b => PAD_WAYS.includes(b) ? (b[0] === 'L' ? 'Left stick ' : 'Right stick ') + WAY_LABEL[b.slice(3)] : (PAD_LABEL[promptKind()] || {})[b] || b;
+const padText = k => inputLabel(k, padLabel), keyText = k => inputLabel(k, keyLabel);      // (an input: a button, 'B twice', 'LB + B')
 
 /* the player's input.cfg as the page holds it (changes show at once; the launcher's answer replaces it) */
 function inputCfg() {
@@ -1020,12 +1022,13 @@ function inputCfg() {
   if (Array.isArray(i.pad)) for (const p of i.pad) if (p && p.button) pad[String(p.button).toUpperCase()] = String(p.ps3 || '').toUpperCase();
   const watchPad = Object.assign({}, WATCH_PAD);
   if (Array.isArray(i.watchPad)) for (const p of i.watchPad) if (p && WATCH_PAD[p.button]) watchPad[p.button] = String(p.to || '');
-  return { exists: !!i.exists, values, pad, watchPad, given: Array.isArray(i.given) ? i.given : [], keys: Array.isArray(i.keys) ? i.keys : [], keyLines: i.keyLines | 0, layout: String(i.layout || '') };
+  const list = (a, w) => Object.fromEntries((Array.isArray(a) ? a : []).filter(p => p && p.button).map(p => [String(p.button), String(p[w] || '')]));
+  return { exists: !!i.exists, values, pad, watchPad, more: list(i.more, 'ps3'), watchMore: list(i.watchMore, 'to'), given: Array.isArray(i.given) ? i.given : [], keys: Array.isArray(i.keys) ? i.keys : [], keyLines: i.keyLines | 0, layout: String(i.layout || '') };
 }
 /* What pad_jobs.js asks for. The layout is the one picked in the game (it writes it down when it runs); lines with PS3 buttons mean Classic, whatever is picked. */
 function padNow() {
   const i = inputCfg(), old = PadJobs.classic(i.pad), l = PAD_LAYOUTS.findIndex(q => q[0] === i.layout);
-  return { l: old ? 0 : Math.max(l, 0), picked: l, old, pad: i.pad, rear: !!+i.values.rear_view && !PAD_NAMES.some(b => i.pad[b] === 'REARVIEW'), talk: String(i.values.talk_button).toUpperCase(), still: (S.padKind || padKindOf(S.pads[0] && S.pads[0].id) || 'xbox') === 'xbox' };
+  return { l: old ? 0 : Math.max(l, 0), picked: l, old, pad: i.pad, more: i.more, rear: !!+i.values.rear_view && !PAD_NAMES.some(b => i.pad[b] === 'REARVIEW') && !Object.values(i.more).includes('REARVIEW'), talk: String(i.values.talk_button).toUpperCase(), still: (S.padKind || padKindOf(S.pads[0] && S.pads[0].id) || 'xbox') === 'xbox' };
 }
 const inputTimers = {};
 function setInput(key, value, delay) {
@@ -1077,16 +1080,16 @@ const noWatchKey = (tab, key) => tab === 'watch' && (key.startsWith('WHEEL') || 
 /* key gives `to` there now, instead of the keys that did (the fixed ones stay); what the key did before gets the old key,
    unless another key does that too (a swap). The page CHANGE KEYS in the game does the same (tm_keys_page.cpp, give) */
 function assignKey(page, to, key) {
-  let map = []; const tab = whenOf(page);
-  if (fixedKey(tab, key) || noWatchKey(tab, key)) return null;
+  let map = []; const tab = whenOf(page), parts = inputParts(key);
+  if (parts.some(k => fixedKey(tab, k) || noWatchKey(tab, k))) return null;
   for (const k of inputCfg().keys) if (k.when === 'key') map.push({ ...k, when: 'drive' }, { ...k, when: 'menu' }); else map.push({ ...k });
-  const before = map.find(k => k.when === tab && k.key === key), old = map.filter(k => k.when === tab && k.to === to && !fixedKey(tab, k.key)).map(k => k.key);
-  if (before && before.to === to && old.length === 1) return null;
+  const before = map.find(k => k.when === tab && sameInput(k.key, key)), old = map.filter(k => k.when === tab && k.to === to && !fixedKey(tab, k.key)).map(k => k.key);
+  if (before && before.to === to && before.key === key && old.length === 1) return null;
   const at = map.findIndex(k => k.when === tab && k.to === to && !fixedKey(tab, k.key));
   const line = { when: tab, key, to };
-  map = map.map((k, i) => i === at ? line : k).filter(k => k === line || !(k.when === tab && (k.key === key || (k.to === to && !fixedKey(tab, k.key)))));
+  map = map.map((k, i) => i === at ? line : k).filter(k => k === line || !(k.when === tab && (sameInput(k.key, key) || (k.to === to && !fixedKey(tab, k.key)))));
   if (at < 0) map.push(line);
-  if (before && before.to !== to && old[0] && old[0] !== key && !map.some(k => k.when === tab && k.to === before.to)) map.push({ when: tab, key: old[0], to: before.to });
+  if (before && before.to !== to && old[0] && !sameInput(old[0], key) && !(before.to === 'TALK' && old[0].includes('WHEEL')) && !map.some(k => k.when === tab && k.to === before.to)) map.push({ when: tab, key: old[0], to: before.to });
   return map;
 }
 async function sendKeys(map, note) {
@@ -1097,14 +1100,25 @@ async function sendKeys(map, note) {
   } catch (e) { toast(e.message, true); refreshState(); }
   if (S.route === 'controls') { renderControls(); renderLegend(); }
 }
+/* Why a key, or two, cannot be it, in words for the player; '' = they can. What stands here the game cannot do either; everything else it does. */
+function keyWhyNot(page, to, key) {
+  const parts = inputParts(key), [a, b] = parts, tab = whenOf(page), last = b || a, two = isTwice(key) || !!b, both = [a, b].filter(Boolean);
+  if (tab === 'watch') { const talk = parts.find(k => keysOf('drive', 'TALK').includes(k)); return parts.some(k => k.startsWith('WHEEL')) ? 'The wheel moves the camera. Pick another key.' : parts.includes('ESC') ? 'Esc always opens the menu.' : talk ? `You talk with ${keyLabel(talk)}, also while you watch. Pick another key.` : ''; }
+  if (parts.some(k => fixedKey(tab, k))) return tab === 'menu' ? 'Enter, Esc and the arrows always do the same in the menus.' : 'Esc is always Pause.';
+  if (to === 'TALK' && last.startsWith('WHEEL')) return 'You hold a key to talk, and the wheel cannot be held. Pick another key.';
+  if (b && ((both.includes('ALT') && both.some(k => ['ENTER', 'F4', 'TAB', 'SPACE'].includes(k))))) return `${keyText(key)} belongs to Windows. Pick another key.`;
+  if (two && tab === 'drive' && to !== 'START' && keysOf('drive', 'START').includes(a)) return `${keyLabel(a)} pauses the game at the first press. Pick another key.`;
+  return '';
+}
 function finishKey(key) {
-  const rm = S.remap; S.remap = null; clearTimeout(startRemap.t);
+  const rm = S.remap; endRemap();
   const row = KEY_ROWS[rm.tab].find(q => q[0] === rm.target);
+  const why = keyWhyNot(rm.tab, rm.target, key); if (why) { toast(why, true); renderControls(); return; }
   const map = assignKey(rm.tab, rm.target, key);
-  if (!map) { toast(keysOf(rm.tab, rm.target).includes(key) ? `${keyLabel(key)} already does that.` : rm.tab !== 'watch' ? 'Enter, Esc and the arrows always do the same in the menus.' : key.startsWith('WHEEL') ? 'The wheel moves the camera. Pick another key.' : key === 'ESC' ? 'Esc always opens the menu.' : `You talk with ${keyLabel(key)}, also while you watch. Pick another key.`); renderControls(); return; }
+  if (!map) { toast(`${keyText(key)} already does that.`); renderControls(); return; }
   if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { keys: map });   // shown at once, then saved
   renderControls();
-  track(sendKeys(map, `${row[1]}: ${keyLabel(key)}. ${NEXT_START}`));
+  track(sendKeys(map, `${row[1]}: ${keyText(key)}.${isPair(key) ? ` Hold ${keyLabel(inputParts(key)[0])}, then press ${keyLabel(inputParts(key)[1])}.` : ''} ${NEXT_START}`));
 }
 /* a key press as input.cfg names it: by Windows' number for the key, which is what the game asks for, whatever sign it writes */
 const KEY_NAME = { 8: 'BACKSPACE', 9: 'TAB', 13: 'ENTER', 16: 'SHIFT', 17: 'CTRL', 18: 'ALT', 20: 'CAPSLOCK', 27: 'ESC', 32: 'SPACE', 33: 'PAGEUP', 34: 'PAGEDOWN', 35: 'END', 36: 'HOME',
@@ -1119,47 +1133,74 @@ function keyNameOf(e) {
   return KEY_NAME[c] || '';
 }
 
-/* ---------------- remapping: pick a PS3 button, press the controller button that should give it ---------------- */
+/* ---------------- remapping: pick a job, press what should do it: anything once, twice quickly, or two together (pad_jobs.js, inputCatcher) ---------------- */
+const nothingPressed = () => S.ctlCat === 'keyboard' ? 'No key was pressed.' : 'No button was pressed.';
+function endRemap() {      // what is still held then does nothing on the page until it is let go
+  S.remap = null; clearTimeout(startRemap.t); clearInterval(startRemap.tick); padDirAt = Infinity;
+}
+/* k goes down (or up) while the page waits */
+function caught(k, down) {
+  const rm = S.remap; if (!rm) return; const t = performance.now(), was = rm.c.first + rm.c.held, got = down ? rm.c.press(k, t) : rm.c.release(k, t);
+  if (got) caughtAll(got); else if (S.remap && rm.c.first + rm.c.held !== was) renderControls();
+}
+function caughtAll(k) { if (S.remap.tab) finishKey(k); else finishRemap(k); }
 function startRemap(target) {
   const keys = S.ctlCat === 'keyboard';
-  S.remap = { target, at: performance.now(), tab: keys ? S.keyTab : '', watch: !keys && S.padTab === 'watch' };
+  S.remap = { target, at: performance.now(), c: inputCatcher(), old: {}, tab: keys ? S.keyTab : '', watch: !keys && S.padTab === 'watch' };
   clearTimeout(startRemap.t);
-  startRemap.t = setTimeout(() => { if (S.remap && S.remap.target === target) { S.remap = null; toast(S.ctlCat === 'keyboard' ? 'No key was pressed.' : 'No button was pressed.'); renderControls(); } }, 8000);
+  startRemap.t = setTimeout(() => { if (!S.remap || S.remap.target !== target) return; if (S.remap.c.first) caughtAll(S.remap.c.first); else { endRemap(); toast(nothingPressed()); renderControls(); } }, 8000);
+  clearInterval(startRemap.tick); startRemap.tick = setInterval(() => { const k = S.remap ? S.remap.c.tick(performance.now()) : ''; if (k) caughtAll(k); }, 20);
+  if (!keys) padLoop();
   if (!keys && !S.pads.length) toast('Press the new button on your controller (connect it first).');
   renderControls();
 }
-function cancelRemap() { if (!S.remap) return; S.remap = null; clearTimeout(startRemap.t); renderControls(); }
+function cancelRemap() { if (!S.remap) return; endRemap(); renderControls(); }
+/* what the page says while it waits: on the line itself, and above */
+const waitText = one => { const { first, held } = S.remap.c; return !first ? '' : held ? `${one(first)} + \u2026` : `${one(first)} \u2026`; };
+const waitHelp = one => { const { first, held } = S.remap.c; return !first ? '' : held ? `${one(first)}. Let go and that is it. Press it twice quickly, or hold it and press another one, for more.` : `${one(first)}. Press it again now for ${one(first)} twice.`; };
 const wayText = w => [w.b.map(padLabel).join(' + '), w.w].filter(Boolean).join(' ');
 /* the pressed button has the picked job now, the button that had it takes the pressed one's old job (pad_jobs.js). What stays without a button is said, and stands there in red */
 function finishRemap(btn) {
   const target = S.remap && S.remap.target, watch = S.remap && S.remap.watch;
-  S.remap = null; clearTimeout(startRemap.t);
+  endRemap();
   if (!target || !btn) { renderControls(); return; }
   if (watch) { finishWatch(target, btn); return; }
-  const c = padNow(), bn = padLabel(btn), name = t => (padRow(t) || [])[1] || '';
+  const c = padNow(), plain = PAD_NAMES.includes(btn), bn = padText(btn), name = t => (padRow(t) || [])[1] || '';
+  const why = PadJobs.whyNot(c, target, btn, padLabel); if (why) { toast(why, true); renderControls(); return; }
+  const order = isPair(btn) ? ` Hold ${padLabel(inputParts(btn)[0])}, then press ${padLabel(inputParts(btn)[1])}.` : PAD_WAYS.includes(btn) ? ' It does only that while you drive; in the air and through a sight the stick steers as before.' : '';
+  if (target === 'TALK' && !plain) {      // no setting for these: a line of its own
+    if (c.more[btn] === 'TALK') { toast(`${bn} already does that.`); renderControls(); return; }
+    const more = Object.fromEntries(Object.entries(c.more).filter(([k, w]) => w !== 'TALK' && !sameInput(k, btn))), gone = Object.keys(c.more).filter(k => !more[k]), was = gone.map(k => c.more[k]).filter(w => w !== 'TALK').map(name).filter(Boolean); more[btn] = 'TALK';
+    if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { more: moreList(more, 'ps3'), values: Object.assign({}, inputCfg().values, { talk_button: 'none' }) });
+    renderControls(); track(sendInput(Object.assign({ talk_button: 'none' }, Object.fromEntries(gone.map(k => ['pad.' + k, 'NONE'])), { ['pad.' + btn]: 'TALK' }), `${bn}: talk as long as you hold it${PAD_WAYS.includes(btn) ? ', in the match' : ''}.${order && isPair(btn) ? order : ''}${was.length ? ' Without a button: ' + was.join(', ') + '.' : ''} ${NEXT_START}`)); return;
+  }
   if (target === 'TALK') {      // a setting of its own: the button keeps its job for a short press
     if (c.talk === btn) { toast(`${bn} already does that.`); renderControls(); return; }
-    if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { values: Object.assign({}, inputCfg().values, { talk_button: btn.toLowerCase() }) });
+    const talks = Object.keys(c.more).filter(k => c.more[k] === 'TALK');
+    if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { more: moreList(c.more, 'ps3').filter(m => m.ps3 !== 'TALK'), values: Object.assign({}, inputCfg().values, { talk_button: btn.toLowerCase() }) });
     renderControls(); const does = name(PadJobs.job(c.l, c.pad[btn]) || c.pad[btn]);
-    track(sendInput({ talk_button: btn.toLowerCase() }, `Hold ${bn} to talk.${does ? ' A short press still does its other job: ' + does + '.' : ''} ${NEXT_START}`)); return;
+    track(sendInput(Object.assign({ talk_button: btn.toLowerCase() }, Object.fromEntries(talks.map(k => ['pad.' + k, 'NONE']))), `Hold ${bn} to talk.${does ? ' A short press still does its other job: ' + does + '.' : ''} ${NEXT_START}`)); return;
   }
   const p = PadJobs.press(c, target, btn, Object.values(PAD_ROWS).flat().map(r => r[0]));
   if (p.what === 'same') { toast(`${bn} already does that.`); renderControls(); return; }
   if (p.what === 'stays') { toast('Pause needs a button. Give Pause another one first.'); renderControls(); return; }
-  const changes = Object.fromEntries(PAD_NAMES.filter(b => p.pad[b] !== c.pad[b]).map(b => ['pad.' + b, p.pad[b]]));
-  if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { pad: PAD_NAMES.map(b => ({ button: b, ps3: p.pad[b] })) });      // shown at once, then saved
+  const changes = Object.assign(Object.fromEntries(PAD_NAMES.filter(b => p.pad[b] !== c.pad[b]).map(b => ['pad.' + b, p.pad[b]])), moreChanges('pad.', c.more, p.more));
+  if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { pad: PAD_NAMES.map(b => ({ button: b, ps3: p.pad[b] })), more: moreList(p.more, 'ps3') });      // shown at once, then saved
   renderControls();
   const talks = c.talk === btn && target !== 'SELECT' ? ' Online, holding it lets you talk: give Talk another button.' : '';
-  track(sendInput(changes, `${bn} is ${name(target)} now${p.other && name(p.has) ? `, and ${padLabel(p.other)} is ${name(p.has)}` : ''}.${p.lost.length ? ' Without a button: ' + p.lost.map(name).join(', ') + '.' : ''}${talks} ${NEXT_START}`));
+  track(sendInput(changes, `${bn} is ${name(target)} now${p.other && name(p.has) ? `, and ${padText(p.other)} is ${name(p.has)}` : ''}.${order}${p.dropped.length ? ` No longer used: ${p.dropped.map(padText).join(', ')}.` : ''}${p.lost.length ? ' Without a button: ' + p.lost.map(name).join(', ') + '.' : ''}${talks} ${NEXT_START}`));
 }
 
+/* the lines of a controller's other inputs: as the page holds them, and what changes in the file (NONE = the line goes) */
+const moreList = (m, w) => Object.entries(m).map(([button, to]) => ({ button, [w]: to }));
+const moreChanges = (head, was, now) => Object.fromEntries([...Object.keys(was).filter(k => !now[k]).map(k => [head + k, 'NONE']), ...Object.keys(now).filter(k => now[k] !== was[k]).map(k => [head + k, now[k]])]);
 function finishWatch(target, btn) {
-  const c = inputCfg(), bn = padLabel(btn), name = t => (WATCH_ROWS.find(r => r[0] === t) || [])[1] || '', p = WatchJobs.press(c.watchPad, target, btn), talk = String(c.values.talk_button).toUpperCase();
-  if (p.what === 'same' || p.what === 'stays') { toast(p.what === 'same' ? `${bn} already does that.` : `${bn} always opens the menu. Pick another button.`); renderControls(); return; }
-  if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { watchPad: Object.keys(WATCH_PAD).map(b => ({ button: b, to: p.pad[b] })) });
+  const c = inputCfg(), bn = padText(btn), name = t => (WATCH_ROWS.find(r => r[0] === t) || [])[1] || '', p = WatchJobs.press(c.watchPad, target, btn, c.watchMore), talk = String(c.values.talk_button).toUpperCase();
+  if (p.what === 'same' || p.what === 'stays') { toast(p.what === 'same' ? `${bn} already does that.` : `${padLabel('START')} always opens the menu. Pick another button.`); renderControls(); return; }
+  if (S.state) S.state.input = Object.assign({}, S.state.input || {}, { watchPad: Object.keys(WATCH_PAD).map(b => ({ button: b, to: p.pad[b] })), watchMore: moreList(p.more, 'to') });
   renderControls();
-  track(sendInput(Object.fromEntries(Object.keys(WATCH_PAD).filter(b => p.pad[b] !== c.watchPad[b]).map(b => ['watchpad.' + b, p.pad[b]])),
-    `${bn} is ${name(target)} now${p.other ? `, and ${padLabel(p.other)} is ${name(p.pad[p.other])}` : ''}.${WatchJobs.holds(p.pad[talk]) ? ` Online, holding ${padLabel(talk)} lets you talk: give Talk another button.` : ''} ${NEXT_START}`));
+  track(sendInput(Object.assign(Object.fromEntries(Object.keys(WATCH_PAD).filter(b => p.pad[b] !== c.watchPad[b]).map(b => ['watchpad.' + b, p.pad[b]])), moreChanges('watchpad.', c.watchMore, p.more)),
+    `${bn} is ${name(target)} now${p.other ? `, and ${padText(p.other)} is ${name(p.pad[p.other] || p.more[p.other])}` : ''}.${isPair(btn) ? ` Hold ${padLabel(inputParts(btn)[0])}, then press ${padLabel(inputParts(btn)[1])}.` : ''}${WatchJobs.holds(p.pad[talk]) ? ` Online, holding ${padLabel(talk)} lets you talk: give Talk another button.` : ''} ${NEXT_START}`));
 }
 
 /* The game has a deadzone of its own, the first third of a stick's way: this one comes before it. -1 = "fine" in input.cfg: without the game's own. */
@@ -1182,7 +1223,7 @@ function controlRows() {
       prompts,
       { type: 'head', html: () => (ic.keyLines ? 'Your own keys ' : 'The default keys ') + later },
       { type: 'act', label: 'Keys', button: 'Change a key', note: () => 'or click one \u2192', run: () => { S.zone = 'map'; S.mapIdx = 0; renderControls(); },
-        help: help('Keys', 'Pick one on the right, then press the new key or mouse button.') },
+        help: help('Keys', 'Pick one on the right, then press the new key, a mouse button or the wheel.', 'Press it twice quickly, or hold one and press another, for a double press or two together.') },
       { type: 'act', label: 'Default keys', button: 'Put them back', run: () => askDefaults('keys'), help: help('Default keys', 'Puts every key and the mouse back to the defaults.') },
     ];
   }
@@ -1209,11 +1250,11 @@ function controlRows() {
       help: help('Light bar', 'DualSense and DualShock 4: green, yellow, red as your health goes down, your side\u2019s color in team matches.') },
     { type: 'choice', key: 'touch_pad', label: 'Touch pad', options: TOUCH_PAD, get: () => ic.values.touch_pad, set: x => setInput('touch_pad', x, 0),
       help: help('Touch pad', 'DualSense and DualShock 4: what pressing the touch pad does in a match.') },
-    { type: 'choice', key: 'talk_button', label: 'Talk button', get: () => ic.values.talk_button, set: x => setInput('talk_button', x, 0),
-      options: () => [...TALK_BUTTON, ...(TALK_BUTTON.some(b => b[0] === ic.values.talk_button) ? [] : [[ic.values.talk_button, String(ic.values.talk_button).toUpperCase()]])].map(([x, b]) => [x, b ? padLabel(b) : 'None']),
+    { type: 'choice', key: 'talk_button', label: 'Talk button', get: () => ic.values.talk_button, set: x => { const extra = Object.keys(ic.more).filter(k => ic.more[k] === 'TALK'); if (extra.length) { S.state.input.more = moreList(ic.more, 'ps3').filter(m => m.ps3 !== 'TALK'); track(sendInput(Object.fromEntries(extra.map(k => ['pad.' + k, 'NONE'])))); } setInput('talk_button', x, 0); },
+      options: () => [...TALK_BUTTON, ...(TALK_BUTTON.some(b => b[0] === ic.values.talk_button) ? [] : [[ic.values.talk_button, String(ic.values.talk_button).toUpperCase()]])].map(([x, b]) => [x, b ? padLabel(b) : Object.keys(ic.more).filter(k => ic.more[k] === 'TALK').map(padText)[0] || 'None']),
       help: help('Talk button', 'Hold it to talk to the other players, in the room and in the match. A short press does what it always does.', 'Settings, Online turns voice chat on and off.') },
     { type: 'act', label: 'Buttons', button: 'Change a button', note: () => 'or click one \u2192', run: () => { S.zone = 'map'; S.mapIdx = S.mapIdx | 0; renderControls(); },
-      help: help('Buttons', 'Pick one on the right, then press the new button. If it had a button before, the two change places.') },
+      help: help('Buttons', 'Pick one on the right, then press the new button or trigger, or push a stick. Press it twice quickly, or hold one and press another, for a double press or two together.', 'If it had a button before, the two change places.') },
   ];
 }
 function ctlHelp(row) {
@@ -1223,6 +1264,8 @@ function ctlHelp(row) {
     : 'Works with Xbox, PlayStation (DualShock 4, DualSense) and Switch Pro controllers. Up to 4 players, one of them can have the keyboard and the mouse.'}</p>`;
 }
 function renderControls() {
+  if (S.remap && !S.remap.h) S.remap.h = (($('#ctlMap .dev') || {}).offsetHeight || 0);      // the lines stay where they are while one of them waits: the mouse is on it
+  const high = S.remap && S.remap.h ? ` style="min-height:${S.remap.h}px"` : '';
   $('#ctlCats').innerHTML = [['controller', 'Controller'], ['keyboard', 'Keyboard and mouse']]
     .map(([id, n]) => `<div class="c${id === S.ctlCat ? ' on' : ''}" data-ctl="${id}">${n}</div>`).join('');
   $('#ctlCats').classList.toggle('zone', S.zone === 'cats');
@@ -1235,29 +1278,29 @@ function renderControls() {
     const targets = mapTargets(), inMap = S.zone === 'map';
     S.mapIdx = clamp(S.mapIdx | 0, 0, targets.length - 1);
     $('#ctlMap').innerHTML = `<div class="kt">${KEY_TABS.map(([id, n]) => `<div class="${id === S.keyTab ? 'on' : ''}" data-kt="${id}">${n}</div>`).join('')}</div>
-      <div class="dev">${{ drive: 'Pick one, then press the new key. A mouse button or the wheel counts on the picked line.', arms: 'Pick one, then press the new key. A mouse button or the wheel counts on the picked line.', fly: 'Talon, and Sweet Bot in the air. The mouse turns and goes up and down; the weapons keep their driving keys.',
+      <div class="dev"${high}>${S.remap && esc(waitHelp(keyLabel)) || { drive: 'Pick one, then press the new key: once, twice quickly, or two together. A mouse button or the wheel counts on the picked line.', arms: 'Pick one, then press the new key: once, twice quickly, or two together. A mouse button or the wheel counts on the picked line.', fly: 'Talon, and Sweet Bot in the air. The mouse turns and goes up and down; the weapons keep their driving keys.',
                           menu: 'The same keys do other things in the menus.', watch: 'When you only watch a match. These keys may be driving keys too. The mouse looks around, the wheel goes closer and farther, Esc opens the menu.' }[S.keyTab]}</div>` +
       targets.map(([t, label], i) => {
         const waiting = S.remap && S.remap.target === t;
         const cls = ['m', 'pick', waiting ? 'wait' : '', inMap && i === S.mapIdx ? 'sel' : ''].filter(Boolean).join(' ');
-        return `<div class="${cls}" data-t="${t}" data-mi="${i}"><span>${esc(label)}</span><span>${waiting ? 'press a key \u00b7 Esc: leave it' : esc(keysShown(S.keyTab, t).map(keyLabel).concat(S.keyTab === 'fly' && t.startsWith('RS_') && inputCfg().values.mouse_stick !== 'off' ? ['Mouse'] : []).join(' / ') || 'none')}</span></div>`;
+        return `<div class="${cls}" data-t="${t}" data-mi="${i}"><span>${esc(label)}</span><span>${waiting ? esc(waitText(keyLabel)) || 'press a key \u00b7 Esc: leave it' : esc(keysShown(S.keyTab, t).map(keyText).concat(S.keyTab === 'fly' && t.startsWith('RS_') && inputCfg().values.mouse_stick !== 'off' ? ['Mouse'] : []).join(' / ') || 'none')}</span></div>`;
       }).join('');
     $('#ctlMap').classList.toggle('zone', inMap);
     renderLegend();
     return;
   }
-  const watch = S.padTab === 'watch', watchPad = inputCfg().watchPad, c = padNow(), inMap = S.zone === 'map', on = PAD_LAYOUTS[c.l][1], rm = S.remap && mapTargets().find(r => r[0] === S.remap.target);
+  const watch = S.padTab === 'watch', { watchPad, watchMore } = inputCfg(), c = padNow(), inMap = S.zone === 'map', on = PAD_LAYOUTS[c.l][1], rm = S.remap && mapTargets().find(r => r[0] === S.remap.target);
   const targets = mapTargets(); S.mapIdx = clamp(S.mapIdx | 0, 0, targets.length - 1);
-  const dev = watch ? (rm ? `Press the button you want for ${rm[1]}. Its old job goes to the one it has now.` : 'When you only watch a match, with all three controls. The left stick flies the free camera, the right stick looks around, Start opens the menu.')
-    : rm ? `Press the button you want for ${rm[1]}. ${rm[0] === 'TALK' ? 'A short press still does what is on it now.' : PadJobs.changesPlaces(c, rm[0]) ? 'If another job is on it, the two change places.' : 'What is on it now loses its button.'}`
-    : `These are the buttons of ${on}${c.old && c.picked > 0 ? `: some of yours were changed for it. Default buttons bring ${PAD_LAYOUTS[c.picked][1]} back.` : c.picked < 0 && !c.old ? '. If you play with other controls, this page shows them after your next match.' : ', the controls picked in the game.'} Pick one, then press the new button. The menus keep the usual buttons.`;
+  const dev = rm && S.remap.c.first ? waitHelp(padLabel) : watch ? (rm ? `Press what you want for ${rm[1]}: a button, a trigger or a stick, once, twice quickly, or two together.` : 'When you only watch a match, with all three controls. The left stick flies the free camera, the right stick looks around, Start opens the menu.')
+    : rm ? `Press what you want for ${rm[1]}: a button, a trigger or a stick, once, twice quickly, or two together. ${rm[0] === 'TALK' ? 'A short press still does what is on it now.' : PadJobs.changesPlaces(c, rm[0]) ? 'If another job is on it, the two change places.' : 'What is on it now loses its button.'}`
+    : `These are the buttons of ${on}${c.old && c.picked > 0 ? `: some of yours were changed for it. Default buttons bring ${PAD_LAYOUTS[c.picked][1]} back.` : c.picked < 0 && !c.old ? '. If you play with other controls, this page shows them after your next match.' : ', the controls picked in the game.'} Pick one, then press the new button, trigger or stick. The menus keep the usual buttons.`;
   $('#ctlMap').innerHTML = `<div class="kt">${PAD_TABS.map(([id, n]) => `<div class="${id === S.padTab ? 'on' : ''}" data-kt="${id}">${n}</div>`).join('')}</div>
-    <div class="dev">${esc(dev)}</div>` +
+    <div class="dev"${high}>${esc(dev)}</div>` +
     targets.map(([t, label, also], i) => {
       const waiting = S.remap && S.remap.target === t;
-      const by = (watch ? [WatchJobs.button(watchPad, t)].filter(Boolean) : PadJobs.withJob(c, t)).map(padLabel), way = by.length || watch ? '' : wayText(PadJobs.way(c, t)), usual = watch || PadJobs.usual(c, t);
+      const by = (watch ? WatchJobs.inputs(watchPad, watchMore, t) : PadJobs.withJob(c, t)).map(padText), way = by.length || watch ? '' : wayText(PadJobs.way(c, t)), usual = watch || PadJobs.usual(c, t);
       const cls = ['m', 'pick', waiting ? 'wait' : '', inMap && i === S.mapIdx ? 'sel' : ''].filter(Boolean).join(' ');
-      return `<div class="${cls}" data-t="${t}" data-mi="${i}"><span>${esc(label)}${also ? ` <small>${esc(also)}</small>` : ''}</span><span${by.length || waiting ? '' : way || !usual ? ' class="free"' : ' class="no"'}>${waiting ? 'press a button \u00b7 Esc: leave it' : esc(by.join(' / ') || way || (usual ? 'no button' : '\u2013'))}</span></div>`;
+      return `<div class="${cls}" data-t="${t}" data-mi="${i}"><span>${esc(label)}${also ? ` <small>${esc(also)}</small>` : ''}</span><span${by.length || waiting ? '' : way || !usual ? ' class="free"' : ' class="no"'}>${waiting ? esc(waitText(padLabel)) || 'press it \u00b7 Esc: leave it' : esc(by.join(' / ') || way || (usual ? 'no button' : '\u2013'))}</span></div>`;
     }).join('');
   $('#ctlMap').classList.toggle('zone', inMap);
   renderLegend();
@@ -1568,14 +1611,19 @@ function listInput(a, route) {
 
 const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back',
                  M: 'mute', N: 'next', R: 'y', X: 'x', PageUp: 'prevcat', PageDown: 'nextcat', Q: 'prevcat', E: 'nextcat', Tab: 'tab' };
+const keysDown = new Set();
+function onKeyUp(e) { keysDown.delete(e.keyCode); if (S.remap && S.remap.tab) { const k = keyNameOf(e); if (k) caught(k, false); } }
 function onKey(e) {
   if (S.remap && S.remap.tab) {                    // the next key is the new one (Esc: leave it)
-    e.preventDefault();
+    e.preventDefault(); keysDown.add(e.keyCode);
     if (e.repeat || performance.now() < quietUntil) return;
     if (e.key === 'Escape') { cancelRemap(); return; }
-    const k = keyNameOf(e); if (k) finishKey(k); else toast('The game cannot use that key.', true);
+    if (e.key === 'AltGraph') S.remap.c.first = '';      // (this key says Ctrl first)
+    const k = keyNameOf(e); if (k) caught(k, true); else toast('The game cannot use that key.', true);
     return;
   }
+  if (e.repeat && keysDown.has(e.keyCode)) { e.preventDefault(); return; }      // held since it was picked
+  keysDown.clear();
   if (S.route === 'paint') {                       // paint shop: all keys are its own (what it leaves of Esc leads home)
     if (performance.now() < quietUntil && !e.ctrlKey) { e.preventDefault(); return; }
     if (e.key !== 'F5' && !window.PaintShop || window.PaintShop && PaintShop.key(e)) e.preventDefault();
@@ -1588,13 +1636,13 @@ function onKey(e) {
   if (t && t.tagName === 'INPUT') { if (e.key === 'Escape' || e.key === 'Enter') t.blur(); return; }
   let a = KEYMAP[isLetter(e.keyCode) ? String.fromCharCode(e.keyCode) : e.key];
   if (a === 'y' && S.route === 'home') a = null;   // R does nothing at home (M is music there)
-  if (!a) return;
+  if (!a) { if (S.remap && !e.repeat) notThat('That is the keyboard. Press a button on your controller, or Esc to leave it.'); return; }
   e.preventDefault();
   // a key held down since before (Enter in the game, then the game closes) repeats: that is not a press; nor is anything
   // in the moment after the window comes back
   if (performance.now() < quietUntil) return;
   if (e.repeat && !['up', 'down', 'left', 'right'].includes(a)) return;
-  if (S.remap) { if (a === 'back') cancelRemap(); return; }   // (the new button comes from the controller)
+  if (S.remap) { if (a === 'back') cancelRemap(); else notThat('That is the keyboard. Press a button on your controller, or Esc to leave it.'); return; }
   useKb();
   input(a);
 }
@@ -1605,14 +1653,23 @@ function onKey(e) {
    Windows for controllers too. */
 const PAD_ACTIONS = { 0: 'ok', 1: 'back', 2: 'x', 3: 'y', 5: 'next', 6: 'prevcat', 7: 'nextcat' }, PAD_EVENTS = ['gamepadconnected', 'gamepaddisconnected'];
 const padHeld = {}; let padDir = '', padDirAt = 0, padSeen = '', padOn = false, padTimer = 0;
+const notThat = m => { const t = performance.now(); if (m !== notThat.last || t - notThat.at > 2000) { notThat.at = t; notThat.last = m; toast(m, true); } };      // what is pressed on the wrong device is not passed over in silence
 const padNews = () => { padSeen = ''; padLoop(); };
 function padStart() { if (padOn) return; padOn = true; for (const ev of PAD_EVENTS) addEventListener(ev, padNews); padLoop(); }
 function padStop() { padOn = false; for (const ev of PAD_EVENTS) removeEventListener(ev, padNews); clearTimeout(padTimer); }
+/* While the page waits for a button: everything a controller has. What is down when it begins (the button that picked the line, a stick that hangs) counts once it was let go. */
+function padCatch(gp, live) {
+  const rm = S.remap, v = inputCfg().values, was = rm.old[gp.index], now = padInputs(gp, was || {}, { trigger: +v.trigger_threshold / 255, left: Math.max(0, +v.deadzone_left) / 100, right: Math.max(0, +v.deadzone_right) / 100 }); rm.old[gp.index] = now;
+  if (!was) { rm.off = Object.assign(rm.off || {}, { [gp.index]: Object.fromEntries(Object.keys(now).filter(k => now[k]).map(k => [k, 1])) }); return; }
+  const off = rm.off[gp.index], keys = Object.keys(now);
+  for (const k of keys) if (was[k] && !now[k]) { if (off[k]) delete off[k]; else caught(k, false); if (S.remap !== rm) return; }
+  for (const k of keys) if (now[k] && !was[k]) { if (!live) { off[k] = 1; continue; } usePad(gp); caught(k, true); if (S.remap !== rm) return; }
+}
 function padLoop() {
   clearTimeout(padTimer);
   if (!padOn) return;
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(g => g && g.connected) : [], t = performance.now();
-  padTimer = setTimeout(padLoop, pads.length ? 33 : 250);
+  padTimer = setTimeout(padLoop, pads.length ? S.remap && !S.remap.tab ? 8 : 33 : 250);
   const seen = pads.map(g => g.index + ':' + g.id).join('|');
   if (seen !== padSeen) {
     padSeen = seen; S.pads = pads.map(g => ({ index: g.index, id: g.id }));
@@ -1633,12 +1690,13 @@ function padLoop() {
     for (let i = 0; i < 16; i++) {
       const p = B(i), k = gp.index + ':' + i;
       if (p && !padHeld[k] && live) {
-        if (S.remap && S.remap.tab) cancelRemap();
-        else if (S.remap) { if (t - S.remap.at > 200) { usePad(gp); finishRemap(PAD_ORDER[i]); } }
+        if (S.remap && S.remap.tab) notThat('That is the controller. Press a key or a mouse button, or Esc to leave it.');
+        else if (S.remap) {}
         else if (PAD_ACTIONS[i]) { usePad(gp); input(PAD_ACTIONS[i]); }
       }
       padHeld[k] = p;
     }
+    if (S.remap && !S.remap.tab) padCatch(gp, live);
     const x = gp.axes[0] || 0, y = gp.axes[1] || 0;
     const d = B(12) ? 'up' : B(13) ? 'down' : B(14) ? 'left' : B(15) ? 'right'
       : Math.abs(x) > .55 && Math.abs(x) >= Math.abs(y) ? (x > 0 ? 'right' : 'left') : Math.abs(y) > .55 ? (y > 0 ? 'down' : 'up') : '';
@@ -1665,7 +1723,7 @@ window.promptSigns = () => { const kind = promptKind(); return { kb: S.input ===
 function bind() {
   addEventListener('resize', fit); new ResizeObserver(fit).observe(document.documentElement);   // the window can get its final size without a 'resize' the page hears
   addEventListener('hashchange', () => show(routeFromHash()));
-  addEventListener('keydown', onKey);
+  addEventListener('keydown', onKey); addEventListener('keyup', onKeyUp); addEventListener('blur', () => { keysDown.clear(); cancelRemap(); });
   for (const ev of ['dragover', 'drop']) addEventListener(ev, e => e.preventDefault());   // paint shop: a file that is let go beside the car does not replace the page
   addEventListener('focus', () => {
     quietInput(); if (!Bridge.hosted || !S.state) return;
@@ -1678,18 +1736,19 @@ function bind() {
   /* While a new key is waited for, a mouse button or the wheel is that key on the line that asks and nowhere else (the second half of a
      double click on it is not), and does nothing more. A click beside it leaves it, as a click beside a name does while it is typed;
      what was clicked still gets the click. */
-  let eat = 0;
+  let eat = 0, turned = 0; const mouseKey = e => ['MOUSE1', 'MOUSE3', 'MOUSE2', 'MOUSE4', 'MOUSE5'][e.button] || 'MOUSE1';
   const inside = (e, where) => !!(e.target.closest && e.target.closest(where)), asks = e => !!S.remap && !!S.remap.tab && inside(e, '#ctlMap .wait');
   addEventListener('mousedown', e => {
-    if (!asks(e) || e.detail > 1 || performance.now() - S.remap.at < 300) return;
-    e.preventDefault(); e.stopImmediatePropagation(); eat = performance.now() + 600;
-    finishKey(['MOUSE1', 'MOUSE3', 'MOUSE2', 'MOUSE4', 'MOUSE5'][e.button] || 'MOUSE1');
+    eat = 0; if (!asks(e) || performance.now() - S.remap.at < 300) return;
+    e.preventDefault(); e.stopImmediatePropagation(); eat = Infinity;      // until it is up again, however long that takes
+    caught(mouseKey(e), true);
   }, true);
-  for (const ev of ['mouseup', 'click', 'auxclick', 'contextmenu']) addEventListener(ev, e => {
+  addEventListener('mouseup', e => { if (S.remap && S.remap.tab) caught(mouseKey(e), false); if (eat === Infinity) { eat = performance.now() + 60; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  for (const ev of ['click', 'auxclick', 'contextmenu']) addEventListener(ev, e => {
     if (performance.now() > eat && e.button < 3) return;
-    e.preventDefault(); if (performance.now() <= eat) { e.stopImmediatePropagation(); if (ev !== 'mouseup') eat = 0; }
+    e.preventDefault(); if (performance.now() <= eat) { e.stopImmediatePropagation(); if (ev !== 'contextmenu') return; }
   }, true);
-  addEventListener('wheel', e => { if (!asks(e)) return; e.preventDefault(); e.stopImmediatePropagation(); if (e.deltaY) finishKey(e.deltaY < 0 ? 'WHEELUP' : 'WHEELDOWN'); }, { capture: true, passive: false });
+  addEventListener('wheel', e => { if (!asks(e)) return; e.preventDefault(); e.stopImmediatePropagation(); turned = Math.sign(turned) === Math.sign(e.deltaY) ? turned + e.deltaY : e.deltaY; if (!e.deltaY || (Math.abs(turned) < 100 && e.deltaMode === 0)) return; turned = 0; const k = e.deltaY < 0 ? 'WHEELUP' : 'WHEELDOWN'; caught(k, true); caught(k, false); }, { capture: true, passive: false });
   addEventListener('click', e => {
     if (S.remap && !inside(e, '#ctlMap .wait, #legend')) cancelRemap();
     if (S.edit && !inside(e, '.row.typing, #legend')) endEdit(true);

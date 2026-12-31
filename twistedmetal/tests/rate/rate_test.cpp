@@ -13,6 +13,7 @@
 #include <vector>
 #include "recomp/ppu_recomp.h"
 #include "tm_rate.cpp"
+extern "C" const tm_gameface* const g_tm_gameface = nullptr;      /* no player's program: the switches for tests work */
 
 /* ---- what the program has around these files */
 static constexpr uint32_t MEMORY = 0x02000000u, STACK = 0x01F00000u, ROOM = 0x01E00000u;

@@ -83,7 +83,7 @@ bool sane(uint32_t d)
     for (; k < 0x40u; k++) { const uint8_t c = vm_read8(d + k); if (!c) break; if (c < 0x20u || c == 0x7Fu) return false; any |= c != ' '; }
     uint32_t w = R_WORD; while (w < R_VERSION && vm_read8(d + w)) w++;      /* a text of 32 letters has no end, and the title copies it as one */
     const uint32_t most = vm_read8(d + R_MAX);
-    return any && k < 0x40u && w < R_VERSION && vm_read8(d + R_STATE) <= 12u && vm_read8(d + R_MAP) <= 20u && vm_read8(d + R_MODE) <= 7u && most >= 2u && most <= TM_PLACES && vm_read8(d + R_PLAYERS) < most;
+    return any && k < 0x40u && w < R_VERSION && vm_read8(d + R_STATE) <= 12u && vm_read8(d + R_MAP) <= 20u && vm_read8(d + R_MODE) <= 7u && most >= 2u && most <= TM_ROOM + 1u && vm_read8(d + R_PLAYERS) < most;
 }
 /* A game the server no longer has: its host has closed it or is gone. Whom the server keeps out has none: with a connection that still stands he could join one. */
 void drop_gone(uint32_t page)

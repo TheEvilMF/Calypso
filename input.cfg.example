@@ -30,6 +30,12 @@
 #       every control layout of the game.
 # PS3 buttons: CROSS CIRCLE SQUARE TRIANGLE L1 R1 L2 R2 L3 R3 START SELECT UP DOWN LEFT RIGHT. These are the ones of the game's Classic
 #       controls: with a line that moves one of them the game uses Classic, whatever is picked under OPTIONS, CONTROLS.
+# More than a button pressed once, for any of these jobs (1.1.9): a stick pushed one way: LS_UP LS_DOWN LS_LEFT LS_RIGHT RS_UP RS_DOWN RS_LEFT RS_RIGHT; anything twice quickly: B*2; two together,
+#       the second pressed while the first is held: LB+B. A pushed stick does only that while you drive; in the air and through a sight it steers as before. The same for keys: drive.F*2=  drive.SHIFT+F=
+#       and for the spectator: watchpad.B*2=
+# pad.LS_DOWN=REVERSE
+# pad.B*2=REVTURBO
+# pad.LB+B=JUMP
 # pad.LB=DASH
 # pad.A=CROSS
 # pad.B=CIRCLE

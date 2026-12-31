@@ -14,6 +14,7 @@ const WHY = {
   windows: ['Windows only', 'Windows only.'], player: ['Not in this Calypso', 'Only in a Calypso that was installed.'], blocked: ['Not to be had', 'Can not be installed here.'], setup: ['Set up first', 'Set up the game first.'], ask: ['Not asked', 'Press Install once more.'],
   newer: ['A newer one', 'There is a newer one by now. Look at it and press Install again.'], changed: ['Damaged', 'Files it needs are damaged. Remove it and get it again.'],
   make: ['Not built', 'Its game could not be built. Try again. The report is logs/older_game.txt.'], memory: ['Not enough memory', 'This PC has not enough free memory to build its game. Close other programs and try again.'],
+  other: ['An older Calypso', 'Its files say that it needs an older Calypso. Look at it and press Install again.'],
   links: ['Wrong drive', 'This drive can not do that. It needs NTFS.'], long: ['Too long a name', 'The folder of Calypso has too long a name for it.'], taken: ['Taken by Windows', 'Windows took a file of this mod away. It is not installed.'],
   old: ['Too old', 'It is made for an older Calypso that this PC can not make any more.'], nocalypso: ['No answer', 'The older Calypso it needs could not be loaded. Try again.'],
   ps3: ['Made for the PS3', 'Made for the PS3, not for Calypso.'], checking: ['Not checked yet', 'GameBanana is still checking it. Try again later.'],
@@ -90,7 +91,7 @@ function byHand(m, then) {
   ask('An older one is here', `${l.join(' and ')}: put into Calypso by hand. ${l.length > 1 ? 'They work' : 'It works'} on your own game as long as ${l.length > 1 ? 'they are' : 'it is'} there. Take ${l.length > 1 ? 'them' : 'it'} away? Nothing is lost: ${l.length > 1 ? 'they go' : 'it goes'} into mods/_by_hand.`,
     [['Back'], ['Take away', async () => { if (await shop('away', { n: m.n })) then(); }], ['Leave there', then]]);
 }
-function update(m) { if (m.house) trust({ ...m, prog: { own: m.house.own } }, () => shop('update', { n: m.n, file: m.newer | 0, sure: true }), 'Update'); else shop('update', { n: m.n }); }
+function update(m) { if (m.house) trust({ ...m, prog: m.prog || { own: m.house.own } }, () => shop('update', { n: m.n, file: m.newer | 0, sure: true }), 'Update'); else shop('update', { n: m.n }); }
 function get(m, way) {
   if (m.flashing && !m.prog && !(way && way.sure)) { ask('Flashing lights', `The author of ${m.name} warns: flashing lights.`, [['Back'], ['Install', () => get(m, { ...way, sure: true })]]); return; }
   if (m.ways && m.ways.length > 1 && !(way && way.file)) {
@@ -146,7 +147,7 @@ function side(x) {
   const btn = (act, text, cls = 'ghost') => text ? `<button class="btn ${cls}" data-do="${act}">${esc(text)}</button>` : '';
   if (own) return `<h4>${own[0]}</h4>${own[1].map(p => `<p>${p}</p>`).join('')}<div class="btns">${btn('main', verb(x), 'plate')}</div>`;
   const m = x.mod || x.own, j = job(x.n), here = x.own || (x.mod.have ? mineOf(x.n) : null), no = dead(x);
-  const warn = failed(j) ? why(j.why, j.need) : x.mod && m.can === 2 && !m.have ? why(m.why) : x.own && m.gone ? 'Gone from GameBanana. Yours stays.' : here && here.update ? `There is a newer one: ${size(here.size)}.` : '';
+  const warn = failed(j) ? why(j.why, j.need) : x.mod && m.can === 2 && !m.have ? why(m.why) : x.own && m.gone ? 'Gone from GameBanana. Yours stays.' : here && here.update ? here.again ? `It was put in for another Calypso than it is made for. Update puts that right: ${size(here.size)}.` : `There is a newer one: ${size(here.size)}.` : '';
   const facts = [m.author && 'by ' + esc(m.author), m.version && 'version ' + esc(m.version), x.mod && !m.have && m.can === 1 && size(m.size)].filter(Boolean).join(' &nbsp; '), what = changes(m), same = m.same || here && here.same;
   const gb = x.mod || m.ours, h = houseOf(x), g = h || (x.mod && !m.have && m.prog && m.prog.kind !== 'tool' ? m.prog : null), r = live(x.n), any = here && here.house;
   const program = g ? ['Brings its own program. You play it by itself, offline.', g.version && `Made for Calypso ${esc(g.version)}. It plays with that one.`, ['', 'Has its own save.', 'Has its own save. It starts as a copy of yours.'][g.own | 0]] : [x.mod && !m.have && m.prog && 'Brings a program that makes its files.'];

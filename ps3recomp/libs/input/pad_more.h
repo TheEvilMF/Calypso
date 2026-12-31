@@ -19,6 +19,18 @@ u16  pad_dash_z(u32 port, int goes_out);
  * within 0.4 s. 1 = now. */
 int  pad_dash_stick(u32 port, u8 x, u8 y, unsigned long long ms);
 
+/* ---- one input: a button, a trigger, a direction of a stick, a key ----
+ * pressed once, twice quickly, or held while another goes down. With every sweep of the devices pad_in_step for each input that has such a job, then the pairs, then the rest. */
+#define PAD_TWICE_MS 400      /* from the first press to the second (the launcher's page waits as long: ui/pad_jobs.js) */
+#define PAD_NEAR_MS  80       /* two pressed together: the wrong one may be first by this much */
+typedef struct { unsigned long long at, before; u8 down, twice /* this press is the second of two */, eaten /* it belongs to a pair, until it is let go */, other /* pressed where it means something else */; } pad_in;
+void pad_in_step(pad_in* s, int down, int mine, unsigned long long ms);      /* mine: the jobs count now; what is held already goes on when they do not */
+int  pad_in_pair(pad_in* first, pad_in* second);                             /* 1 = first is held and second went down after it, as long as both are held */
+int  pad_in_twice(const pad_in* s);
+/* A direction of a stick (part: how far it is pushed that way, 0..1; from: the end of the player's dead zone): is it down now? It comes back a good way before it can count again. Each axis for
+ * itself: back and to the side at once is both. */
+int  pad_in_tilt(int was, float part, float from);
+
 /* ---- who plays what ---- */
 /* Which controller (its number + 1, 0 none) has which port. One keeps its port as long as it is connected, a new one takes the lowest
  * free one. takes: this one goes to port 0 when that has none (-1: nobody). */

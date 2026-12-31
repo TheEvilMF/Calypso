@@ -314,16 +314,16 @@ void tm_designs_frame(ppu_context* ctx, uint32_t type)
             const uint16_t what = (uint16_t)(v | pad << 12); if (seen[pad].what != what) seen[pad] = { what, t }; if (drove[0] == what || t < seen[pad].at + 1000000) continue; uint16_t* at = std::find(drove, drove + NS_HAVES, what); if (at == drove + NS_HAVES) at--; std::copy_backward(drove, at, at + 1); drove[0] = what; }
         for (uint16_t what : drove) if (const int d = what ? tm_design_for(what >> 12, what & 0xFFFu) : 0; d && tm_design_ready(d) > 0) w.mine[w.nmine].what = what, w.mine[w.nmine++].design = d;
     }
-    uint32_t shows[TM_DRIVERS] = {}; bool off[TM_DRIVERS]; std::fill(off, off + TM_DRIVERS, true); Name names[TM_DRIVERS];      /* off: nothing of his may be seen (hidden, the switch, he has gone); names: for the log */
+    static uint16_t whose[TM_DRIVERS]; uint32_t shows[TM_DRIVERS] = {}; bool off[TM_DRIVERS]; std::fill(off, off + TM_DRIVERS, true); Name names[TM_DRIVERS];      /* off: nothing of his may be seen (hidden, the switch, he has gone); names: for the log */
     { std::unique_lock<std::mutex> g(s_lock, std::try_to_lock); if (!g) { beat = 0; return; }      /* one of the others has it: again in the next frame */
       if (memcmp(&w, &s_world, sizeof w)) { s_world = w; SetEvent(s_wake_net); }
       bool wake = false; for (int i = 0; i < s_files; i++) s_file[i].worn = false;
       for (uint32_t p = 0; w.n && p < TM_DRIVERS; p++) {
-          const uint32_t veh = vm_read32(PLAYERS + PLAYER * p + 0x124u); const Offer* his = offer(ip_at(p)); s_tag[p] = tag(his, veh); if (!his) continue;
-          off[p] = !s_all || his->hidden; const ns_file* o = design_file(*his, p, veh); if (!o) continue;
+          const uint32_t veh = vm_read32(PLAYERS + PLAYER * p + 0x124u); const uint16_t ip = ip_at(p); const bool same = ip == whose[p]; whose[p] = ip; const Offer* his = offer(ip); s_tag[p] = tag(his, veh); if (!his) continue;
+          off[p] = !s_all || his->hidden || !same;      /* somebody else has the place now: nothing of the one before him stays */ const ns_file* o = design_file(*his, p, veh); if (!o) continue;
           if (File* f = file(*(const Name*)o->name)) { f->worn = true; wake |= f->state == HERE; if (f->state == READY && rsx_live_draw_livery_state(f->no) == 2) { shows[p] = f->no; names[p] = f->name; } }
           /* he has changed his design and the new one is on its way: the old one stays until it is here */
-          if (const uint64_t was = s_shown[p]; !shows[p] && (uint32_t)(was >> 32) == veh && (uint32_t)was) for (int i = 0; i < s_files; i++) if (s_file[i].state == READY && s_file[i].no == (uint32_t)was) { s_file[i].worn = true; shows[p] = (uint32_t)was; names[p] = s_file[i].name; } }
+          if (const uint64_t was = s_shown[p]; same && !shows[p] && (uint32_t)(was >> 32) == veh && (uint32_t)was) for (int i = 0; i < s_files; i++) if (s_file[i].state == READY && s_file[i].no == (uint32_t)was) { s_file[i].worn = true; shows[p] = (uint32_t)was; names[p] = s_file[i].name; } }
       if (wake) SetEvent(s_wake_paint); }
     /* Came late, changed, switched off: the car's mark stays, what it stands for changes. Said again every time, not only when it changes: the dressing
      * of a car (tm_designs_car.cpp) says it too, and may have said "none" a moment too early. */

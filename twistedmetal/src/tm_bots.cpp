@@ -34,7 +34,7 @@ constexpr uint32_t MODE = 0x016519D5u /* 6 nuke (no bots there), 7 the story */,
     OWN_SKILL = 0x011F71D8u /* the player's own difficulty: 0 normal, 1 hard, 2 twisted */;
 constexpr uint32_t PLAYERS = 0x01695380u, P_SIZE = 0x200u, P_NAME = 0x0Cu, P_WIDE = 0x20u, P_SIDE = 0x50u /* 0, 1; 2 none */, P_CAR = 0x104u, P_TYPE = 0x124u /* the car he wants */, P_LOADED = 0x138u /* the car he has */, P_STATE = 0x170u /* 12: in the match */, P_FLAGS = 0x17Bu /* 0x80: put his car on the map */,
     CAR = TM_AT_CARS_SEATS, C_SIZE = 0x9550u, C_WHO = 0x8E94u /* 1 a person drives, 2 the computer, 4 out of the match; 0x10 on this PC, 0x20 on another */, DATA = 0x0156F380u, D_SIZE = 0x1E0u, D_FLAGS = 0x1D0u /* what comes from another PC about a place; 0x60: how far it is on the map */;
-constexpr int MAX_BOTS = (int)TM_DRIVERS - (TM_E18_DOORS ? 1 : 2), SKILLS = 3;
+constexpr int MAX_BOTS = (int)TM_ROOM - 2, SKILLS = 3;
 
 int s_want, s_skill;      /* how many bots and how hard, in the room this player is the host of */
 /* The title has two of them, and they can be two PCs: the HOST (002543E8, asked by number: the room, its settings, who comes in, everybody's side) and the SESSION MASTER (func_0025773C: drives the bots and counts for them). When the host leaves, the
@@ -47,7 +47,7 @@ bool in_room() { const uint32_t t = vm_read32(TYPE); return (t == 1u || t == 2u)
 bool person_at(uint32_t i) { return (int8_t)vm_read8(OWNER + i) >= 0; }
 bool is_driver(uint32_t i) { return person_at(i) && !tm_watches(i); }      /* a person who drives. One who only watches keeps his place, but is on no side, has no lives and wins nothing */
 uint32_t driver(uint32_t i) { return vm_read32(CAR + i * C_SIZE + C_WHO); }
-uint32_t drivers() { const uint32_t n = vm_read8(MOST) - 1u; return TM_E18_DOORS && n > 16u && n <= TM_DRIVERS ? n : 15u; }      /* the places people and bots can have: 15 as ever, all of them in a room of 17 or 18 */
+uint32_t drivers() { const uint32_t n = vm_read8(MOST) - 1u; return n > 16u && n <= TM_ROOM ? n : 15u; }      /* the places people and bots can have: 15 as ever (all of them in a room of 17 or 18, while there were some) */
 int places() { const int n = vm_read8(MOST) - 1; return n < 1 ? 1 : n > (int)drivers() ? (int)drivers() : n; }      /* the players' in this room; the truck's comes behind them */
 /* The last place of a bot has four bits: 15 there and a byte of ours, which goes out with the room's rules (0x0B), for 16 and 17. */
 int last_bot() { const int n = vm_read8(AIS) >> 4, w = TM_E18_DOORS && n == 15 ? vm_read8(TM_AT_LAST_BOT) : 0; return w > 15 && w < (int)TM_DRIVERS ? w : n; }
@@ -143,7 +143,7 @@ void sides(ppu_context* ctx)      /* the host, once a frame */
  * Here the host sends one more each second, his own and the bots' in turn: all are through in 15 s at most. They are totals, one that comes twice changes nothing. */
 void tell_rows(ppu_context* ctx, uint32_t me)      /* the host, once a frame, before the title sends */
 {
-    constexpr uint32_t AT = DATA + 0x63544u, START = DATA + 0x64060u /* of the packet that is being filled; room for 0x558 */, OWN_TIMER = DATA + 0x1ED4u, SEND_ROW = 0x002619C8u;
+    constexpr uint32_t AT = DATA + 0x63544u, START = DATA + 0x64060u /* of the packet that is being filled; room for 0x558 */, OWN_TIMER = TM_AT_OWN_TIMER, SEND_ROW = 0x002619C8u;
     static std::chrono::steady_clock::time_point next; static uint32_t place; static int said;
     if (vm_read32(STATE) != 9u || !vm_read32(LEVEL) || vm_read8(MODE) == 7u || !(vm_read8(AIS) >> 4)) return;
     const auto now = std::chrono::steady_clock::now(); if (now < next || vm_read32(AT) - vm_read32(START) > 0x280u /* much to say already: the next frame */) return;

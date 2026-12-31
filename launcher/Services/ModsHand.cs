@@ -144,7 +144,7 @@ public static class ModsHand
         {
             var s = new StringBuilder(); string T(string x) => GameBanana.Plain(x, 601);      // (no tab and no line break is left in it)
             s.Append("view ").Append(v.Kind).Append(' ').Append(v.Busy ? 1 : 0).Append(' ').Append(v.More ? 1 : 0).Append("\nwords ").Append(T(v.Words)).Append("\nsay ").Append(v.Say.Length > 0 ? v.Say : "ok").Append("\nback ").Append(v.Back).Append('\n');
-            foreach (var j in v.Jobs) Line("job", j.Mod, j.Step, j.Why, j.Done, j.Total, j.Need, T(j.Name), j.Speed);
+            foreach (var j in v.Jobs) Line("job", j.Mod, j.Step, j.Why == "other" ? "ask" : j.Why, j.Done, j.Total, j.Need, T(j.Name), j.Speed);
             if (ModProgram.Now is { } g) Line("guest", g.Mod, g.Step, T(g.Name));
 #if UPDATE_TEST
             foreach (var w in ModProgram.Words) Line("said", w.Id, w.Mod, w.Word, T(w.Text));

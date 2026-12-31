@@ -24,10 +24,13 @@ static void hoursky_stage(int stage)
     if (ev_run(&g_hsky[stage == EV_SCENE], &n, 1, NULL, 0, u, 8)) ev_take_light(n);
 }
 /* Smoke and dust under another light than the level was made for: the title's picture of them, worked on before anybody lays it over the scene (EV_OPAQUE). It lies in the corner of P, half as wide and high as the scene. With every weather. */
+static float smoke_less(void)      /* what is left of its brightness; 1: nothing to do */
+{
+    const int l = g_wx.level, made_night = l == 4 || l == 5 || l == 8 || l == 16 || l == 18 || l == 19; return wx_live("smoke.light", g_wx.hour == WX_NIGHT && !made_night ? 0.38f : !made_night && wx_wet() ? 0.6f : 1.0f);
+}
 static void smoke_stage(int stage)
 {
-    if (stage != EV_OPAQUE || g_ev.sp == LD_INVALID_SURFACE) return; const int l = g_wx.level, made_night = l == 4 || l == 5 || l == 8 || l == 16 || l == 18 || l == 19; const int night = g_wx.hour == WX_NIGHT && !made_night;
-    const float k = wx_live("smoke.light", night ? 0.38f : !made_night && wx_wet() ? 0.6f : 1.0f); if (k >= 1.0f) return;
+    if (stage != EV_OPAQUE || g_ev.sp == LD_INVALID_SURFACE) return; const float k = smoke_less(); if (k >= 1.0f) return;
     const surface_t* s = &g.surfaces[g_ev.sp]; const DXGI_FORMAT F = DXGI_FORMAT_R16G16B16A16_FLOAT; if (s->fmt != F || !s->tex) return; ev_tex p = { s->tex, EV_READ, LD_PXA(s->w, LD_SQ(s)) / 2, LD_PX(s->h, LD_SQ(s)) / 2, 0, s->fmt, "P" }, *to = &p, *t = ev_get("smoke by night", p.w, p.h, F); if (!t) return;
     const float u[8] = { k, wx_live("smoke.most", 2.0f) }; if (ev_run(&g_hsky[2], &t, 1, NULL, 0, u, 8) && ev_run(&g_hsky[3], &to, 1, &t, 1, u, 8)) ev_turn(&p, EV_READ);
 }

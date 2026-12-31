@@ -24,6 +24,7 @@ constexpr uint32_t R_CAR = 0x124u, R_LOOK = 0x128u, R_SEAT = 0x175u;            
 constexpr uint32_t FRONT_END = 0x00F52408u, PAINTER = 0x00FD6E50u, PAINTED = PAINTER + 0x528u;                  /* not 0: the menus with their cars are there; 1: no paint is being mixed */
 constexpr uint32_t ROWS = 25u, ALL_ROWS = TM_DESIGN_CARS;                                      /* the menu cars 900 + row; from 925 on, and 916 and 906, the new ones, whose looks are not in the game's tables */
 constexpr uint32_t BODY = 0x017B9AECu, BODY_OF_PAD = 0x017B9B50u, KIND = 0x017B9B60u, TRAILER = 0x017B9BC4u, RIMS = TM_ROW_RIMS, SKINS = TM_ROW_SKINS;      /* RIMS, SKINS: what 3D354C has ordered last */
+constexpr uint32_t NET_TYPE = 0x0156CF08u, CONNECTED = 0x0156CF24u;      /* 1: an online room; above 0: we are in it */
 constexpr uint32_t PROFILE = 0x011F83B8u, GOLDEN = 12u; constexpr int IN_THE_MENUS = 32 /* no place of a match */;
 
 struct Worn { uint32_t tex, design; };
@@ -86,6 +87,17 @@ bool design_words(int design, uint32_t w[4]) { TmDesign d; if (!design || !tm_de
 uint32_t taste(uint32_t pad, uint32_t veh) { return pad && !tm_design_chose((int)pad, veh) ? 0u : pad; }      /* a guest of the split screen who has chosen nothing for this car has the first player's paint, as in the menus */
 
 /* ---- a match ---- */
+/* A computer driver in an online room. The host draws his vehicle and gives him its factory look (85A94, look 0), but his messages say only the vehicle (04 and 5B, by 2B8168): the look stayed the one this PC had drawn for
+ * another vehicle, or that of the person who had the place before. So on everybody's screen but the host's he drove in the colours, skin and rims of some other car, for the whole match. On the host it was so with the one who takes the place of a person who leaves. */
+void bot_look(ppu_context* ctx)
+{
+    if (vm_read32(NET_TYPE) != 1u || (int32_t)vm_read32(CONNECTED) <= 0) return;
+    const uint32_t driver = vm_read32((uint32_t)ctx->gpr[3] + 0x41F0u), i = driver ? vm_read32(driver + 0x951Cu) & 0xFFu : ~0u; if (i >= TM_DRIVERS) return;
+    const uint32_t r = PLAYERS + PLAYER * i, veh = vm_read32(r + R_CAR); if (!(vm_read32(driver + 0x8E94u) & 2u) /* a person */ || vm_read8(r + R_SEAT) < 4u || (veh - 900u >= ROWS && !tm_newcar(veh))) return;
+    Frame f(ctx); const uint32_t a = f.local(0); f.call(0x00085A94u, veh, a, 0);
+    bool other = false; for (uint32_t k = 0; k < 4u; k++) { const uint32_t w = vm_read32(a + 4u * k); other |= vm_read32(r + R_LOOK + 4u * k) != w; vm_write32(r + R_LOOK + 4u * k, w); }
+    static int said; if (other && said++ < 40) fprintf(stderr, "[design] computer driver %u gets the look of his car %u\n", i, veh);
+}
 void dress(ppu_context* ctx, uint32_t at, void (*lifted)(ppu_context*))
 {
     const uint32_t car = (uint32_t)ctx->gpr[3], i = vm_read32(vm_read32(car + 0x41F0u) + 0x951Cu) & 0xFFu; const Worn outer = s_worn; s_worn = {};
@@ -179,8 +191,8 @@ void tm_designs_own_frame(ppu_context* ctx)
 }
 
 /* ---- the hooks ------------------------------------------------------------------------------------------------------------------------- */
-void func_00060064_lifted(ppu_context* ctx); void func_00060064(ppu_context* ctx) { OFF(00060064) dress(ctx, 0xA900u, func_00060064_lifted); }      /* a car of a match gets its paint */
-void func_0011C8BC_lifted(ppu_context* ctx); void func_0011C8BC(ppu_context* ctx) { OFF(0011C8BC) dress(ctx, 0x7D40u, func_0011C8BC_lifted); }      /* the helicopter */
+void func_00060064_lifted(ppu_context* ctx); void func_00060064(ppu_context* ctx) { bot_look(ctx); OFF(00060064) dress(ctx, 0xA900u, func_00060064_lifted); }      /* a car of a match gets its paint */
+void func_0011C8BC_lifted(ppu_context* ctx); void func_0011C8BC(ppu_context* ctx) { bot_look(ctx); OFF(0011C8BC) dress(ctx, 0x7D40u, func_0011C8BC_lifted); }      /* the helicopter */
 /* "Is it the golden skin?" No paint is ordered for it. With a design: no, and what is mixed then is skin 0. */
 void func_00085A84_lifted(ppu_context* ctx); void func_00085A84(ppu_context* ctx) { if (s_worn.design && (uint32_t)ctx->gpr[3] == GOLDEN) ctx->gpr[3] = 0; else { func_00085A84_lifted(ctx); drain(ctx); } }
 /* (this, vehicle type, skin, texture, full size, colour 1, colour 2): factory paint is ordered */

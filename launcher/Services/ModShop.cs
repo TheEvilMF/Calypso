@@ -21,9 +21,11 @@ public static class ModShop
     /// <summary>One that is being loaded. Step: wait, load, again (no byte for some seconds, or the line broke: it goes on by itself), check, unpack, calypso (an older version is loaded for it), cars, code (the older version's game is built here), house, done or failed (Why, and Need: the bytes that would have to be free). Sure: he said yes to the program of
     /// this very File: when it is not the newest any more, he is asked anew (newer).</summary>
     public sealed class Job { public int Mod, File, No; public string Name = "", Step = "wait", Why = ""; public long Done, Total, Need, Speed /* bytes in a second, while it is loaded; 0: not known yet */; internal long RateAt, RateFrom; public bool Update, Sure, Plays; internal readonly CancellationTokenSource Stop = new(); }
-    public sealed record Mine(Mods.Mod M, int Update, long UpdateSize, string Same, string? Picture);
+    public sealed record Mine(Mods.Mod M, int Update, long UpdateSize, string Same, string? Picture) { internal Newer? New { get; init; } }
 
-    static readonly object gate = new(); static readonly List<Row> rows = new(); static readonly List<Job> jobs = new(); static readonly Dictionary<int, (long At, int File, long Size, string Name)> newer = new();
+    static readonly object gate = new(); static readonly List<Row> rows = new(); static readonly List<Job> jobs = new(); static readonly Dictionary<int, Newer> newer = new();
+    /// <summary>What an update brings. Again: the same file, for the Calypso it is really made for (an older launcher had given it another one).</summary>
+    internal sealed record Newer(GameBanana.Entry M, GameBanana.Pack F, ModPack.Choice C, bool Again);
     static List<Mine> mine = new(); static List<string> problems = new();
     static string kind = "newest", words = "", say = ""; static int pages, listing, back; static bool more, old, looking, working, mineKnown; static CancellationTokenSource stopList = new(); static int first; static long updatesAt = -1;
 
@@ -167,7 +169,7 @@ public static class ModShop
                 Log.Write("mods: " + j.Mod + ": " + (e is GameBanana.Failed or ModPack.Refused ? e.Message : e.ToString()));
                 j.Why = e is GameBanana.Failed f ? f.Word : e is ModPack.Refused r ? Word(r.Why) : Os.FullDisc(e) ? "room" : "write"; if (e is ModPack.Refused { Need: > 0 } n) j.Need = n.Need; j.Step = "failed";
             }
-            if (Directory.Exists(load) && j.Why is not ("noanswer" or "nocalypso")) Links.Gone(load);      // (tried for a second: a virus scanner may be reading it. Broken off: what is loaded stays for the next try)
+            if (Directory.Exists(load) && j.Why is not ("noanswer" or "nocalypso" or "other")) Links.Gone(load);      // (tried for a second: a virus scanner may be reading it. Broken off, or to be asked about anew: what is loaded stays for the next try)
             one?.Dispose(); Look(true);
         }
         Tell();
@@ -187,7 +189,7 @@ public static class ModShop
         if (can != 1) throw new GameBanana.Failed(why, "cannot be used: " + why);
         var had = Here().FirstOrDefault(x => x.From?.Mod == j.Mod)?.From; var way = ways.FirstOrDefault(w => w.Item1.Id == j.File && w.Item2 == j.No);
         if (j.File != 0 && j.Update) way = ways.FirstOrDefault(w => w.Item1.Id == j.File && w.Item3.Name == had?.Choice) is { Item1: not null } same0 ? same0 : ways.FirstOrDefault(w => w.Item1.Id == j.File);
-        if (j.File != 0 && way.Item1 == null && ways[0].Item3.Program != null) { lock (gate) if (newer.ContainsKey(j.Mod)) newer[j.Mod] = (0, ways[0].Item1.Id, ways[0].Item1.Size, ways[0].Item1.Name); throw new GameBanana.Failed("newer", "he was asked about file " + j.File + ", now it is " + ways[0].Item1.Id); }
+        if (j.File != 0 && way.Item1 == null && ways[0].Item3.Program != null) { lock (gate) if (newer.ContainsKey(j.Mod)) newer[j.Mod] = new(m, ways[0].Item1, ways[0].Item3, false); throw new GameBanana.Failed("newer", "he was asked about file " + j.File + ", now it is " + ways[0].Item1.Id); }
         if (j.File == 0) way = had != null && ways.FirstOrDefault(w => w.Item3.Name == had.Choice) is { Item1: not null } same ? same : ways[0]; if (way.Item1 == null) throw new GameBanana.Failed("gone", "that file is not there any more");
         var (f, _, choice) = way; lock (gate) { j.File = f.Id; j.Total = f.Size; j.Plays = choice.Program is { Kind: not ModPack.Kind.Tool }; }
         if (choice.Program != null && !j.Sure) throw new GameBanana.Failed("ask", "it brings its own program, and he was not asked"); if (choice.Program != null && !PlayerSetup.Done) throw new ModPack.Refused(ModPack.No.Setup);
@@ -213,7 +215,10 @@ public static class ModShop
         var o = new Mods.Origin(m.Id, f.Id, f.Name, real.Name, f.Md5, sha, f.Size, f.Date, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), m.Name, m.Author, f.Version.Length > 0 ? f.Version : m.Version, m.Licence, m.Page, m.Text); string[][]? data = null; var mod = Path.Combine(load, "data");
         if (run.Data != null) { ModPack.Unpack(part, run.Data with { Program = null }, mod, stop: c); Mods.Prepare([mod], null, c); data = run.Data.Parts.Select(p => new[] { real.Parts.First(x => x.From == p.From).To, p.To }).ToArray(); }
         try { if (await GameBanana.Picture(m, c) is { } p) { var png = GameBanana.Mime(File.ReadAllBytes(p)) == "image/png"; File.Copy(p, Path.Combine(to, png ? "house.png" : "house.jpg")); if (data != null) File.Copy(p, Path.Combine(mod, png ? "preview.png" : "preview.jpg"), true); } } catch (IOException) { }
-        await ModHouse.Build(to, load, o, new(run.Kind, run.Play, run.Mods.ToArray(), ModRecipes.VersionOf(recipe, f.Name, f.Date), o.Taken, programs, data), recipe, (s, d, t) => { lock (gate) j.Total = t; Step(j, s, d); }, c);
+        // for which Calypso: now the package itself can be asked. When that means much more than he said yes to (an older game is built, its cars are loaded), he is asked anew
+        var names = real.Parts.Select(p => p.To).ToList(); var said = ModHouse.Besides(ModMade.For(run.Kind, m, f, names).Version, run.Kind); ModMade.Look(m, f.Id, to, names); var (version, why) = ModMade.For(run.Kind, m, f, names); var is_ = ModHouse.Besides(version, run.Kind); Log.Write("mods: " + m.Id + ": made for Calypso " + version + ": " + why);
+        if (is_.No && !said.No) throw new ModPack.Refused(ModPack.No.Old, "Calypso " + version); if (is_.Make && !said.Make || is_.Load > said.Load + (100 << 20)) throw new GameBanana.Failed("other", "he was not told that it needs Calypso " + version);
+        await ModHouse.Build(to, load, o, new(run.Kind, run.Play, run.Mods.ToArray(), version, o.Taken, programs, data, null, 1), recipe, (s, d, t) => { lock (gate) j.Total = t; Step(j, s, d); }, c);
         if (data != null) { var id = Mods.Put(mod, o); if (!j.Update) Mods.Set(id, true); } lock (gate) newer.Remove(j.Mod);
     }
 
@@ -232,8 +237,8 @@ public static class ModShop
         all = all.OrderBy(m => m.On ? At(m.Id) : int.MaxValue).ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList(); var changes = all.ToDictionary(m => m.Id, m => Mods.Changes(m.Id));
         foreach (var m in all)
         {
-            var up = m.From != null && newer.TryGetValue(m.Number, out var n) && n.File != m.From.File ? n : default;
-            l.Add(new(m, up.File, up.Size, string.Join(", ", all.Where(o => o != m && o.On && changes[o.Id].Overlaps(changes[m.Id])).Select(o => o.Name).Take(3)), m.Picture == null ? null : Path.Combine(Mods.Dir, m.Id, m.Picture)));
+            Newer? up; lock (gate) up = m.From != null && newer.TryGetValue(m.Number, out var n) && (n.Again || n.F.Id != m.From.File) ? n : null;
+            l.Add(new(m, up?.F.Id ?? 0, up?.F.Size ?? 0, string.Join(", ", all.Where(o => o != m && o.On && changes[o.Id].Overlaps(changes[m.Id])).Select(o => o.Name).Take(3)), m.Picture == null ? null : Path.Combine(Mods.Dir, m.Id, m.Picture)) { New = up });
         }
         lock (gate) { mine = l; changed = changes; problems = Mods.Problems.ToList(); back = Mods.CanTurnBack(); mineKnown = true; } if (tell) Tell();
     }
@@ -263,11 +268,18 @@ public static class ModShop
                 {
                     var e = await GameBanana.Look(m.Number, 0, true, default); if (e == null) { lock (gate) gone.Add(m.Number); continue; }
                     var (can, _, ways) = await Judge(e, default); if (can != 1) continue; var w = ways.FirstOrDefault(w => w.Item3.Name == m.From!.Choice); if (w.Item1 == null) w = ways[0];
-                    if (w.Item1.Id != m.From!.File && w.Item1.Date > m.From.Date) lock (gate) newer[m.Number] = (0, w.Item1.Id, w.Item1.Size, w.Item1.Name);
+                    if (w.Item1.Id != m.From!.File && w.Item1.Date > m.From.Date) lock (gate) newer[m.Number] = new(e, w.Item1, w.Item3, false);
+                    else if (w.Item1.Id == m.From.File && w.Item3.Program != null && m.House is { Rule: 0, Play: not "?" } h && Wrong(m.Number, h, e, w.Item1, w.Item3)) lock (gate) newer[m.Number] = new(e, w.Item1, w.Item3, true);
                 }
                 catch (Exception x) { Log.Write("mods: " + m.Id + ": " + x.Message); if (x is GameBanana.Failed { Word: "noanswer" }) { lock (gate) updatesAt = -1; break; } }
             Look(true);
         });
+    }
+    /// <summary>Is it in a house of another game than its file is made for? What a launcher up to 1.1.8 has put in is looked at here.</summary>
+    static bool Wrong(int mod, ModHouse.House h, GameBanana.Entry e, GameBanana.Pack f, ModPack.Choice c)
+    {
+        var at = ModHouse.Of(mod); var names = h.Programs.Keys.Concat(h.Mods.SelectMany(d => Links.Below(Path.Combine(at, Os.Native(d)), d + "/").Select(x => x.Name))).Distinct().ToList(); ModMade.Look(e, f.Id, at, names); var (v, why) = ModMade.For(h.Kind, e, f, c.Parts.Select(p => p.To));
+        if (ModMade.Of(v)?.Id is not { } id || ModMade.Of(h.Version)?.Id is not { } has || id == has) return false; Log.Write("mods: " + mod + " was put in for Calypso " + h.Version + ", its file is made for " + v + ": " + why); return true;
     }
     static readonly HashSet<int> gone = new();
     /// <summary>number 0: all that have one, but for those with a program: a new program is asked about anew.</summary>
@@ -279,12 +291,13 @@ public static class ModShop
     /// <summary>What the question says of a mod with a program. Version: the Calypso it is made for, when that is not this one; Load: how much of that has to be loaded, about; Make: its game is built here first; No: that can not be done. Own: its save (Saves). File: the file he is asked about.
     /// How: where it is in the game, or what to do first. Hand: what lies there of an older one, put in by hand.</summary>
     public sealed record Prog(ModPack.Kind Kind, string Version, long Load, bool Make, bool No, int Own, int File, string How, string[] Hand);
-    static Prog Program(ModPack.Choice c, int mod, GameBanana.Pack f) { var k = c.Program!.Kind; var r = ModRecipes.Of(mod, f.Id); var v = ModRecipes.VersionOf(r, f.Name, f.Date); var b = ModHouse.Besides(v, k); return new(k, v == Updater.Installed ? "" : v, b.Load, b.Make, b.No, Saves(k, r), f.Id, r.How, ModHouse.ByHand(c)); }
+    static Prog Program(ModPack.Choice c, GameBanana.Entry m, GameBanana.Pack f) { var k = c.Program!.Kind; var r = ModRecipes.Of(m.Id, f.Id); var v = ModMade.For(k, m, f, c.Parts.Select(p => p.To)).Version; var b = ModHouse.Besides(v, k); return new(k, v == Updater.Installed ? "" : v, b.Load, b.Make, b.No, Saves(k, r), f.Id, r.How, ModHouse.ByHand(c)); }
     /// <summary>0: it is played with the player's own save, as every mod in mods\. 1: with one of its own. 2: with one of its own that starts as a copy of his. What he earns there stays there, and goes with REMOVE.</summary>
     public static int Saves(ModPack.Kind k, ModRecipes.Recipe r) => k == ModPack.Kind.Tool ? 0 : r.OwnSave ? 1 : 2;
     /// <summary>He said yes: what lies there of an older one, put in by hand, is taken away (ModHouse.Away).</summary>
     public static void Away(int mod) { ModPack.Choice? c; lock (gate) c = rows.FirstOrDefault(r => r.M.Id == mod)?.Ways.FirstOrDefault().C; if (c != null) ModHouse.Away(ModHouse.ByHand(c)); Look(true); }
-    public sealed record ViewMine(Mods.Mod M, int Update, long UpdateSize, string Same, string? Picture, bool Gone);
+    /// <summary>Prog: what an update of one with a program brings, as in a ViewRow. Again: Newer.</summary>
+    public sealed record ViewMine(Mods.Mod M, int Update, long UpdateSize, string Same, string? Picture, bool Gone, Prog? Prog, bool Again);
 
     public static View Now()
     {
@@ -299,12 +312,12 @@ public static class ModShop
                     var s = c.Parts.Select(p => p.To.StartsWith("files/", StringComparison.Ordinal) ? p.To[6..].ToLowerInvariant() : p.To.StartsWith("textures/", StringComparison.Ordinal) ? Path.GetFileNameWithoutExtension(p.To).ToLowerInvariant() : p.To == "balance.csv" ? "balance" : "").Where(x => x.Length > 0).ToHashSet(StringComparer.Ordinal);
                     same = string.Join(", ", mine.Where(m => m.M.On && m != have && changed.TryGetValue(m.M.Id, out var o) && o.Overlaps(s)).Select(m => m.M.Name).Take(3));
                 }
-                var prog = c?.Program == null ? null : Program(c, r.M.Id, r.Ways[0].F); var no = prog == null ? "" : !PlayerSetup.Done ? "setup" : prog.No ? "old" : "";
+                var prog = c?.Program == null ? null : Program(c, r.M, r.Ways[0].F); var no = prog == null ? "" : !PlayerSetup.Done ? "setup" : prog.No ? "old" : "";
                 return new(r.M, no.Length == 0 ? r.Can : 2, no.Length == 0 ? r.Why : no, have == null ? 0 : have.M.On ? 2 : 1, r.File, prog is { Kind: not ModPack.Kind.Tool } ? 0 : c?.Files ?? 0, prog is { Kind: not ModPack.Kind.Tool } ? 0 : c?.Textures ?? 0, prog is not { Kind: not ModPack.Kind.Tool } && (c?.Balance ?? false), same, r.Picture, r.Ways, prog);
             }
             // (one that GameBanana warns of is not in the list before it is known why; those that cannot be used come last)
             var shown = rows.Where(r => r.M.Looked || !r.M.Rated).Select(R).OrderBy(r => r.Can == 2 && r.Have == 0).ToList();
-            return new(kind, words, listing > 0 || looking, more, say, back, shown, mine.Select(m => new ViewMine(m.M, m.Update, m.UpdateSize, m.Same, m.Picture, gone.Contains(m.M.Number))).ToList(),
+            return new(kind, words, listing > 0 || looking, more, say, back, shown, mine.Select(m => new ViewMine(m.M, m.Update, m.UpdateSize, m.Same, m.Picture, gone.Contains(m.M.Number), m.New is { C.Program: not null } u ? Program(u.C, u.M, u.F) : null, m.New?.Again ?? false)).ToList(),
                 jobs.Select(j => new Job { Mod = j.Mod, File = j.File, No = j.No, Name = j.Name, Step = j.Step, Why = j.Why, Done = j.Done, Total = j.Total, Need = j.Need, Speed = j.Speed, Update = j.Update, Plays = j.Plays }).ToList(), problems);
         }
     }
@@ -320,20 +333,21 @@ public static class ModShop
             {
                 ["n"] = r.M.Id, ["name"] = r.M.Name, ["author"] = r.M.Author, ["version"] = r.File?.Version is { Length: > 0 } x ? x : r.M.Version, ["text"] = r.M.Text, ["licence"] = r.M.Licence, ["likes"] = r.M.Likes, ["can"] = r.Can, ["why"] = r.Why, ["have"] = r.Have,
                 ["flashing"] = r.M.Flashing, ["size"] = r.File?.Size ?? 0, ["files"] = r.Files, ["textures"] = r.Textures, ["balance"] = r.Balance, ["same"] = r.Same, ["picture"] = r.Picture != null, ["ways"] = ways,
-                ["prog"] = r.Prog is not { } g ? null : new JsonObject { ["kind"] = Kind(g.Kind), ["version"] = g.Version, ["load"] = g.Load, ["make"] = g.Make, ["own"] = g.Own, ["file"] = g.File, ["no"] = r.Ways[0].No, ["how"] = g.How, ["hand"] = Texts(g.Hand) },
+                ["prog"] = r.Prog is not { } g ? null : Brings(g, r.Ways[0].No),
             });
         }
         foreach (var m in v.Mine)
             my.Add(new JsonObject
             {
                 ["n"] = m.M.Number, ["id"] = m.M.Id, ["name"] = m.M.Name, ["author"] = m.M.Author, ["version"] = m.M.Version, ["text"] = m.M.Text, ["licence"] = m.M.From?.Licence ?? "", ["files"] = m.M.Files, ["textures"] = m.M.Textures, ["balance"] = m.M.Balance, ["on"] = m.M.On,
-                ["update"] = m.Update != 0, ["newer"] = m.Update, ["size"] = m.UpdateSize, ["same"] = m.Same, ["picture"] = m.Picture != null, ["ours"] = m.M.From != null, ["gone"] = m.Gone, ["house"] = m.M.House is not { } h ? null : Room(m.M.Number, h),
+                ["update"] = m.Update != 0, ["newer"] = m.Update, ["size"] = m.UpdateSize, ["same"] = m.Same, ["picture"] = m.Picture != null, ["ours"] = m.M.From != null, ["gone"] = m.Gone, ["house"] = m.M.House is not { } h ? null : Room(m.M.Number, h), ["prog"] = m.Prog is not { } g ? null : Brings(g, 0), ["again"] = m.Again,
             });
         foreach (var j in v.Jobs) js.Add(new JsonObject { ["n"] = j.Mod, ["name"] = j.Name, ["step"] = j.Step, ["why"] = j.Why, ["done"] = j.Done, ["total"] = j.Total, ["need"] = j.Need, ["speed"] = j.Speed, ["plays"] = j.Plays });
         var said = new JsonArray(); foreach (var s in ModProgram.Words) said.Add(new JsonObject { ["id"] = s.Id, ["n"] = s.Mod, ["name"] = s.Name, ["word"] = s.Word, ["text"] = s.Word == "save" ? "" : s.Text });
         var run = ModProgram.Now is not { } g0 ? null : new JsonObject { ["n"] = g0.Mod, ["name"] = g0.Name, ["what"] = g0.What, ["step"] = g0.Step };
         return new JsonObject { ["kind"] = v.Kind, ["words"] = v.Words, ["busy"] = v.Busy, ["more"] = v.More, ["say"] = v.Say, ["back"] = v.Back, ["list"] = gb, ["mine"] = my, ["jobs"] = js, ["problems"] = wrong, ["run"] = run, ["said"] = said };
     }
+    static JsonObject Brings(Prog g, int no) => new() { ["kind"] = Kind(g.Kind), ["version"] = g.Version, ["load"] = g.Load, ["make"] = g.Make, ["own"] = g.Own, ["file"] = g.File, ["no"] = no, ["how"] = g.How, ["hand"] = Texts(g.Hand) };
     static string Kind(ModPack.Kind k) => k.ToString().ToLowerInvariant();
     static JsonArray Texts(IEnumerable<string> l) { var a = new JsonArray(); foreach (var x in l) a.Add(x); return a; }
     static JsonObject Room(int mod, ModHouse.House h) => new() { ["kind"] = Kind(h.Kind), ["version"] = h.Version == Updater.Installed ? "" : h.Version, ["own"] = Saves(h.Kind, ModRecipes.Of(mod, 0)), ["buttons"] = Texts(ModProgram.Buttons(mod, h).Select(b => b.Label)), ["bad"] = h.Play == "?", ["how"] = ModHouse.How(mod), ["first"] = ModHouse.First(mod), ["needs"] = ModHouse.Needs(mod) };

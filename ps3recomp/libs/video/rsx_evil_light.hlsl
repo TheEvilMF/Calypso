@@ -110,13 +110,21 @@ float4 ps_shade2(float4 p : SV_Position) : SV_Target {      /* the noise out of 
 }
 
 /* ---- surfaces give each other light: 64x36 places that shine, gathered at 160x88 points, a quarter of the places each ---- */
+/* What shines in a field is the surface that fills most of it: its middle, its mean direction, and only the share of the field that it covers. One pixel in the middle decided that before: when a turn of the camera put it on a bar
+ * of a fence, the whole field was a lit wall beside the stone pillar, one pixel on it was none, and the pillars jumped. At the sides of the picture a field comes and goes over six fields, not at once. */
+bool same_face(float3 p, float v, float3 at, float z, float3 n) { return v > 0 && (abs(v - z) < z * .1 || abs(dot(p - at, n)) < z * .01 + .1); }
 [numthreads(8, 8, 1)] void cs_src(uint3 id : SV_DispatchThreadID) {
     float2 s = ev_size.xy / float2(64, 36), org = ev_rect.xy / s; int2 me = int2(org + .5) + int2(id.xy); if (any(me >= int2((ev_rect.xy + ev_rect.zw) / s + .5))) return;
-    float2 px = floor((me + .5) * s) + .5; float d = ev_t_depth.Load(int3(px, 0)), z = ev_dist(d); float3 c = 0; float n = 0;
-    [unroll] for (int y = 0; y < 6; y++) [unroll] for (int x = 0; x < 6; x++) { int2 a = int2((me + (float2(x, y) + .5) / 6) * s); float v = ev_dist(ev_t_depth.Load(int3(a, 0))); if (abs(v - z) < z * .2) { c += min(max(ev_t_light.Load(int3(a, 0)).rgb, 0), ev_u[0].x); n++; } }
-    float3 r = ev_world(px, d) - ev_eye.xyz; float L = length(r), f = focal(); float a = s.x * s.y * z * z / (f * f) * (z / L);      /* its face as seen from the eye */
-    float3 m = ev_nrm(ev_t_normal.Load(int3(px, 0))); a /= max(-dot(m, r) / L, .15); if (d > .99998 || z > 900) { c = 0; a = 0; }
-    o0[me] = float4(c / max(n, 1), a); m /= abs(m.x) + abs(m.y) + abs(m.z); float2 e = m.z >= 0 ? m.xy : (1 - abs(m.yx)) * (m.xy >= 0 ? 1 : -1); e = round((e * .5 + .5) * 31); o1[me] = float4(r, e.x + e.y * 32);
+    float3 P[36]; float V[36]; int q, best = -1; float most = 0, w = 0; float3 n = 0, c = 0, r = 0, m = 0;
+    [loop] for (q = 0; q < 36; q++) { float2 a = int2((me + (float2(q % 6, q / 6) + .5) / 6) * s) + .5; float d = ev_t_depth.Load(int3(a, 0)); V[q] = d > .99998 ? 0 : ev_dist(d); P[q] = ev_world(a, d) - ev_eye.xyz; }
+    [loop] for (int k = 0; k < 9; k++) {      /* nine of the 36 stand for election */
+        int b = k * 4 + (k & 1) + 1; if (V[b] <= 0) continue; float3 nb = ev_nrm(ev_t_normal.Load(int3((me + (float2(b % 6, b / 6) + .5) / 6) * s, 0))); float has = 0;
+        [loop] for (q = 0; q < 36; q++) has += same_face(P[q], V[q], P[b], V[b], nb); if (has > most) { most = has; best = b; n = nb; } }
+    o0[me] = 0; o1[me] = 0; if (best < 0 || V[best] > 900) return;
+    [loop] for (q = 0; q < 36; q++) if (same_face(P[q], V[q], P[best], V[best], n)) { int3 a = int3((me + (float2(q % 6, q / 6) + .5) / 6) * s, 0); c += min(max(ev_t_light.Load(a).rgb, 0), ev_u[0].x); r += P[q]; m += ev_nrm(ev_t_normal.Load(a)); w++; }
+    r /= w; m = normalize(m + 1e-4); float z = V[best], L = length(r), f = focal(), a = s.x * s.y * z * z / (f * f) * (z / L) * w / 36 / max(-dot(m, r) / L, .15);      /* its face as seen from the eye */
+    float2 u = float2(me) + .5 - org; u = min(u, ev_rect.zw / s - u) / float2(6, 3); a *= saturate(u.x) * saturate(u.y);
+    o0[me] = float4(c / w, a); m /= abs(m.x) + abs(m.y) + abs(m.z); float2 e = m.z >= 0 ? m.xy : (1 - abs(m.yx)) * (m.xy >= 0 ? 1 : -1); e = round((e * .5 + .5) * 31); o1[me] = float4(r, e.x + e.y * 32);
 }
 float3 far_normal(float v) { float2 e = float2(fmod(v, 32), floor(v / 32)) / 31 * 2 - 1; float3 m = float3(e, 1 - abs(e.x) - abs(e.y)); float t = max(-m.z, 0); m.xy += m.xy >= 0 ? -t : t; return normalize(m); }
 [numthreads(8, 8, 1)] void cs_bounce(uint3 id : SV_DispatchThreadID) {

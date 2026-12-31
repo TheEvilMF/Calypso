@@ -39,6 +39,8 @@ public static class GameBanana
     /// <summary>Looked: its own page was read, too (before that the files and the warnings are not known).</summary>
     public sealed record Entry(int Id, string Name, string Author, string Version, string Text, string Licence, int Likes, long Date, string? Picture, bool Shown, bool Rated, bool Flashing, bool Looked, IReadOnlyList<Pack> Files)
     {
+        /// <summary>All the words of its page, not only the beginning that is shown: for which Calypso it is may stand at the end (ModMade.cs).</summary>
+        public string Full { get; init; } = "";
         public string Page => "https://gamebanana.com/mods/" + Id.ToString(CultureInfo.InvariantCulture);
     }
 
@@ -145,7 +147,7 @@ public static class GameBanana
                         S(f, "_sAnalysisState") == "done" && S(f, "_sAnalysisResult") is not ("ok" or "") || S(f, "_sAvState") == "done" && S(f, "_sAvResult") is not ("clean" or "")));
         var text = Plain(Words(S(r, "_sDescription")), 160); var more = Plain(Words(S(r, "_sText")), 600); if (text.Length == 0) text = more; else if (more.Length > 0) text = Plain(text + ". " + more, 600);
         return new((int)id, Plain(S(r, "_sName"), 160) is { Length: > 0 } n ? n : "Mod " + id, Plain(S(r["_aSubmitter"], "_sName"), 60), Plain(S(r, "_sVersion"), 20), text, Licence(S(r, "_sLicense")), (int)Math.Clamp(N(r, "_nLikeCount"), 0, 9_999_999),
-            Math.Max(N(r, "_tsDateModified"), N(r, "_tsDateUpdated")), pic, shown, rated, flash, looked, files.OrderByDescending(f => f.Date).ThenByDescending(f => f.Id).ToList());
+            Math.Max(N(r, "_tsDateModified"), N(r, "_tsDateUpdated")), pic, shown, rated, flash, looked, files.OrderByDescending(f => f.Date).ThenByDescending(f => f.Id).ToList()) { Full = Words(S(r, "_sDescription")) + "\n" + Words(S(r, "_sText")) };
     }
     static readonly Regex md5 = new(@"\A[0-9a-f]{32}\z", RegexOptions.CultureInvariant);
     // what a game for grown-ups may show anyway. Everything else GameBanana warns of (nudity and its kind, and what it may think of later) is not listed

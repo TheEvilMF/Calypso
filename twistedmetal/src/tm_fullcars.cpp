@@ -14,15 +14,18 @@
 #define NOMINMAX
 #include <windows.h>
 #endif
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include "tm_eighteen.h"
 #include "tm_guest.h"
+#include "tm_newcars.h"
 #include "tm_fullcars.h"
 namespace fs = std::filesystem;
 extern "C" { extern void (*ppu_fs_path_hook)(const char* guest, char* host, size_t cap); int32_t cellGcmMapEaIoAddress(uint32_t ea, uint32_t io, uint32_t size); }
@@ -30,7 +33,7 @@ extern "C" { extern void (*ppu_fs_path_hook)(const char* guest, char* host, size
 namespace {
 /* AT: free in this title (the runtime keeps 0x50000000..0x58000000 for itself and does not use it); offset for the RSX = address - 0x40000000, as everywhere in this title. The end has to stay below 0x60000000: the RSX
  * calls a list of commands by 29 bits of its offset, and a car whose lists lie at 0x20000000 or above has wheels and people but no body (seen with 18 cars: the place at 0x60400000). */
-constexpr uint32_t AT = 0x50800000u, MAIN = 0x700000u, PLACES = TM_DRIVERS - 1u, END = AT + PLACES * MAIN, PAGER = 0x00F481F8u, THEIRS = 0x119999u /* the console's main part of such a place */;
+constexpr uint32_t AT = 0x50800000u, MAIN = 0x700000u, PLACES = TM_ROOM - 1u, END = AT + PLACES * MAIN, PAGER = 0x00F481F8u, THEIRS = 0x119999u /* the console's main part of such a place */;
 static_assert(END <= 0x58000000u);
 constexpr uint32_t B_NEXT = 4u, B_MAIN = 0x3C0u, B_OWN = 0x40Cu;
 std::unordered_map<std::string, std::string> s_files; void (*s_next)(const char*, char*, size_t); bool s_on, s_room;
@@ -136,4 +139,34 @@ void tm_fullcars_paint(uint32_t mixer, uint32_t tex)
 {
     const uint32_t n = vm_read32(mixer + 0x14B8u), e = mixer + 40u * (n - 1u);
     if (n && n < 64u && vm_read32(e + 0x568u) == tex) vm_write32(e + 0x574u, 1u);
+}
+
+/* ---- the painter of a match (CB110) ----
+ * A car comes out of its archive in a picture of the disc; its own paint (colours, skin) is mixed into that picture afterwards, one car after the other, a slice of 64 KB in a frame. That was 6 slices on the console. The full
+ * cars have 22, so of the 18 cars of a full room the last one had its paint 8 s after the first, in the sixth second of the match, and until then they all drove about in the wrong one; the same for whoever came or changed his car later.
+ * Here it goes on in the same frame as long as that takes little time: longest while nobody sees anything yet, long in the first seconds, then short. And a slice is mixed beside the game (tm_paint_beside): the game's thread
+ * waited for it behind all the other jobs of the frame. The next one starts only when it is done, so nobody writes into a buffer that is being read (the reads go into the other half of it, as on the console).
+ * It also looked only once, before the first slice, whether the picture still is what it was when the paint was ordered (the first 16 bytes of the texture). A car that went away in the middle of it
+ * got the rest of its paint into whatever had its memory by then: now it is looked at before each slice, and what is gone is left alone, its files closed as after the last slice. */
+void tm_paint_beside(uint32_t descriptor); bool tm_paint_beside_busy(void);      /* hle_extra.cpp */
+void func_000CB110_lifted(ppu_context* ctx);
+void func_000CB110(ppu_context* ctx)
+{
+    constexpr uint32_t DONE = 0x528u, HEAD = 0x558u, TEX = 0x568u, FILES = 0x1458u, READS = 0x147Cu, STATE = 0x149Cu, LEFT = 0x14ACu, ORDERS = 0x14B8u, AT_ORDER = 0x14BCu, CLOCK = 0x016519E8u, JOB = 0x7F2F0100u /* 80 bytes behind the texts of tm_name.cpp */;
+    using clock = std::chrono::steady_clock; const auto t0 = clock::now(); const auto ms = [](clock::time_point a) { return std::chrono::duration<double, std::milli>(clock::now() - a).count(); };
+    const uint32_t m = (uint32_t)ctx->gpr[3]; const float played = tm_float(CLOCK); const double most = !(played > 0) ? 10 : played < 6 ? 3.5 : 2, wait = !(played > 0) ? 3 : most; auto moved = t0;
+    do {
+        const uint32_t state = vm_read32(m + STATE), at = vm_read32(m + AT_ORDER), left = vm_read32(m + LEFT); bool can = true, gone = false;
+        if (state == 3u && !vm_read32(m + DONE) && at < vm_read32(m + ORDERS)) {
+            can = !tm_paint_beside_busy(); const uint32_t e = m + 40u * at, tex = vm_read32(e + TEX); gone = vm_read64(e + HEAD) != vm_read64(tex) || vm_read64(e + HEAD + 8u) != vm_read64(tex + 8u);
+            if (gone) for (uint32_t k = 0; k < 3u; k++) if (const uint32_t r = vm_read32(m + READS + 4u * k); r && !vm_read32(r + 0x98u)) can = false; }      /* its reads come to their end first */
+        if (can && gone) {
+            Frame f(ctx); for (uint32_t k = 0; k < 3u; k++) { if (vm_read32(m + READS + 4u * k)) f.call(0x0036E0E0u, m + FILES + 12u * k, m + READS + 4u * k); vm_write32(m + READS + 4u * k, 0); }
+            vm_write32(m + STATE, 5); static int said; if (said++ < 20) fprintf(stderr, "[fullcars] a car went away while it was painted (%u slices were left)\n", left); }
+        else if (can) { ctx->gpr[3] = m; tm_paint_beside(JOB); func_000CB110_lifted(ctx); drain(ctx); tm_paint_beside(0); if (!(uint32_t)ctx->gpr[3]) return; }      /* 0: all are painted */
+        if (vm_read32(m + STATE) != state || vm_read32(m + AT_ORDER) != at || vm_read32(m + LEFT) != left) moved = clock::now();
+        else if (ms(moved) > wait) break;      /* it waits for a file, or for the slice before */
+        else std::this_thread::yield();
+    } while (ms(t0) < most);
+    ctx->gpr[3] = 1;      /* come again in the next frame */
 }

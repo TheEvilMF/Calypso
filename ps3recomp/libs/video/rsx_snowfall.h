@@ -40,7 +40,7 @@ static int snf_pipes(ID3D12PipelineState** o, const char* text, size_t n, int on
 {
     for (int i = 0; i < SNF_N; i++) {
         if (o[i]) continue;
-        const snf_kind* k = &g_snf_kind[i]; ID3DBlob *vs = NULL, *ps = NULL, *err = NULL; HRESULT hr = snf_compile(text, n, i, 0, &vs, &err); if (SUCCEEDED(hr)) hr = snf_compile(text, n, i, 1, &ps, &err);
+        const double t0 = ev_long(0, 0, 0); const snf_kind* k = &g_snf_kind[i]; ID3DBlob *vs = NULL, *ps = NULL, *err = NULL; HRESULT hr = snf_compile(text, n, i, 0, &vs, &err); if (SUCCEEDED(hr)) hr = snf_compile(text, n, i, 1, &ps, &err);
         if (SUCCEEDED(hr)) {
             D3D12_GRAPHICS_PIPELINE_STATE_DESC d = {0}; d.pRootSignature = g_ev.rs; d.VS.pShaderBytecode = vs->lpVtbl->GetBufferPointer(vs); d.VS.BytecodeLength = vs->lpVtbl->GetBufferSize(vs); d.PS.pShaderBytecode = ps->lpVtbl->GetBufferPointer(ps); d.PS.BytecodeLength = ps->lpVtbl->GetBufferSize(ps);
             d.BlendState.IndependentBlendEnable = k->n > 1;
@@ -50,7 +50,7 @@ static int snf_pipes(ID3D12PipelineState** o, const char* text, size_t n, int on
             d.SampleMask = ~0u; d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID; d.RasterizerState.CullMode = D3D12_CULL_MODE_NONE; d.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE; d.NumRenderTargets = (UINT)k->n; d.SampleDesc.Count = 1;
             hr = g.dev->lpVtbl->CreateGraphicsPipelineState(g.dev, &d, &IID_ID3D12PipelineState, (void**)&o[i]);
         }
-        if (FAILED(hr)) fprintf(stderr, "[weather] snow %s: 0x%08lX %s\n", k->ps, (unsigned long)hr, err ? (const char*)err->lpVtbl->GetBufferPointer(err) : "");
+        (void)ev_long("snow", k->ps, t0); if (FAILED(hr)) fprintf(stderr, "[weather] snow %s: 0x%08lX %s\n", k->ps, (unsigned long)hr, err ? (const char*)err->lpVtbl->GetBufferPointer(err) : "");
         if (vs) vs->lpVtbl->Release(vs); if (ps) ps->lpVtbl->Release(ps); if (err) err->lpVtbl->Release(err); if (FAILED(hr)) return 0; if (one) return 1;
     }
     return 1;
@@ -76,11 +76,13 @@ static float* snf_think(void)      /* its numbers, about a tenth of a second: th
 }
 static int snf_noise(void)
 {
-    if (g_snf.noise.r) return 1;
+    static ld_again_t again; if (g_snf.noise.r) return 1; if (again.n && !ld_again_due(&again)) return 0;
     const u32 N = SNF_NOISE; float* f = snf_think(); if (!f) f = snf_think(); if (!f) return 0;
     u32 levels = 1; while (N >> levels) levels++; D3D12_HEAP_PROPERTIES hp = {0}; hp.Type = D3D12_HEAP_TYPE_DEFAULT; D3D12_RESOURCE_DESC rd = {0}; rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = N; rd.Height = N; rd.DepthOrArraySize = 1; rd.MipLevels = (UINT16)levels; rd.Format = DXGI_FORMAT_R16G16B16A16_UNORM; rd.SampleDesc.Count = 1;
     ID3D12Resource *r = NULL, *up = ld_guest_buffer(D3D12_HEAP_TYPE_UPLOAD, (u64)N * N * 8 * 2); u8* m = NULL; HRESULT hr = g.dev->lpVtbl->CreateCommittedResource(g.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource, (void**)&r);
-    if (FAILED(hr) || !up || FAILED(up->lpVtbl->Map(up, 0, NULL, (void**)&m))) { free(f); return 0; }
+    if (FAILED(hr) || !up || FAILED(up->lpVtbl->Map(up, 0, NULL, (void**)&m))) {      /* no room: tried again after 1, 4, then every 16 s, and nothing stays behind. (It was thought out anew in every picture, a tenth of a second each, and left 4 MB of the card's memory lying there each time) */
+        if (r) r->lpVtbl->Release(r); if (up) up->lpVtbl->Release(up); free(f); if (ld_again_failed(&again, 1000u) == 1u) fprintf(stderr, "[weather] snow: no room for its noise (0x%08lX), tried again later\n", (unsigned long)hr); return 0; }
+    again.n = 0;
     u64 at = 0; u32 n = N;
     for (u32 l = 0; l < levels; l++, n >>= 1) {
         const u32 pitch = (n * 8 + 255) & ~255u; for (u32 j = 0; j < n; j++) { u16* o = (u16*)(m + at + (u64)j * pitch); for (u32 i = 0; i < n * 4; i++) { const float v = f[(size_t)j * n * 4 + i]; o[i] = (u16)(v * 65535.0f + .5f); } }

@@ -55,7 +55,7 @@ void make(int weather)      /* asked for at every start of a level: what is ther
 std::atomic<int> s_weather{ 0 }; std::atomic<float> s_loud{ 0 }, s_open{ 1 }; std::atomic<ULONGLONG> s_said{ 0 }; std::atomic<bool> s_plays{ false };      /* 0 = nothing wanted; the effects' loudness; how open the place is; when it was said */
 
 /* ---- the mixer's thread ---- */
-constexpr float HIGH[LOOPS] = { 0.150f, 0.190f };      /* the loops are made 19 dB under full; a match is about 28 dB under it */
+constexpr float HIGH[LOOPS] = { 0.095f, 0.190f };      /* rain: 4 dB less than in 1.1.8. The loops are made 19 dB under full; a match is about 28 dB under it */
 constexpr unsigned MOST = 256;
 struct Dull {      /* two poles for both ears: a roof over us */
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, x[4][2] = {}, y[4][2] = {}; float at = -1;

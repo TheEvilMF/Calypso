@@ -313,6 +313,7 @@ unsigned cellPad_keys_sum(void);           /* another number when that map is an
  * ALT counts when it is let go and nothing else was pressed with it. 0 = none yet, > 0 the key (cellPad_key_name knows it), -1 = one without a name in input.cfg. */
 int cellPad_key_pressed(int start);
 int cellPad_key_held(int key);             /* the end of it: 1 = that key is still down, ask again */
+/* A line's input is more than a key or a button pressed once: "SHIFT+F", "F*2", "LS_DOWN", "LB+B" (cellPad.c); the controller's lines of that kind come after the 16 of its buttons. */
 /* The same for the controller, for a page that changes its buttons: line i of the 16 ("LB=L1", "Y=DASH", "A=NONE"); the button pressed on any controller (its line's number + 1, 0 = none yet), start = 1 once;
  * 1 = some button is still down. */
 int cellPad_pad_line(int i, char* out, u32 cap);

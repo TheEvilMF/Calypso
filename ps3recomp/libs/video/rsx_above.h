@@ -80,9 +80,10 @@ static void ab_start(int again)
 static ULONGLONG g_ab_shown;
 static void rn_warm(void);      /* rsx_rain.h */
 static void snf_warm(void);     /* rsx_snowfall.h */
+static void wx_warm(void);      /* rsx_evil_parts.h: fog, the sky of another hour */
 static void ab_ask(void)
 {
-    rn_warm(); snf_warm();
+    rn_warm(); snf_warm(); wx_warm();
     if (g_wx.kind != WX_RAIN && g_wx.kind != WX_SNOW && g_wx.kind != WX_FOG) { if (g_ab.state == 1) g_ab.stop = 1; g_ab.level = 0; return; }
     const u32 level = ld_tm_be_u32(0x0121B620u), world = ld_tm_be_u32(0x00F522F4u);
     if (level != g_ab.level || world != g_ab.world) { if (g_ab.state == 1) { g_ab.stop = 1; return; } g_ab.level = level; g_ab.world = world; g_ab.there = 0; g_ab.round = 0; g_ab.state = 0; g_ab.since = 0; }
@@ -99,7 +100,7 @@ static void ab_run(void)
     }
     if (g_ab.state != 3) return;
     /* one piece a frame; the four pieces of the buffer in turn, so that the card is never read from what is being written */
-    for (int tries = 0; tries < AB_N / AB_ROWS && g_ab.row < AB_N; tries++, g_ab.row += AB_ROWS) {
+    for (int tries = 0; tries < 2 && g_ab.row < AB_N; tries++, g_ab.row += AB_ROWS) {      /* the second look finds nearly all as it was: two pieces compared a frame, not 64 MB in one picture (12-30). g_ab.z stands still meanwhile: no look begins before the state is 0 again */
         const size_t at = (size_t)g_ab.row * AB_N, n = (size_t)AB_ROWS * AB_N; if (g_ab.there && g_ab.was && !memcmp(g_ab.was + at, g_ab.z + at, n * 2)) continue;
         const u32 k = g_ab.up_at++ & 3u; memcpy(g_ab.up_map + k * n * 2, g_ab.z + at, n * 2); if (g_ab.was) memcpy(g_ab.was + at, g_ab.z + at, n * 2);
         ev_turn(g_ab.t, D3D12_RESOURCE_STATE_COPY_DEST); D3D12_TEXTURE_COPY_LOCATION s = {0}, d = {0}; d.pResource = g_ab.t->r; d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; s.pResource = g_ab.up; s.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; s.PlacedFootprint.Offset = k * n * 2;

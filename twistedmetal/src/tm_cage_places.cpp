@@ -28,7 +28,7 @@ extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 
 using namespace tm_watch_in;
 namespace {
-constexpr uint32_t POINTS = 0x017E73A0u, T_TABLE = 4u, T_ROOM = 1536u, T_COUNT = 0xD0u, SIZE = 0x40u, MARKS = 0x14u, NUMBER_OF = 0x6Cu /* of a driver: the number of his place */, STAMP_OF = 0x74u, NET_CLOCK = 0x01571264u, V_ASKS = 0x4D90u /* the title would look for a place itself (005423E0) */, V_KIND = 0x94u, N_AT = 0x40u, N_NOSE = 0x20u /* where the car looks */;
+constexpr uint32_t POINTS = 0x017E73A0u, T_TABLE = 4u, T_ROOM = 1536u, T_COUNT = 0xD0u, SIZE = 0x40u, MARKS = 0x14u, NUMBER_OF = 0x6Cu /* of a driver: the number of his place */, STAMP_OF = 0x74u, NET_CLOCK = TM_AT_NET_CLOCK, V_ASKS = 0x4D90u /* the title would look for a place itself (005423E0) */, V_KIND = 0x94u, N_AT = 0x40u, N_NOSE = 0x20u /* where the car looks */;
 constexpr uint32_t LIST[3] = { 0x1928u, 0x1A28u, 0x1AA8u }, COUNT[3] = { 0x24CB4u, 0x24CB8u, 0x24CBCu }, HOLDS[3] = { 64, 32, 32 };      /* people, computer drivers, the truck */
 constexpr uint32_t NUMBER = 0x0156CF30u /* this PC's */, LOADED = 0x0053F1D0u, SET_CAR = 0x00066E68u, SET_FLYER = 0x0011E2D8u;
 tm_ppu_fn s_loaded, s_set_car, s_set_flyer; const TmCageMap* s_map; int s_area, s_before /* the area whose places the lists had until the ring moved */; bool s_late; uint32_t s_title[3][65];      /* the title's own lists, and how long they are */

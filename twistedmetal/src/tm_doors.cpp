@@ -19,7 +19,6 @@
     X(003D4F70) /* menu cars: an object of the menu world is one */ \
     X(000CA7F0) /* a job for the paint mixer */ \
     X(000CA928) /* the paint mixer works, in the menus */ \
-    X(000CB110) /* the same, in a match */ \
     X(00274DC0) /* a message about a car */ \
     X(0027AFD8) /* the same */ \
     X(003D92D8) /* menu cars: which one is shown */ \

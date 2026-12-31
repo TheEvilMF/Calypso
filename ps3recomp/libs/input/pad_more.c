@@ -38,6 +38,27 @@ int pad_dash_stick(u32 port, u8 x, u8 y, unsigned long long ms)
     return now;
 }
 
+/* ---- one input ------------------------------------------------------------------------------------------------------- */
+
+void pad_in_step(pad_in* s, int down, int mine, unsigned long long ms)
+{
+    if (!down) { s->down = s->twice = s->eaten = s->other = 0; return; }
+    if (s->down || s->other) return;
+    if (!mine) { s->other = 1; s->before = 0; return; }
+    s->down = 1; s->eaten = 0; s->at = ms ? ms : 1; s->twice = s->before && ms - s->before <= PAD_TWICE_MS; s->before = s->twice ? 0 : s->at;      /* the third of three begins anew */
+}
+int pad_in_pair(pad_in* a, pad_in* b)
+{
+    if (!a->down || !b->down || (b->at < a->at && a->at - b->at > PAD_NEAR_MS)) return 0;
+    b->eaten = 1; a->before = b->before = 0; return 1;
+}
+int pad_in_twice(const pad_in* s) { return s->down && s->twice && !s->eaten; }
+int pad_in_tilt(int was, float part, float from)
+{
+    float on = from + 0.1f; if (on < 0.55f) on = 0.55f; if (on > 0.95f) on = 0.95f;
+    return part > (was ? on - 0.17f : on);
+}
+
 /* ---- who plays what ------------------------------------------------------------------------------------------------- */
 
 void pad_ports_give(const u8* there, int controllers, int* of_port, int ports, int takes)

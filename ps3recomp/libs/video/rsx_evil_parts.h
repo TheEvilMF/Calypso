@@ -53,6 +53,15 @@ static float wx_live(const char* name, float d)
 /* Does the match's weather draw anything? As long as it is AS MADE (and with CLEAR alone: that one is the title's own numbers): one test of a number that stands still. */
 static int ev_weather(void) { return (g_wx.kind || g_wx.hour) && g_wx.play && !g_ld_front_end && !g_ev.bad && (g_wx.kind == WX_SNOW ? snowfall_there() : wx_wet() ? rain_there() : g_wx.kind == WX_FOG ? fogbank_there() : hoursky_there()); }
 
+/* While the level loads: the pipelines of fog, of the clouds and of the sky of another hour, one a frame, as rn_warm and snf_warm do for theirs: until 12-30 they were made in the first picture of the match. Called by ab_ask. */
+static void wx_warm(void)
+{
+    if (g_wx.play || g_wx.level < 0 || !(g_wx.kind || g_wx.hour)) return; const int fog = g_wx.kind == WX_FOG, sky = hoursky_there(), smoke = smoke_less() < 1.0f; if (!(fog || sky || smoke) || !ev_make()) return;
+    if ((fog || sky) && !g_rn[RN_SKY].pso && !g_rn[RN_SKY].bad) { (void)rn_ready(&g_rn[RN_SKY]); return; }
+    ev_pass* const p[] = { fog ? &g_fog[0] : NULL, fog ? &g_fog[1] : NULL, sky ? &g_hsky[0] : NULL, sky == 2 ? &g_hsky[1] : NULL, smoke ? &g_hsky[2] : NULL, smoke ? &g_hsky[3] : NULL };
+    for (u32 i = 0; i < sizeof p / sizeof *p; i++) if (p[i] && !p[i]->pso && !p[i]->bad) { (void)ev_ready(p[i]); return; }
+}
+
 /* The parts' own shaders by number, so that the preparation (ld_own_shader, rsx_prepare.h) has them ready before the first match; S_FALSE = no more. */
 static HRESULT ev_pass_shader(const ev_pass* s, ID3DBlob** out, ID3DBlob** err)      /* the same text, name and switches as in ev_ready: then it is found there */
 {

@@ -11,6 +11,7 @@
  *   0B        the rules: the teams of places 16 and 17, the number of the last bot and the time of day with the weather (tm_sky.cpp) behind the old message
  *   0D 0E 0F 26 35 36 3F 43    points by opponent, 16 to a list with other lists behind it: opponents 16 and 17 behind the old message
  *   2D        the teams the host has made: 16 and 17 in the free bits of the first word
+ *   62        a guest asks the host for a captive: the title's reader writes that where the table was before it moved
  *   63        what 18 did to a captive: 16 and 17 go to their cars at once
  *   46        a kill or a point: 12 bytes, the kind in a word of its own, so that the second place has five bits
  * A room of 16 or fewer: the same bytes mean the same things, places 16 and 17 are empty.
@@ -75,6 +76,9 @@ template <class F> void two_rows(uint32_t set, bool teams, uint32_t turn, uint32
 uint32_t sums(uint32_t p, uint32_t q) { return SUMS + 0x48u * vm_read32(player(p) + P_TEAM) + BY_ROW * vm_read32(player(q) + P_TEAM); }
 bool sums_kept(ppu_context* ctx) { const uint32_t m = vm_read8(MODE); if (m < 3 || m > 8) return false; Frame f(ctx); return f.call(0x0025773Cu) != 0; }
 
+/* The room's MAX. PLAYERS and one: never more than TM_ROOM, whoever says it. */
+void room_most() { constexpr uint32_t MOST = 0x016519DBu; if (vm_read8(MOST) <= TM_ROOM + 1u) return; static int said; if (said++ < 4) { fprintf(stderr, "[18] a room for %u: it is for %u now\n", vm_read8(MOST) - 1u, TM_ROOM); fflush(stderr); } vm_write8(MOST, (uint8_t)(TM_ROOM + 1u)); }
+
 void sign(uint64_t& r) { if ((int64_t)r < -1) r += 32; }      /* five bits with a sign: 16, 17 and 18 are places, only 31 is -1 */
 }   // namespace
 
@@ -94,9 +98,24 @@ void tm_e18_46_kind(ppu_context* c) { vm_write32((uint32_t)c->gpr[5] + 8, (uint3
 void tm_e18_46_kind_7(ppu_context* c) { vm_write32((uint32_t)c->gpr[5] + 8, 7u); }
 void tm_e18_46_read_kind(ppu_context* c) { c->gpr[4] = vm_read32((uint32_t)c->gpr[29] + 8) & 0x1Fu; }
 
+/* 62: a guest has touched a captive (nuke: a person of the other side) and asks the host for him. Its reader 00286834 writes {1, who} for him, two bytes a captive, at NET + 62FE8; that table has moved, and the host looks only at the new
+ * place (002682E0): nobody but the host could take anybody, since 1.1.8. The reader puts the number into the low bits of NET instead of adding it, so the list of moved tables has no line for it (tools/eighteen.txt).
+ * It is called through the title's table of readers, so it gets its new place here and the game code stays as it is. */
+extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
+namespace {
+void (*s_asks)(ppu_context*);
+void asks_for_captive(ppu_context* ctx)
+{
+    constexpr uint32_t BEFORE = NET + 0x62FE8u, NOW = 0x7F608218u, CAPTIVES = 8u;
+    s_asks(ctx); drain(ctx);
+    for (uint32_t at = 0; at < 2u * CAPTIVES; at += 2u) if (vm_read8(BEFORE + at)) { vm_write8(NOW + at + 1u, vm_read8(BEFORE + at + 1u)); vm_write8(NOW + at, 1); vm_write16(BEFORE + at, 0); }
+}
+void hook_captive() { if (!s_asks && (s_asks = (void (*)(ppu_context*))ppu_lookup_function(0x00286834u))) ppu_register_function(0x00286834u, asks_for_captive); }
+}
+
 DOOR(00258DD4)      /* the lengths of all messages: tm_net_check.cpp walks a packet with them */
 {
-    func_00258DD4_lifted(ctx); drain(ctx); static const uint16_t NEW[][2] = { { 0x0A, 0x20 }, { 0x0B, 0x78 }, { 0x0D, 0x90 }, { 0x0E, 0x60 }, { 0x0F, 0x60 }, { 0x26, 0x10C }, { 0x29, 0x10 }, { 0x35, 0x94 }, { 0x36, 0x94 }, { 0x3F, 0x94 },
+    hook_captive(); func_00258DD4_lifted(ctx); drain(ctx); static const uint16_t NEW[][2] = { { 0x0A, 0x20 }, { 0x0B, 0x78 }, { 0x0D, 0x90 }, { 0x0E, 0x60 }, { 0x0F, 0x60 }, { 0x26, 0x10C }, { 0x29, 0x10 }, { 0x35, 0x94 }, { 0x36, 0x94 }, { 0x3F, 0x94 },
         { 0x43, 0x124 }, { 0x46, 0xC }, { 0x63, 0x1C }, { 0x74, 0xC }, { 0x7C, 0x18 }, { 0x7E, 8 } };
     for (const auto& n : NEW) vm_write32(0x0156F100u + 4u * n[0], n[1]);
     for (uint32_t p = 17; p < 32; p++) { vm_write8(OWNER + p, 0xFF); vm_write8(SEAT + p, 0xFF); }      /* nobody at the new places from the start on; later on the title's own loops do it (2487FC, 24BBC4, 2A72F0, 479144, 486458) */
@@ -157,7 +176,7 @@ DOOR(00273BA8)
 
 DOOR(0025C99C)      /* 0B (net, to whom) */
 {
-    longer(ctx, func_0025C99C_lifted, RELIABLE, 0x74u, 4u, [](uint32_t old, uint32_t at) {
+    room_most(); longer(ctx, func_0025C99C_lifted, RELIABLE, 0x74u, 4u, [](uint32_t old, uint32_t at) {
         for (uint32_t p = 0; p < DRIVERS; p++) { const uint8_t team = (uint8_t)vm_read32(player(p) + P_TEAM); vm_write8(TEAMS + p, team); vm_write8(p < WAS ? old + 0x2Cu + p : at + p - WAS, team); }      /* (the message is the rules as they lie in memory, but the teams have moved) */
         vm_write8(at + 2, vm_read8(TM_AT_LAST_BOT)); vm_write8(at + 3, tm_sky_record() | tm_lock_record()); });
 }
@@ -165,7 +184,7 @@ DOOR(002754C8)
 {
     read_longer(ctx, func_002754C8_lifted, 0x74u, 4u, [ctx](uint32_t old, uint32_t at) {
         for (uint32_t p = 0; p < DRIVERS; p++) vm_write8(TEAMS + p, p < WAS ? vm_read8(old + 0x2Cu + p) : vm_read8(at + p - WAS));
-        vm_write8(TM_AT_LAST_BOT, vm_read8(at + 2)); tm_sky_record(vm_read8(at + 3) & 0xF3u); tm_lock_record(vm_read8(at + 3));
+        room_most(); vm_write8(TM_AT_LAST_BOT, vm_read8(at + 2)); tm_sky_record(vm_read8(at + 3) & 0xF3u); tm_lock_record(vm_read8(at + 3));
         if (vm_read8(old + 1) & 0x10u) for (uint32_t p = WAS; p < DRIVERS; p++) { Frame f(ctx); f.call(vm_read32(vm_read32(vm_read32(player(p)) + 0xCu)), player(p), vm_read8(at + p - WAS)); } });      /* from the host: every place gets its team */
 }
 

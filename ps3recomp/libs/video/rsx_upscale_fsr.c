@@ -49,6 +49,13 @@ static int fsr_size(int mode, u32 ow, u32 oh, u32* rw, u32* rh)
     if (g_up_verbose) fprintf(stderr, "[upscale] fsr: mode %d for %ux%u: %u render %ux%u\n", mode, ow, oh, r, *rw, *rh);
     return r == FFX_API_RETURN_OK && *rw && *rh;
 }
+/* AMD's library throws a C++ exception when a picture of its own is not to be had (card full), and nobody behind this call would catch it: the whole program ended.
+ * It is an answer like any other: FSR does not start, the picture is drawn without it. */
+static ffxReturnCode_t fsr_create(ffxContext* ctx, ffxCreateContextDescHeader* d)
+{
+    __try { return F.Create(ctx, d, NULL); }
+    __except (GetExceptionCode() == 0xE06D7363u ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { fprintf(stderr, "[upscale] fsr: the library gave up while it was starting (no room on the card?)\n"); return FFX_API_RETURN_ERROR_RUNTIME_ERROR; }
+}
 /* model: 0 = the newest version that runs here; else the version whose name starts with that number (2, 3, 4) */
 static int fsr_make(ID3D12GraphicsCommandList* l, int mode, u32 rw, u32 rh, u32 ow, u32 oh, u32 flags, int model, int view)
 {
@@ -63,7 +70,7 @@ static int fsr_make(ID3D12GraphicsCommandList* l, int mode, u32 rw, u32 rh, u32 
               (flags & UP_DYNRES ? FFX_UPSCALE_ENABLE_DYNAMIC_RESOLUTION : 0) | (flags & UP_CHECK ? FFX_UPSCALE_ENABLE_DEBUG_CHECKING : 0);
     c.maxRenderSize.width = rw; c.maxRenderSize.height = rh; c.maxUpscaleSize.width = ow; c.maxUpscaleSize.height = oh; c.fpMessage = fsr_say;
     F.flags = flags;
-    const ffxReturnCode_t r = F.Create(ctx, &c.header, NULL);
+    const ffxReturnCode_t r = fsr_create(ctx, &c.header);
     if (r != FFX_API_RETURN_OK) { fprintf(stderr, "[upscale] fsr: create %ux%u -> %ux%u: %u\n", rw, rh, ow, oh, r); *ctx = NULL; return 0; }
     struct ffxQueryGetProviderVersion q; memset(&q, 0, sizeof q); q.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
     if (F.Query(ctx, &q.header) == FFX_API_RETURN_OK && g_up_verbose) fprintf(stderr, "[upscale] fsr: made with %s\n", q.versionName ? q.versionName : "?");

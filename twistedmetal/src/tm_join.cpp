@@ -245,7 +245,7 @@ void host_line(const std::vector<Word>& words, const Row* r, uint32_t many)
         if (Comer& c = s_comers[k]; !known || c.ask != w.ask) {      /* what is still here of him is of an older try and ends; but one whom we do not know and who has been called is in the middle of this one: then it is our list that got lost */
             c = { w.from, w.ask, t, t }; if (known || !called) c.old = end_old(r, many, w.from, true); else { c.come = true; c.called = t; } }
         else if (!c.last) continue;      /* a word of his that was under way when he left */
-        s_comers[k].last = t; s_comers[k].quiet.begin(t); s_comers[k].watch = (w.arg & 1u) != 0; s_comers[k].asked = true; }
+        s_comers[k].last = t; s_comers[k].quiet.begin(t); s_comers[k].watch = false /* nobody comes in beyond the room's places: who watches has one of them (seat 16 is not built) */; s_comers[k].asked = true; }
     const uint32_t seats = vm_read8(ROOM_MAX) ? vm_read8(ROOM_MAX) - 1u : 0; uint32_t people = 0; for (uint32_t i = 0; i < seats && i < TM_DRIVERS; i++) people += (int8_t)vm_read8(OWNER + i) >= 0;      /* the last place is the truck's */
     int free = (int)seats - (int)people; uint32_t coming = 0, n = 0;
     for (auto it = s_comers.begin(); it != s_comers.end();) {

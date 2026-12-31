@@ -8,6 +8,7 @@
 #define TM_E18_DOORS 3
 #endif
 constexpr uint32_t TM_DRIVERS = TM_E18_DOORS ? 18u : 16u;      /* cars in a match = places a driver can have; as a number of a place: nobody */
+constexpr uint32_t TM_ROOM = 16u;      /* people in a room, at most; who watches is one of them. 1.1.8 had 18: they are gone, the game code keeps its longer tables and nobody comes to rows 16 and 17 */
 constexpr uint32_t TM_PLACES = TM_DRIVERS + 1u;          /* with the one of a watcher; also PCs in a room */
 /* The title's page BOOT PLAYER keeps a line for each number of a PC behind itself; with 19 of them the list stands farther back (e18pages, 004271CC). */
 constexpr uint32_t TM_KICK_LINES = TM_E18_DOORS ? 0x138u : 0xDCu;
@@ -25,5 +26,9 @@ constexpr uint32_t TM_AT_TAKEN       = TM_E18_DOORS ? 0x7F6067FBu : 0x0160915Bu;
 constexpr uint32_t TM_AT_CLIENTS     = TM_E18_DOORS ? 0x7F600008u : 0x01652B28u;      /* who is connected, E8h each, by the number of the PC */
 constexpr uint32_t TM_AT_CHANNEL     = TM_E18_DOORS ? 0x7F602078u : 0x01651568u;      /* everybody's voice channel, 4 each */
 constexpr uint32_t TM_AT_HEARS       = TM_E18_DOORS ? 0x7F60A000u : 0x01651628u;      /* whom he hears */
+constexpr uint32_t TM_AT_NET_CLOCK   = TM_E18_DOORS ? 0x7F4020E4u : 0x01571264u;      /* ms, the same in the whole room (NetCodes + 1EE4h) */
+constexpr uint32_t TM_AT_OWN_TIMER   = TM_E18_DOORS ? 0x7F4020D4u : 0x01571254u;      /* f32, s: when this player's own row of points goes out again, at 11 (NetCodes + 1ED4h) */
 constexpr uint32_t TM_AT_HE_SPEAKS   = TM_E18_DOORS ? 0x7F601DF4u : 0x0164F344u;      /* f32 per PC: how long his sign still stays lit */
+constexpr uint32_t TM_E18_VIDEO = 0xCF900000u, TM_E18_VIDEO_END = 0xD0000000u;      /* the end of the video memory, which the title does not know of: the pictures of the cars on slots 16 and 17 (tm_eighteen_cars.cpp) */
+bool tm_e18_video_offset(uint32_t at);
 constexpr uint32_t TM_AT_LAST_BOT    = 0x7F700F00u;      /* u8: the last place of a bot when it is 16 or 17 (the four bits of 016519ED say 15 then); goes out with the rules, message 0x0B */

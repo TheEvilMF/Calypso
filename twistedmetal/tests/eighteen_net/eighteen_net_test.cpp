@@ -26,6 +26,7 @@ void (vm_write16)(uint64_t a, uint16_t) { if (a < 0x10000u) return; stray("write
 void (vm_write32)(uint64_t a, uint32_t) { if (a < 0x10000u) return; stray("write", a); }
 void (vm_write64)(uint64_t a, uint64_t) { if (a < 0x10000u) return; stray("write", a); }
 tm_ppu_fn ppu_lookup_function(uint32_t a);
+void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 void ps3_indirect_call(ppu_context* c);
 }
 #include "lifted.inc"
@@ -63,6 +64,7 @@ static void stub(uint32_t a, ppu_context* c)
 }
 tm_ppu_fn ppu_lookup_function(uint32_t a) { const auto i = fns.find(a); if (i != fns.end()) return (tm_ppu_fn)i->second; looked = a; return (tm_ppu_fn)+[](ppu_context* c) { stub(looked, c); }; }
 void ps3_indirect_call(ppu_context* c) { const uint32_t a = (uint32_t)c->ctr; const auto i = fns.find(a); if (i != fns.end()) i->second(c); else stub(a, c); }
+void ppu_register_function(uint64_t a, void (*fn)(ppu_context*)) { fns[(uint32_t)a] = fn; }
 static ppu_context ctx; static uint32_t ran;
 static uint32_t run(uint32_t fn, std::initializer_list<uint64_t> args)
 {
@@ -117,6 +119,16 @@ static void lengths()
         for (int r = 0; r < 2; r++) { const uint32_t from = r ? PACK2 : PACK, to = vm_read32(NET + (r ? RELIABLE : UDP)); uint32_t at = from; while (at < to) { const uint32_t l = length(at); wrote[vm_read8(at)]++; n++; if (!l) break; at += l; }
             if (at != to) { if (wrong++ < 20) printf("     writer %06X, message %02X: %X bytes, the walk by the lengths ends at %X\n", w.a, vm_read8(from), to - from, at - from); } } }
     say(!wrong, "each writer's messages have their length", n); printf("     messages that were written: %zu of", wrote.size()); std::map<uint32_t, int> all; for (const auto& w : WRITERS) all[w.code]++; printf(" %zu; not:", all.size()); for (const auto& [c, _] : all) if (!wrote[c]) printf(" %02X", c); printf("\n");
+}
+
+static void asked()      /* 62: a guest asks the host for a captive; the host takes it from 7F608218 (002682E0) */
+{
+    int wrong = 0, n = 0; for (uint32_t it = 0; it < 8; it++) for (uint32_t who = 0; who < DRIVERS; who++) for (int state = 0; state < 6; state++) {
+        fresh(); run(0x00258DD4u, { NET }); uint32_t l; run(0x0026E6B8u, { NET, it, 0, who }); if (!sent(0x62, false, l) || l != 4) { wrong++; continue; }
+        vm_write32(NET + 0x64068u, who); vm_write32(player(who) + 0x104u, SAFE); vm_write32(player(who) + 0x170u, 0xC); vm_write32(player(0) + 0x170u, 0xC); vm_write8(SAFE + 0x834u, state);
+        answers[0x0025773Cu] = answers[0x000D2BF4u] = 1; answers[0x00218118u] = SAFE + 0x800u; if (!reads(0x62, l)) wrong++; n++;
+        for (uint32_t i = 0; i < 16; i++) { const bool his = i == it && (state == 1 || state == 2); wrong += vm_read8(0x7F608218u + 2 * i) != his || (his && vm_read8(0x7F608219u + 2 * i) != who) || vm_read16(NET + 0x62FE8u + 2 * i); } }
+    say(!wrong, "62: a guest's captive is where the host looks for him, for each captive and each place", n);
 }
 
 static void seats()      /* 05 */
@@ -299,7 +311,7 @@ int main(int argc, char** argv)
     vm_base = (uint8_t*)VirtualAlloc(nullptr, 0x80000000ull, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE); if (!VirtualAlloc(vm_base, LOW, MEM_COMMIT, PAGE_READWRITE) || !VirtualAlloc(vm_base + HIGH, HIGHS, MEM_COMMIT, PAGE_READWRITE)) return 8;
     FILE* f = fopen(argv[1], "rb"); uint32_t h[2]; while (fread(h, 4, 2, f) == 2) if (fread(vm_base + h[0], 1, h[1], f) != h[1]) return 9; fclose(f); image.assign(vm_base, vm_base + LOW);
     for (const auto& r : REALS) fns[r.a] = r.f;
-    TRY("05", seats();) TRY("14", late_word();) TRY("0A", masks();) TRY("0B", rules();) TRY("2D", evens();) TRY("13 14", kicks();) TRY("29 74", hurt();) TRY("82", frozen();) TRY("26", in_turn(0x26, 0x0025D7B8u, 0x10C, true);) TRY("43", in_turn(0x43, 0x0025DA1Cu, 0x124, false);) TRY("0D", by_owner(0x0D, 0x00261700u, 0x90, true);) TRY("35", by_owner(0x35, 0x0026187Cu, 0x94, false);)
+    TRY("05", seats();) TRY("62", asked();) TRY("14", late_word();) TRY("0A", masks();) TRY("0B", rules();) TRY("2D", evens();) TRY("13 14", kicks();) TRY("29 74", hurt();) TRY("82", frozen();) TRY("26", in_turn(0x26, 0x0025D7B8u, 0x10C, true);) TRY("43", in_turn(0x43, 0x0025DA1Cu, 0x124, false);) TRY("0D", by_owner(0x0D, 0x00261700u, 0x90, true);) TRY("35", by_owner(0x35, 0x0026187Cu, 0x94, false);)
     TRY("0E", of_teams(0x0E, 0x00262410u, 0x60, true, 0);) TRY("0F", of_teams(0x0F, 0x002627A8u, 0x60, true, 1);) TRY("36", of_teams(0x36, 0x002622F0u, 0x94, false, 0);) TRY("3F", of_teams(0x3F, 0x0026268Cu, 0x94, false, 1);) TRY("63", captives();) TRY("lists", lists();) TRY("46", kills();) TRY("full", full();) TRY("kept", kept();) lengths();
     fresh(); for (const auto& [fn, a] : stales) printf("     %06X writes to %08X, where nobody reads any more\n", fn, a); say(stales.empty(), "nobody writes to the old tables", (long long)stales.size());
     printf("%d wrong\n", bad); return bad != 0;
