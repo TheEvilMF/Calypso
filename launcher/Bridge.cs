@@ -328,6 +328,7 @@ public sealed partial class Bridge
             case "install.look": return PlayerSetup.Look(Str(args, "path") ?? "", Str(args, "key"));
             case "install.start": { var why = PlayerSetup.Start(Str(args, "path")); if (why != null) throw new BridgeException(why); return PlayerSetup.Status(); }
             case "install.tell": PlayerSetup.Tell(Str(args, "word") ?? ""); return PlayerSetup.Status();
+            case "install.rebuild": { var why = PlayerSetup.Rebuild(); if (why != null) throw new BridgeException(why); return PlayerSetup.Status(); }      // the game's code was damaged (ui\trouble.js)
             case "install.report": return new JsonObject { ["text"] = PlayerSetup.Report() };
             case "log": Log.Write("page: " + (Str(args, "text") ?? args.ToJsonString())); return null;
             default:

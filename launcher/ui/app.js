@@ -58,7 +58,7 @@ const Bridge = (() => {
   const wv = window.chrome && window.chrome.webview;
   const pending = new Map(), listeners = new Map();
   const TIMEOUT = { play: 60000, 'play.anew': 120000, 'lists.add': 40000, 'mods.list': 600000, 'mods.set': 600000, 'window.dragStart': 600000, 'window.close': 600000 };
-  Object.assign(TIMEOUT, { 'install.look': 600000, 'install.start': 120000 });      // a folder of 10,000 files on a slow drive, on Linux through Wine, which may have to be made ready first
+  Object.assign(TIMEOUT, { 'install.look': 600000, 'install.start': 120000, 'install.rebuild': 120000 });      // a folder of 10,000 files on a slow drive, on Linux through Wine, which may have to be made ready first
   Object.assign(TIMEOUT, { 'paint.put': 600000, 'paint.saveAs': 600000, 'paint.pick': 600000 });   // paint shop: 56 MB to write, or the player looks for a folder
   Object.assign(TIMEOUT, { 'show.share': 70000, 'show.wear': 70000, 'show.list': 20000, 'show.item': 20000 });      // the showcase: a slow line to the server
   let seq = 0;

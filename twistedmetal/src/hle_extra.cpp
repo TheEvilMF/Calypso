@@ -390,8 +390,10 @@ static void tm_step_cost(uint64_t ns, double dt)
                 dt_sum / n * 1e3, dt_max * 1e3, (double)cost_sum / n / 1e6, (double)cost_max / 1e6, part_n, part_max, tm_phys_whole());
         win_t0 = now; n = 0; cost_sum = cost_max = 0; dt_sum = dt_max = 0; part_max = 0; part_n = 0; }
 }
+void tm_bodies_look(uint32_t world, int after);      /* tm_boxes.cpp */
 extern "C" void tm_step_note(ppu_context* ctx)
 {
+    tm_bodies_look((uint32_t)ctx->gpr[3], 0);
     tm_watch_body(0);
     const uint32_t i = s_step_n.fetch_add(1) & 31u;
     s_step_dt[i] = ctx->fpr[1]; s_step_ns[i] = tm_now_ns();
@@ -399,6 +401,7 @@ extern "C" void tm_step_note(ppu_context* ctx)
 }
 extern "C" void tm_step_post(ppu_context* ctx)
 {
+    tm_bodies_look(s_step_world, 1);
     tm_watch_body(1);
     if (s_step_t0) tm_step_cost(tm_now_ns() - s_step_t0, s_step_cur_dt);
 #ifdef TM_ADDR_DEBRIS_ALIVE
@@ -847,7 +850,8 @@ void tm_perf_start(void);               /* tm_perf.cpp */
 void tm_music_start(void);              /* tm_music.cpp */
 void tm_online_register();
 void tm_mods_install(void);
-void tm_polish_install(void); void tm_polish_frame(void); void tm_scene_sound_install(void); void tm_mash_install(void); void tm_talon_install(void);   /* tm_polish.cpp */
+void tm_polish_install(void); void tm_polish_frame(void); void tm_scene_sound_install(void); void tm_mash_install(void); void tm_boxes_install(void);
+void tm_talon_install(void);   /* tm_polish.cpp */
 /* After an update Calypso keeps the old version until this one has been at its title once (launcher\Services\UpdateStep.cs): 20 seconds of pictures after the title's
  * first screen to read. A picture that takes longer than half a second counts for nothing, so a game that stands still is never taken for one that works. */
 std::string tm_root(void);              /* tm_pc_options_ui.cpp */
@@ -952,7 +956,7 @@ extern "C" void tm_hle_register_extra(void)
     tm_hud_start(); tm_perf_start(); tm_music_start();
     tm_frame_begin_install();
     tm_sky_install();         /* time of day and weather */
-    tm_sound_install(); tm_scene_sound_install(); tm_mash_install(); tm_talon_install();
+    tm_sound_install(); tm_scene_sound_install(); tm_mash_install(); tm_talon_install(); tm_boxes_install();
     tm_clock_hook_install();
     /* TM_POKE32=<addr hex>:<value hex>[,...]: overwrite 32-bit words of the loaded
      * image before any guest code runs (experiments on its constants). */
@@ -3389,6 +3393,16 @@ extern "C" int tm_native_scene_draw(ppu_context* ctx, int mode);
 extern "C" int tm_native_scene_draw_absent(ppu_context*, int) { return 0; }
 #pragma comment(linker, "/alternatename:tm_native_scene_draw=tm_native_scene_draw_absent")
 void TM_FN_SCENE_INTERP_LIFTED(ppu_context* ctx);
+/* Is the thing to draw (r3) one? Each begins with 0401, and its program (from +0xC on, as far as +0xC says) with one of the 29 commands. A thing whose memory has been given to somebody else has neither: the
+ * interpreter would call rubbish for ever, and every player who has it in view would be out of the match. It is left out, and the log says what stands there. */
+static bool scene_thing_whole(uint32_t thing)
+{
+    const uint32_t program = thing + 0xCu + vm_read32(thing + 0xCu), first = vm_read8(program); const bool good = first <= 0x1Cu; if (good && vm_read16(thing) == 0x0401u) return true;
+    static uint32_t bad, odd; uint32_t& n = good ? odd : bad;
+    if (++n <= 12 || (n & (n - 1)) == 0) { fprintf(stderr, "[scene] %s at 0x%08X (%u times): %08X %08X %08X %08X, its program at 0x%08X begins with %02X\n", good ? "an unusual thing to draw" : "a broken thing is left out", thing, n,
+        vm_read32(thing), vm_read32(thing + 4), vm_read32(thing + 8), vm_read32(thing + 12), program, first); fflush(stderr); }
+    return good;
+}
 void TM_FN_SCENE_INTERP(ppu_context* ctx)
 {
     static int mode = -2;
@@ -3399,6 +3413,7 @@ void TM_FN_SCENE_INTERP(ppu_context* ctx)
     }
     const int md = mode == -1 ? (tm_ab_phase() ? 1 : 0) : mode;
     g_scene_calls++;
+    if (!scene_thing_whole((uint32_t)ctx->gpr[3])) { ctx->gpr[3] = 0; return; }
     if (!(md > 0 && tm_native_scene_draw(ctx, md))) TM_FN_SCENE_INTERP_LIFTED(ctx);
     if ((uint32_t)ctx->gpr[3] != 0) g_scene_visible++;
 }

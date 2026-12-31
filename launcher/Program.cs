@@ -204,7 +204,7 @@ static class Program
     static int UpdateTest(string what)
     {
         if (Environment.GetEnvironmentVariable("CALYPSO_UPDATE_BREAK") is { Length: > 0 } b && b == Updater.Installed) { Log.Write("test: " + b + " does not start"); return 5; }
-        if (what == "evil") return EvilTest();
+        if (what == "evil") return EvilTest(); if (what == "code") return CodeTest();
         Updater.Confirm(); if (what == "works") { Log.Write("test: opened " + Updater.Installed + " " + Updater.Status()?.ToJsonString()); return 0; }
         using var over = new ManualResetEventSlim(); int code = 0; Updater.Go += () => { code = 10; over.Set(); };
         if (what is "ended" or "back")
@@ -217,6 +217,14 @@ static class Program
         Updater.Changed += () => { var at = Updater.Status()!["phase"]!.GetValue<string>(); if (at is "failed" or "new") { code = at == "new" ? 13 : 11; over.Set(); } };
         Updater.Now(); if (!over.Wait(TimeSpan.FromMinutes(2))) code = 12;
         Log.Write("test: " + code + " " + Updater.Status()!.ToJsonString()); return code;
+    }
+    /// <summary>Tests only (launcher\tests\test_badcode.py): what the page would say about games that ended with these codes, then the game's code is built again when that is asked for.</summary>
+    static int CodeTest()
+    {
+        foreach (var c in (Environment.GetEnvironmentVariable("CALYPSO_TEST_ENDS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)) Log.Write("test: " + c + " " + (StartTrouble.Why(unchecked((int)Convert.ToUInt32(c, 16)), TimeSpan.FromSeconds(9), false, false, true)?.ToJsonString() ?? "null"));
+        if (Environment.GetEnvironmentVariable("CALYPSO_TEST_REBUILD") != "1") return 0;
+        var no = PlayerSetup.Rebuild(); Log.Write("test: rebuild " + (no ?? "runs") + " " + PlayerSetup.Status().ToJsonString()); while (PlayerSetup.Running) Thread.Sleep(50); Thread.Sleep(300);
+        Log.Write("test: after " + PlayerSetup.Status().ToJsonString()); return no == null ? 0 : 1;
     }
     /// <summary>Tests only (tools\test_evilhd.py): Evil HD begins, is ended for a game (how long does that take?), goes on, and is refused.</summary>
     static int EvilTest()

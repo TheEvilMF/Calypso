@@ -2290,9 +2290,12 @@ static D3D12_GPU_DESCRIPTOR_HANDLE sampler_table(const u32 slots[SMP_TABLE_SIZE]
 /* Hitch report. LD_HITCH_MS=<n> (default 22, 0 = off): when more than n ms pass between two
  * presents, one line says where this thread's time went in that frame -- textures decoded,
  * vertex spans converted, vertices fetched outside the cache, pipelines built, waits on the GPU.
- * An average hides these; a profile of the thread does too. */
+ * An average hides these; a profile of the thread does too.
+ * Present and the frame limiter are those at the start of that time, of the picture before: a flip that comes late
+ * shows as a GPU wait, a driver that holds the call up as a long Present. */
 static double ld_fl_vb_mb(void);
-enum { LH_TEX, LH_GEOM, LH_FETCH, LH_PSO, LH_FLUSH, LH_SUBMIT, LH_TEXCREATE, LH_N };
+static int rx_owns_limit(void);
+enum { LH_TEX, LH_GEOM, LH_FETCH, LH_PSO, LH_FLUSH, LH_SUBMIT, LH_TEXCREATE, LH_PRESENT, LH_LIMIT, LH_N };
 static struct { LONGLONG qpc[LH_N]; u32 n[LH_N]; LONGLONG last_present; } g_hitch;
 static LONGLONG ld_hitch_now(void) { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
 #define LD_HITCH_BEGIN() const LONGLONG hitch_t0_ = ld_hitch_now()
@@ -2614,11 +2617,14 @@ static void ld_hitch_frame(void)
     if (ms > 0 && g_hitch.last_present) {
         const double frame = (double)(now - g_hitch.last_present) * 1000.0 / (double)freq;
         if (frame >= (double)ms) {
-            static u32 shown;
-            if (shown < 400u && g_hsig_on > 0) { ld_hsig_print(g_ld_frames); ld_htgt_print(g_ld_frames); }
-            if (shown++ < 400u)
+            /* the first 400 of a run, then up to 60 more in each ten minutes: a later match is not silent */
+            static u32 left = 400u; static LONGLONG since;
+            if (since ? now - since >= 600 * freq : !left) { left = 60u; since = now; }
+            const int tell = left > 0u; if (tell) left--;
+            if (tell && g_hsig_on > 0) { ld_hsig_print(g_ld_frames); ld_htgt_print(g_ld_frames); }
+            if (tell)
                 fprintf(stderr, "[hitch] frame %u took %.1f ms, %llu draws: textures %.1f ms (%u; %.1f ms creating %u resources), vertex spans %.1f ms (%u), other vertex fetch %.1f ms (%u), "
-                                "pipelines %.1f ms (%u), GPU waits %.1f ms (%u), submits %.1f ms (%u); idle %.1f ms waiting for commands, %.1f ms parked on an SPU job's hole, %.1f ms at a semaphore; "
+                                "pipelines %.1f ms (%u), GPU waits %.1f ms (%u), submits %.1f ms (%u), Present %.1f ms (%u), frame limiter %.1f ms%s; idle %.1f ms waiting for commands, %.1f ms parked on an SPU job's hole, %.1f ms at a semaphore; "
                                 "page protection changes %llu (%.1f ms, all threads; longest %.2f ms); t_ns %.0f-%.0f; queries: %u zpass draws, %u conditional draws, %llu reports; "
                                 "sections ms: setup %.2f geometry %.2f pipeline %.2f fp-constants %.2f textures+targets %.2f tables %.2f vs-constants %.2f state %.2f draw %.2f"
                                 "%s; this thread %.1f%% of the time on a processor, %u page faults (all threads)\n",
@@ -2630,6 +2636,8 @@ static void ld_hitch_frame(void)
                         (double)g_hitch.qpc[LH_PSO] * 1000.0 / (double)freq, g_hitch.n[LH_PSO],
                         (double)g_hitch.qpc[LH_FLUSH] * 1000.0 / (double)freq, g_hitch.n[LH_FLUSH],
                         (double)g_hitch.qpc[LH_SUBMIT] * 1000.0 / (double)freq, g_hitch.n[LH_SUBMIT],
+                        (double)g_hitch.qpc[LH_PRESENT] * 1000.0 / (double)freq, g_hitch.n[LH_PRESENT],
+                        (double)g_hitch.qpc[LH_LIMIT] * 1000.0 / (double)freq, rx_owns_limit() ? " (low latency: it waits on the title's thread, not counted here)" : "",
                         (double)g_gcm_idle_qpc[0] * 1000.0 / (double)freq, (double)g_gcm_idle_qpc[1] * 1000.0 / (double)freq,
                         (double)g_gcm_idle_qpc[2] * 1000.0 / (double)freq,
                         prot_calls - prot_calls_at_last, (double)(prot_ns - prot_ns_at_last) / 1e6,
@@ -19741,7 +19749,9 @@ void rsx_live_draw_present_rgba(const uint8_t* rgba, u32 w, u32 h)
         const uint64_t pc_t0 = PS3_FT_ON() ? ps3_ft_now() : 0;
         ld_replay_drain();   /* the frame's commands are on the queue before the flip */
         const u32 ql = ql_begin(QL_PRESENT, g.fence_value);
+        LD_HITCH_BEGIN();
         const HRESULT present_hr = g.swap->lpVtbl->Present(g.swap, ld_present_interval(), ld_present_flags());
+        LD_HITCH_END(LH_PRESENT);
         ql_end(ql, present_hr);
         if (pc_t0) ld_display_stats(g.swap, pc_t0);
         if (SUCCEEDED(present_hr))
@@ -20603,7 +20613,7 @@ void rsx_live_draw_present(u32 buffer_id)
     tex_audit();
     ld_flush_present();
     { const uint64_t t0 = PS3_FT_ON() ? ps3_ft_now() : 0;
-      if (!rx_owns_limit()) ld_fps_limit_wait();
+      if (!rx_owns_limit()) { LD_HITCH_BEGIN(); ld_fps_limit_wait(); LD_HITCH_END(LH_LIMIT); }
       if (t0) ps3_ft_span(PS3_FT_PACE, 0, 0, 0, t0, ps3_ft_now()); }
     {
         const uint64_t pc_t0 = PS3_FT_ON() ? ps3_ft_now() : 0;
@@ -20613,7 +20623,9 @@ void rsx_live_draw_present(u32 buffer_id)
         if (shown) {
             const u64 rx_id = rx_present_begin(buffer_id);
             const u32 ql = ql_begin(QL_PRESENT, g.fence_value);
+            LD_HITCH_BEGIN();
             const HRESULT present_hr = g.swap->lpVtbl->Present(g.swap, ld_present_interval(), ld_present_flags());
+            LD_HITCH_END(LH_PRESENT);
             ql_end(ql, present_hr);
             rx_present_end(rx_id);
             if (pc_t0) ld_display_stats(g.swap, pc_t0);

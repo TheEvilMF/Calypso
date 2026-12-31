@@ -96,7 +96,7 @@ int main(void)
     assert(!s_host_state[1].connected);
     fake[1].on = 1; fake[1].kind = PAD_KIND_NSW; pad_poll_xinput();
     assert(s_host_state[1].connected && cellPad_port_kind(1) == PAD_KIND_NSW && s_port_dev[0] == PAD_XI_SLOTS + 1);
-    xi_on[0] = 1; memset(s_pad_empty_until, 0, sizeof s_pad_empty_until); pad_poll_xinput();     /* an Xbox pad comes last: the others keep their ports */
+    xi_on[0] = 1; pad_look_once(0); pad_poll_xinput();     /* an Xbox pad comes last: the others keep their ports */
     assert(cellPad_port_kind(2) == PAD_KIND_XBOX && s_host_state[2].buttons == CELL_PAD_CTRL_CROSS && cellPad_port_kind(0) == PAD_KIND_DS5 && s_host_state[0].buttons == CELL_PAD_CTRL_SQUARE);
     fake[0].on = 0; pad_poll_xinput();                                                            /* pulled out while square is held */
     assert(!s_host_state[0].connected && !s_host_state[0].buttons && !cellPad_port_kind(0) && s_host_state[1].connected && s_host_state[2].connected);
@@ -107,7 +107,7 @@ int main(void)
       pad_poll_xinput(); assert(cellPad_touch_presses((u32)p) == 1); fake[0].s.touch = 0; pad_poll_xinput(); s_pcfg.touch = 2; fake[0].s.touch = 1; pad_poll_xinput(); assert(s_host_state[p].buttons == CELL_PAD_CTRL_SELECT && cellPad_touch_presses((u32)p) == 1);
       s_pcfg.touch = 0; pad_poll_xinput(); assert(!s_host_state[p].buttons); fake[0].s.touch = 0; s_pcfg.push = 0; assert(cellPad_feels((u32)p, NULL, NULL) == PAD_FEELS_LIGHT); s_pcfg.light = 0; assert(!cellPad_feels((u32)p, NULL, NULL)); }
     /* one pad, twice: the copy goes after three presses that came on both, the real one takes its place */
-    { fake[1].on = 0; fake[0].on = 0; xi_on[0] = 1; xi_b = 0; for (int p = 0; p < 4; p++) s_port_dev[p] = 0; pad_poll_xinput(); assert(s_port_dev[0] == 1); fake[0].on = 1; fake[0].s.buttons = 0; pad_poll_xinput(); assert(s_port_dev[1] == PAD_XI_SLOTS + 1);
+    { fake[1].on = 0; fake[0].on = 0; xi_on[0] = 1; pad_look_once(0); xi_b = 0; for (int p = 0; p < 4; p++) s_port_dev[p] = 0; pad_poll_xinput(); assert(s_port_dev[0] == 1); fake[0].on = 1; fake[0].s.buttons = 0; pad_poll_xinput(); assert(s_port_dev[1] == PAD_XI_SLOTS + 1);
       for (int i = 0; i < 3; i++) { fake[0].s.buttons = HIDPAD_X; pad_poll_xinput(); Sleep(20); xi_b = XINPUT_GAMEPAD_X; pad_poll_xinput(); Sleep(20); fake[0].s.buttons = 0; xi_b = 0; pad_poll_xinput(); if (i < 2) assert(s_port_dev[0] == 1); }
       pad_poll_xinput(); assert(s_port_dev[0] == PAD_XI_SLOTS + 1 && !s_port_dev[1] && cellPad_port_kind(0) == PAD_KIND_DS5); }
     { pad_twin t = {0}; unsigned long long ms = 0; for (int i = 0; i < 50; i++) { assert(!pad_twins(&t, i & 1, 0, ms += 200)); }                 /* a second player who does nothing */

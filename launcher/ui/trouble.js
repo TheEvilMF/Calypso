@@ -4,7 +4,7 @@ const Trouble = { is: null, slow: false, waits: false, then: '', idx: 0 };
 {
 const T = Trouble, el = () => $('#s-trouble'), items = () => $$('[data-i]', el());
 const btn = (act, text, cls = 'ghost') => `<button class="btn ${cls}" data-i="${act}">${text}</button>`;
-const DO = { folder: ['folder', 'Open the folder'], anew: ['anew', 'Make it anew'] };
+const DO = { folder: ['folder', 'Open the folder'], anew: ['anew', 'Make it anew'], code: ['code', 'Build it again'] };
 function page() {
   if (T.waits) return { eb: 'It takes longer than usual', h: 'No window yet', lead: 'Twisted Metal is running, but it has not opened its window. You can wait a little longer. Or end it and try the careful way: a small window, and nothing that a graphics card or a desktop may stumble over.',
     btns: [['wait', 'Wait'], ['end', 'End it, try the careful way'], ['report', 'Copy report']], small: 'This page goes away by itself when the window comes. Look behind this one, too.' };
@@ -25,13 +25,17 @@ function draw() {
 }
 function focus() { items().forEach((b, i) => b.classList.toggle('focus', i === T.idx)); }
 async function press(a) {
-  if (T.busy) return;                              // (Wine's folder is being taken away)
+  if (T.busy) return;                              // (Wine's folder or the game's code is being taken away)
   if (a === 'wait') { T.waits = false; go('home'); }
   else if (a === 'end') { T.then = 'careful'; T.waits = false; go('home'); try { const r = await Bridge.call('play.end'); if (!r.ended) { T.then = ''; toast('It has ended already.'); } } catch (e) { T.then = ''; toast(e.message, true); } }
   else if (a === 'nomods') { try { Mods.follow(await Bridge.call('shop.alloff')); start(false); } catch (e) { toast(e.message, true); } }
   else if (a === 'careful') start(true);
   else if (a === 'again') start(false);
   else if (a === 'anew') { if (T.busy) return; T.busy = true; toast('One moment\u2026'); try { await Bridge.call('play.anew'); start(false); } catch (e) { toast(e.message, true); } finally { T.busy = false; } }
+  else if (a === 'code') {                         // the setup runs, and its page shows how far it is (PlayerSetup.Rebuild)
+    T.busy = true; let no = ''; try { await Bridge.call('install.rebuild'); Install.top = 0; Install.disc = null; } catch (e) { no = e.message; }
+    await refreshState(); T.busy = false; if (needsSetup()) { T.is = null; go('setup'); } if (no) ask('The game\u2019s code is not being built.', no, [['Close']]);
+  }
   else if (a === 'folder') openFolder('root');
   else if (a === 'logs') openFolder('playlogs');
   else if (a === 'report') { try { await navigator.clipboard.writeText((await Bridge.call('play.report')).text); toast('Copied. Your name and folders are not in it.'); } catch (e) { toast(e.message, true); } }

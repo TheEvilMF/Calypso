@@ -202,6 +202,7 @@ static void tm_present_each_flip_init(void)
     cellGcm_set_present_snapshot(s_tm_present_snapshot);
 }
 extern "C" uint32_t cellGcm_flip_request_count(void);
+extern "C" uint32_t (*g_ps3_picture_count)(void);
 extern "C" uint32_t cellGcmGetCurrentDisplayBufferId(void);
 
 static void harness_guest_caller(uint32_t opd, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3,
@@ -1893,6 +1894,7 @@ int main(int argc, char** argv)
     cellAudio_open_early();      /* on a thread of its own. Windows may need ten seconds for it, the game asks for it only after its own start */
 #endif
     psnr_set_version(TM_VERSION);
+    g_ps3_picture_count = cellGcm_flip_request_count;      /* a call to nowhere is left out: the match goes on (ppu_loader.cpp) */
     /* The title's main loop (0x0064C23C) ends every pass with usleep(1000). That is its yield to
      * the console's other threads; here it only costs a millisecond of every frame, so that one
      * call site does not sleep (sys_timer_usleep, PS3_USLEEP_SKIP_LR). TM_MAINLOOP_YIELD=1 keeps it. */

@@ -50,6 +50,20 @@ static void perf_graph(LONGLONG ticks, u32 us)      /* every slice of time this 
         g_perf.mean[c] = perf_unit(g_perf.sum[c] / g_perf.n[c]); if (g_perf.most[c] < perf_unit(us)) g_perf.most[c] = perf_unit(us);
     }
 }
+/* The screen's own counters. The question goes to the driver on the thread that presents: when it took over 1 ms three times it is not asked again
+ * in this run. Then every picture made counts as shown, and the helper shows no more of them than the screen has steps (tm_perf.cpp). */
+static int perf_screen(DXGI_FRAME_STATISTICS* s)
+{
+    static int slow; static LONGLONG ms;
+    if (slow >= 3) return 0;
+    if (!ms) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); ms = f.QuadPart / 1000; }
+    LARGE_INTEGER a, b; QueryPerformanceCounter(&a);
+    const int ok = SUCCEEDED(g.swap->lpVtbl->GetFrameStatistics(g.swap, s));
+    QueryPerformanceCounter(&b);
+    if (b.QuadPart - a.QuadPart > ms && ++slow == 3)
+        fprintf(stderr, "[perf] the question for the screen's counters took over 1 ms three times, %.1f ms now: not asked again in this run\n", (double)(b.QuadPart - a.QuadPart) / (double)ms);
+    return ok;
+}
 static void ld_perf_after(void)      /* the frame has been presented */
 {
     if (!g_perf_on || !g_perf.entered) return;
@@ -60,7 +74,7 @@ static void ld_perf_after(void)      /* the frame has been presented */
     /* Where whole pictures are shown, one that is finished before the screen's next step is thrown away for a newer one: counted is what
      * reached the screen. With a variable refresh rate that is every one of them. */
     u32 shown = 1; DXGI_FRAME_STATISTICS s;
-    if (!ld_present_flags() && SUCCEEDED(g.swap->lpVtbl->GetFrameStatistics(g.swap, &s))) {
+    if (!ld_present_flags() && perf_screen(&s)) {
         if (g_perf.known) { const UINT a = s.PresentCount - g_perf.presents, b = s.PresentRefreshCount - g_perf.refreshes; shown = a < b ? a : b; if (shown > 255u) shown = 1; }
         g_perf.presents = s.PresentCount; g_perf.refreshes = s.PresentRefreshCount; g_perf.known = 1;
     } else g_perf.known = 0;

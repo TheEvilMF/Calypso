@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as d:
     if r.returncode:
         sys.exit((r.stdout + r.stderr)[-6000:])
     r = subprocess.run([f'{d}/t.exe', f'{d}/image.bin'], capture_output=True, text=True, timeout=300)
-    print(r.stdout + r.stderr)
+    print(r.stdout + r.stderr, f'({r.returncode:#x})')
     off_ = subprocess.run([f'{d}/t.exe', f'{d}/image.bin'], capture_output=True, text=True, timeout=300, env={**os.environ, 'TM_NET_CHECK': '0'})
     print('without the check:', (off_.stdout.strip().splitlines() or [''])[-1], f'({off_.returncode:#x})')
     good = r.returncode == 0 and off_.returncode != 0

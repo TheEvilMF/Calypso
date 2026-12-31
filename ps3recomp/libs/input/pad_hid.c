@@ -4,7 +4,7 @@
  *
  * XInput only knows Xbox-style pads. A DualShock 4, a DualSense or a Switch Pro Controller is a plain HID
  * device: it streams input reports (sticks, buttons, triggers at fixed byte offsets) and takes output reports
- * (rumble). One thread looks for new pads every two seconds while a slot is free; each pad found gets a thread
+ * (rumble). One thread looks for new pads at the start and when Windows says that a device came or went; each pad found gets a thread
  * that waits on its reports. Nothing here runs on a game thread: pad_hid_get copies the last state.
  *
  * What a PlayStation pad is told (motors, triggers, lights) is put together in that thread too, from what the title wants just
@@ -241,6 +241,7 @@ void (*pad_hid_unknown_hook)(const char* name, int reads);
 #include <hidsdi.h>
 #pragma comment(lib, "setupapi.lib")
 #pragma comment(lib, "hid.lib")
+#include <cfgmgr32.h>      /* types only: CM_Register_Notification is asked for at run time */
 
 typedef struct {
     volatile LONG used;                /* a thread serves this slot */
@@ -474,6 +475,7 @@ static int guess_open(hid_slot* h, HANDLE d)      /* what it has */
     HidD_FreePreparsedData(h->pp); h->pp = NULL; return 0;
 }
 
+static HANDLE s_look;      /* a device came or went, or a pad's thread ended: look again */
 static DWORD WINAPI hid_pad_thread(LPVOID p)
 {
     hid_slot* h = (hid_slot*)p;
@@ -526,7 +528,7 @@ static DWORD WINAPI hid_pad_thread(LPVOID p)
     if (!h->sim) CloseHandle(h->dev); CloseHandle(h->wake);
     if (h->pp) { HidD_FreePreparsedData(h->pp); h->pp = NULL; }
     h->rumble = h->sent = 0; h->path[0] = 0;
-    InterlockedExchange(&h->used, 0);
+    InterlockedExchange(&h->used, 0); if (s_look) SetEvent(s_look);
     return 0;
 }
 
@@ -559,6 +561,7 @@ static void sim_look(void)      /* PAD_SIM: put in at the start, and again when 
 
 static int hid_guesses(void) { static int on = -1; if (on < 0) { const char* e = getenv("PAD_GUESS"); on = e && e[0] == '1'; } return on; }      /* off until such a pad has been tried */
 /* unknown: its name, for one that is not in pad_hid_kind_of; NULL = only those that are. 0 = nothing reads it. */
+static int s_kept;      /* the last look found a pad that another program keeps to itself */
 static int hid_try_open(const wchar_t* path, const char* unknown)
 {
     for (int i = 0; i < PAD_HID_SLOTS; i++) if (s_slot[i].used && !_wcsicmp(s_slot[i].path, path)) return 1;
@@ -575,6 +578,7 @@ static int hid_try_open(const wchar_t* path, const char* unknown)
     if (d == INVALID_HANDLE_VALUE && kind == KIND_GUESS)   /* some take nothing */
         d = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
     if (d == INVALID_HANDLE_VALUE) {                       /* another program keeps it to itself (DS4Windows): its own copy of it plays */
+        if (kind != KIND_GUESS) s_kept = 1;
         static u32 told[8]; static int n; u32 x = 2166136261u; for (const wchar_t* c = path; *c; c++) x = (x ^ (u32)*c) * 16777619u;
         int new_one = kind != KIND_GUESS && n < 8; for (int i = 0; i < n; i++) if (told[i] == x) new_one = 0;
         if (new_one) { told[n++] = x; printf("[cellPad] maker 054C or 057E number %04X is there, but another program keeps it to itself (error %lu)\n", pid, GetLastError()); fflush(stdout); }
@@ -600,7 +604,7 @@ static int hid_try_open(const wchar_t* path, const char* unknown)
         break;
     }
     CloseHandle(d);
-    return 1;                                              /* no slot free, or no thread: the next look in two seconds */
+    return 1;                                              /* no slot free, or no thread: the next look */
 }
 
 /* Every game device once in the log, with its name and its maker's numbers, also the ones read another way or not at all:
@@ -636,12 +640,27 @@ static int hid_is_new(const wchar_t* path, int first)      /* was it there in th
     return 1;
 }
 
+/* Asking Windows for all devices every two seconds, all match long, is not free: it goes through the registry and the device manager, and on some PCs everything that wants a device waits meanwhile. So it is
+ * done when Windows says that a device came or went, five times then (a pad is not ready at once), and every ten seconds while a pad is there that another program keeps to itself. Where Windows does not say it
+ * (and under Wine, which may only claim to): every two seconds as before. PAD_LOOK=1: also as before. */
+static DWORD CALLBACK hid_changed(HCMNOTIFICATION n, PVOID c, CM_NOTIFY_ACTION a, PCM_NOTIFY_EVENT_DATA d, DWORD size)
+{
+    (void)n; (void)c; (void)d; (void)size; if (a == CM_NOTIFY_ACTION_DEVICEINTERFACEARRIVAL || a == CM_NOTIFY_ACTION_DEVICEINTERFACEREMOVAL) SetEvent(s_look); return ERROR_SUCCESS;
+}
+static int hid_is_told(const GUID* g)
+{
+    typedef CONFIGRET (WINAPI *reg_fn)(PCM_NOTIFY_FILTER, PVOID, PCM_NOTIFY_CALLBACK, PHCMNOTIFICATION); static HCMNOTIFICATION n;
+    const char* e = getenv("PAD_LOOK"); const HMODULE nt = GetModuleHandleW(L"ntdll.dll"); if ((e && e[0] == '1') || getenv("PAD_SIM") || (nt && GetProcAddress(nt, "wine_get_version"))) return 0;
+    const HMODULE m = LoadLibraryExW(L"cfgmgr32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32); const reg_fn reg = m ? (reg_fn)(void (*)(void))GetProcAddress(m, "CM_Register_Notification") : NULL;
+    s_look = CreateEventW(NULL, FALSE, FALSE, NULL); CM_NOTIFY_FILTER f; memset(&f, 0, sizeof f); f.cbSize = sizeof f; f.FilterType = CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE; f.u.DeviceInterface.ClassGuid = *g;
+    return reg && s_look && reg(&f, NULL, hid_changed, &n) == CR_SUCCESS;
+}
 static DWORD WINAPI hid_scan_thread(LPVOID p)
 {
     (void)p; static struct { wchar_t path[512]; char name[256]; int told; } others[8]; static int n_others;      /* the unknown ones seen so far */
-    GUID g; HidD_GetHidGuid(&g);
+    GUID g; HidD_GetHidGuid(&g); const int is_told = hid_is_told(&g); int soon = 5; if (!is_told) { printf("[cellPad] controllers are looked for every two seconds\n"); fflush(stdout); }
     for (;;) {
-        int free_slot = 0; sim_look();
+        int free_slot = 0; sim_look(); s_kept = 0;
         for (int i = 0; i < PAD_HID_SLOTS; i++) free_slot |= !s_slot[i].used;
         HDEVINFO di = free_slot ? SetupDiGetClassDevsW(&g, NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) : INVALID_HANDLE_VALUE;
         if (di != INVALID_HANDLE_VALUE) {
@@ -662,7 +681,8 @@ static DWORD WINAPI hid_scan_thread(LPVOID p)
             }
             SetupDiDestroyDeviceInfoList(di);
         }
-        Sleep(2000);
+        if (soon) soon--;
+        if (!is_told) Sleep(2000); else if (WaitForSingleObject(s_look, soon ? 2000 : s_kept ? 10000 : INFINITE) == WAIT_OBJECT_0) { soon = 5; Sleep(200); }
     }
 }
 

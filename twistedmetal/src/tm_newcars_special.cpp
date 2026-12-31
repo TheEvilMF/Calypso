@@ -315,7 +315,7 @@ int hurt_things(Game& f, uint32_t from, V3 c, float reach, uint32_t type, float 
         tell("player %u hurts a thing: handle %u, kind %u, table %08X, type %02X, %.1f, %.0f ft away", player(from), id, vm_read16(o + 4), rd(o), type, points, len(c - rv(at))); g.virt(o, 0x14, { e }); hit++; }
     return hit;
 }
-void speeds(Game& f, uint32_t v, V3 vel, V3 spin) { const uint32_t p = f.local(0x100); wv(p, vel); f.virt(v, 0x1E8, { p }); wv(p, spin); f.virt(v, 0x1EC, { p }); }
+void speeds(Game& f, uint32_t v, V3 vel, V3 spin) { if (!std::isfinite(dot(vel, vel) + dot(spin, spin))) { static unsigned n; if (++n <= 20) fprintf(stderr, "[newcars] player %u is not pushed: the push is no number\n", player(v)); return; } const uint32_t p = f.local(0x100); wv(p, vel); f.virt(v, 0x1E8, { p }); wv(p, spin); f.virt(v, 0x1EC, { p }); }
 void move(Game& f, uint32_t v, V3 vel, V3 spin) { if (on_wheels(v)) speeds(f, v, vel, spin); }      /* Talon is not pushed, a copy is, on every PC */
 void twitch(Game& f, uint32_t v) { move(f, v, speed(v) + V3{ 0, 0, 1.5f }, turning(v) + side(v) * (chance() - .5f) + front(v) * (chance() - .5f)); }      /* the car jerks under a surge, but its driver keeps the wheel */
 void burn(Game& f, uint32_t v, uint32_t from, uint32_t kind = 0)      /* as a hit of the gas can does (0x1C2E50): only where the victim is driven, the others are told. kind: the program's four fires: 0 takes .13 points a second (the gas can's is for the eye), 1 takes 3.4 */

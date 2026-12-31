@@ -12,8 +12,9 @@
 extern "C" { typedef void (*tm_ppu_fn)(void*); }
 static std::map<uint32_t, void (*)(ppu_context*)> fns;
 [[noreturn]] static void stray(const char* what, uint64_t a) { printf("BAD  %s at %llX\n", what, (unsigned long long)a); fflush(stdout); _exit(3); }
-static void handler(ppu_context* c, uint32_t code);
+static void handler(ppu_context* c, uint32_t code); static std::map<uint32_t, uint32_t> code_of; static void a_reader(ppu_context*) {}
 extern "C" {
+void (*g_ps3_nowhere)(ppu_context*);      /* the runtime calls it when an address is no function */
 uint8_t* vm_base; int vm_inline_ok = 1, vm_inline_st_ok = 1; uint32_t ppu_vm_size = 0x02000000u, ppu_hle_inject_base = 0xD0000000u;
 uint32_t g_barrier_sync_watch, g_null_sweep_hi; const unsigned char* g_spu_coh_bits; PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 /* What lies behind the first 32 MB: only the tables of 18 places (src/tm_eighteen.h); all else is a stray. */
@@ -27,7 +28,7 @@ void (vm_write8)(uint64_t a, uint8_t v) { far_write(a, v); }
 void (vm_write16)(uint64_t a, uint16_t v) { far_write(a, v); }
 void (vm_write32)(uint64_t a, uint32_t v) { far_write(a, v); }
 void (vm_write64)(uint64_t a, uint64_t v) { far_write(a, v); }
-tm_ppu_fn ppu_lookup_function(uint32_t a) { const auto i = fns.find(a); return i == fns.end() ? nullptr : (tm_ppu_fn)i->second; }
+tm_ppu_fn ppu_lookup_function(uint32_t a) { const auto i = fns.find(a); return i != fns.end() ? (tm_ppu_fn)i->second : code_of.count(a) ? (tm_ppu_fn)a_reader : nullptr; }
 void ppu_register_function(uint64_t a, void (*fn)(ppu_context*)) { fns[(uint32_t)a] = fn; }
 void ps3_indirect_call(ppu_context* c);
 }
@@ -52,23 +53,24 @@ void ps3_indirect_call(ppu_context* c);
 #include "tm_net_check.cpp"
 
 static constexpr uint32_t OPDS = 0x00F11898u, WALL = 0x01E20000u, LIB = 0x01E00000u, RECS = LIB + 0x100, MAXES = LIB + 0x800, STATS = LIB + 0x900, LONGS = LIB + 0x1000, INCOMING = 0x01E08000u, STACK = 0x01DF0000u, WHOLE = 0x01E30000u, POISON = 0x01E40000u;
-static std::vector<uint8_t> got; static int empties; static uint32_t returned; static std::map<uint32_t, uint32_t> code_of; static int bad;
+static std::vector<uint8_t> got; static int empties; static uint32_t returned; static int bad; static uint32_t nowheres;
 static void say(bool ok, const char* what, long long n = 0) { printf("%s %s", ok ? "ok  " : "BAD ", what); if (n) printf(": %lld", n); printf("\n"); bad += !ok; }
 extern "C" void ps3_indirect_call(ppu_context* c)
 {
     const uint32_t a = (uint32_t)c->ctr;
     if (const auto h = code_of.find(a); h != code_of.end()) { handler(c, h->second); return; }
-    const auto i = fns.find(a); if (i == fns.end()) stray("the title calls a handler that does not exist:", a);
+    const auto i = fns.find(a); if (i == fns.end() && nowheres && g_ps3_nowhere) { if (++nowheres > 1000) stray("called for ever:", a); g_ps3_nowhere(c); c->gpr[3] = 0; return; } if (i == fns.end()) stray("the title calls a handler that does not exist:", a);
     i->second(c); while (g_trampoline_fn) { void (*f)(void*) = g_trampoline_fn; g_trampoline_fn = nullptr; f(c); } if (a == 0x0025C078u || a == 0x0025C144u) returned = (uint32_t)c->gpr[3];
 }
 static uint32_t own_size(uint32_t code, const uint8_t* m)      /* as the handlers themselves have it (0x00272688, 0x0027DD78, 0x00285DB0) */
 { return code == 4 ? ((m[1] & 7) * 5 + 0x25) & ~3 : code == 0x3D ? (m[2] * 5 + 0x25) & ~3 : code == 0x5F ? (uint32_t)((int16_t)(m[2] << 8 | m[3]) + 8) & ~3u : vm_read32(0x0156F100u + 4 * code); }
+static uint32_t shifted;
 static void handler(ppu_context* c, uint32_t code)
 {
     const uint32_t net = (uint32_t)c->gpr[3], at = vm_read32(net + 0x6354Cu); if (net != 0x0156F380u || vm_read8(at) != code) stray("a handler for another message", at);
     if (code == 0x56 || code == 0x71 || code == 0x86 || code == 0x91) { if (++empties > 1000) stray("the title stands still at message", code); return; }
     const uint32_t n = own_size(code, vm_base + at); for (uint32_t i = 0; i < n; i++) (void)*(volatile uint8_t*)(vm_base + at + i);      /* all of it may be read */
-    got.push_back((uint8_t)code); vm_write32(net + 0x6354Cu, at + n); if (!code) vm_write8(net + 0x62EB4u, 0); if (code == 1) vm_write32(net + 0x6405Cu, vm_read32(at) >> 12 & 0x7FC);
+    got.push_back((uint8_t)code); if (shifted && shifted == code) { vm_write8(at + n, 0xC7); vm_write32(net + 0x6354Cu, at + n); return; } vm_write32(net + 0x6354Cu, at + n); if (!code) vm_write8(net + 0x62EB4u, 0); if (code == 1) vm_write32(net + 0x6405Cu, vm_read32(at) >> 12 & 0x7FC);
 }
 using Row = std::vector<uint8_t>;
 static std::mt19937 dice(8); static uint32_t roll(uint32_t n) { return dice() % n; }
@@ -105,7 +107,7 @@ int main(int argc, char** argv)
     const uint32_t D[3] = { 0x00F11888u, 0x00F11890u, 0x00F112A0u }; for (uint32_t k = 0; k < 3; k++) { const uint32_t r = RECS + (2 * 4 + k) * 16; vm_write32(r, D[k]); vm_write32(r + 4, 2); vm_write32(r + 12, k == 2 ? 0x0162B394u : 0); }
     const uint32_t obj = LIB + 0x3200; vm_write32(vm_read32(0x00F2AAA8u), obj); vm_write32(obj + 8, obj + 0x20); vm_write32(obj + 0x20, 0xF00D0000u); fns[0xF00D0000u] = [](ppu_context* c) { c->gpr[3] = 0; }; vm_write32(vm_read32(0x00F2AA98u), obj + 0x100);
     DWORD old; VirtualProtect(vm_base + WALL, 4096, PAGE_NOACCESS, &old);
-    tm_net_check_install();
+    setvbuf(stdout, nullptr, _IONBF, 0); tm_net_check_install();
 
     /* 1. one of each, and those that say their length with every length */
     int n = 0, wrong = 0; for (uint32_t c = 1; c < 0xA0; c++) { const int to = c == 4 ? 7 : c == 0x3D ? 255 : c == 0x5F ? 0x40C : 0; for (int v = 0; v <= to; v++) for (int k = 0; k < 2; k++) for (int w = 0; w < 2; w++) {
@@ -132,6 +134,10 @@ int main(int argc, char** argv)
         got.clear(); ctx = {}; ctx.gpr[1] = STACK; ctx.gpr[2] = 0x00F31AC0u; ctx.gpr[5] = 3; ctx.gpr[6] = at; ctx.ctr = 0x0025C144u; ps3_indirect_call(&ctx); say(i ? got.empty() : got == codes(r), i ? "the same without its end: left out" : "a packet that came in pieces: passes"); }
     /* 4. a party's message, without a party and in one (its handler 0: the end) */
     { Row r; add(r, 1); close(r); int calls = 0; static int* c = &calls; fns[0xF00D0010u] = [](ppu_context* x) { ++*c; vm_write8(0x0162B394u + 0x5F8, 0); }; vm_write32(POISON + 0x10, 0xF00D0010u); vm_write32(0x0162B394u + 8, POISON + 0x10); send(r, 2); const int without = calls; vm_write32(0x0162B394u + 0x25C, 77); send(r, 2); say(!without && calls == 1, "a party's message: only in a party"); }
+    /* an entry of the title's table that leads nowhere: the packet is left out, and all is well again when the entry is */
+    { Row r; add(r, 1); add(r, 0x28); close(r); const uint32_t entry = 0x0156F380u + 0x64464u + 8 * 0x28u, was = vm_read32(entry); bool all = true; for (uint32_t v : { 0x53746174u, 0x3F800000u, 0x01D00000u, 3u }) { vm_write32(entry, v); send(r, 0); all = all && got.empty(); } vm_write32(entry, was); send(r, 0); say(all && got == codes(r), "a broken entry for a message: left out, whole again: passes"); }
+    /* the reader leaves the cursor somewhere else than the walk said: the packet is over, the title does not call for ever */
+    { Row r; add(r, 1); add(r, 0x28); close(r); shifted = 0x28; nowheres = 1; send(r, 0); say(nowheres > 1 && nowheres < 1000 && !got.empty(), "a cursor that went wrong: the packet is over"); shifted = nowheres = 0; }
     /* 5. what it costs */
     { Row r; add(r, 1); while (r.size() < 700) add(r, roll(3) ? 4 : 0x28); close(r); vm_write32(LIB + 0x28, 0x01E10000u); memcpy(vm_base + 0x01E10000u, r.data(), r.size()); s_came = (uint32_t)r.size() + 2; const auto t = std::chrono::steady_clock::now(); uint32_t code, ok = 0; for (int i = 0; i < 1000000; i++) ok += walk(0x01E10000u, length(0x01E10000u), code) == GOOD;
       const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t).count() / 1e6; printf("     a host's packet of %zu bytes, %zu messages: %.0f ns\n", r.size(), codes(r).size(), ns); say(ok == 1000000 && ns < 2000, "the cost"); }

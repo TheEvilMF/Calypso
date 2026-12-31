@@ -510,7 +510,7 @@ class Setup:
             if os.path.isfile(bad): gone(s.units)
             else: write(bad, b'1')
             raise s.not_built()
-        patient(os.replace, s.dat + '.part', s.dat)
+        to_disk(s.dat + '.part'); patient(os.replace, s.dat + '.part', s.dat)
         if not s.have_code(): raise s.not_built()
         keep = {u['key'] for u in everything + [top]}
         for k in os.listdir(s.units):

@@ -46,10 +46,11 @@ uint32_t of_team(uint32_t record, uint32_t q) { return record - TEAM + TEAM_BY +
 float real(uint32_t at) { const uint32_t v = vm_read32(at); float f; memcpy(&f, &v, 4); return f; }
 void real(uint32_t at, float f) { uint32_t v; memcpy(&v, &f, 4); vm_write32(at, v); }
 
-/* The old message, and `more` bytes behind it. */
+/* The old message, and `more` bytes behind it. The title asks for room for the old one only (0025D2CC); s_more says there how much comes on top, or a full list would run into the next one. */
+uint32_t s_more;
 template <class F> void longer(ppu_context* ctx, void (*lifted)(ppu_context*), uint32_t cursor, uint32_t old, uint32_t more, F fill)
 {
-    const uint32_t c = (uint32_t)ctx->gpr[3] + cursor, was = vm_read32(c); lifted(ctx); drain(ctx); if (vm_read32(c) == was) return;      /* nothing was written */
+    const uint32_t c = (uint32_t)ctx->gpr[3] + cursor, was = vm_read32(c); s_more = more; lifted(ctx); drain(ctx); s_more = 0; if (vm_read32(c) == was) return;      /* nothing was written */
     const uint32_t at = vm_read32(c) - old;      /* not was: the list may have gone out before it (0025D2CC) */
     for (uint32_t i = 0; i < more; i += 4) vm_write32(at + old + i, 0);
     fill(at, at + old); vm_write32(c, at + old + more);
@@ -128,7 +129,7 @@ DOOR(00258DD4)      /* the lengths of all messages: tm_net_check.cpp walks a pac
 DOOR(0025D2CC)
 {
     constexpr uint32_t START = 0x64060u, SIZE = 0x6405Cu, KIND = 0x63540u, HOW = 0x6406Cu, FULL = 0x558u, HANDLE = 0x0156CF34u, TO = 0x7F605930u /* by PC: he gets something now */, NUMBER = 0x7F605960u /* by PC, u16: of the next packet */, DONE = 0x7F40200Cu /* the end is written */;
-    const uint32_t net = (uint32_t)ctx->gpr[3], add = (uint32_t)ctx->gpr[4], what = (uint32_t)ctx->gpr[5], start = vm_read32(net + START), used = vm_read32(net + UDP) - start;
+    const uint32_t net = (uint32_t)ctx->gpr[3], add = (uint32_t)ctx->gpr[4] + s_more, what = (uint32_t)ctx->gpr[5], start = vm_read32(net + START), used = vm_read32(net + UDP) - start;
     if (used + add >= FULL && add + 8u < FULL && used > 8u && used < FULL && what != 0x64u && what != 0x5Fu && vm_read32(HANDLE)) {
         Frame f(ctx); const uint32_t kind = vm_read32(net + KIND), m = f.local(0), said = f.local(0x60); vm_write32(net + KIND, 0); vm_write8(DONE, 0);      /* after a tick with a picture or with messages that must arrive the title leaves it at 1 */
         for (uint32_t i = 0; i < PLACES; i++) if (vm_read8(TO + i)) {
@@ -138,7 +139,7 @@ DOOR(0025D2CC)
         vm_write8(DONE, 0); vm_write32(net + KIND, kind); vm_write32(net + UDP, start + 8u);
         static uint32_t times; if (++times <= 3 || times % 1000 == 0) { fprintf(stderr, "[18] a tick's list was full: it went out in two packets (%u times so far)\n", times); fflush(stderr); }
     }
-    func_0025D2CC_lifted(ctx);
+    ctx->gpr[4] = add; s_more = 0; func_0025D2CC_lifted(ctx);
 }
 
 DOOR(0029C4D4)      /* the match is over: the host keeps the points of everybody (the second set), and the page RESULTS is made from that. It copies whole records; the lists by opponent are no longer inside them */

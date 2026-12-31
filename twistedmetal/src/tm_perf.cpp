@@ -72,6 +72,22 @@ struct Minute {
     double mean_ms(double secs) const { uint64_t t = 0, n = 0; for (uint32_t i = head; i != tail && t < secs * 1e6; n++) t += us(--i); return n ? (double)t / 1000 / (double)n : 0; }
 };
 
+/* A question that goes to the graphics driver may hold up the thread that presents while it is answered. When one took over 3 ms it is asked every ten
+ * seconds instead of every second, after the third such time not at all in this run: its value is then not known. After `enough` quick
+ * answers in a row the slow ones are forgotten: on a healthy PC one in a hundred for the load is slow too, because this thread had to wait for a processor. */
+struct Ask {
+    const char* what; int enough; int slow = 0, quick = 0, told = 0; ULONGLONG next = 0;
+    bool off() const { return slow >= 3; }
+    bool due() const { return !off() && GetTickCount64() >= next; }
+    void took(double ms)
+    {
+        if (ms > 3) { slow++; quick = 0; if (off() || told++ < 10) fprintf(stderr, "[perf] the question for %s took %.1f ms: %s\n", what, ms, off() ? "not asked again in this run" : "asked every 10 s until it is quick again"); }
+        else if (slow && ++quick >= enough) slow = quick = 0;
+        if (slow) next = GetTickCount64() + 10000;
+    }
+};
+Ask s_ask_card{ "the graphics card's load", 1 }, s_ask_temp{ "the graphics card's temperature", 3 }, s_ask_mem{ "the graphics card's memory", 3 };      /* of the whole run; only the helper's thread */
+
 /* Load and memory. Calls of Windows itself: no administrator rights, the same for every maker of graphics cards. Below 0: Windows does not say, the line is left out. */
 struct Load {
     double cpu = -1, card = -1, temp = -1, game_gb = -1, card_gb = -1, card_of = -1;
@@ -97,12 +113,19 @@ struct Load {
         read();
     }
     void close() { if (h) { D3DKMT_CLOSEADAPTER c = { h }; D3DKMTCloseAdapter(&c); } if (ad) ad->Release(); *this = Load(); }
-    void read()      /* the loads are those since the last time */
+    double since(LONGLONG t) const { return (double)(now() - t) * 1000 / hz; }
+    void read()      /* the loads are those since the last time; what is not asked this time keeps its value */
     {
         const LONGLONG t = now(), id = idle(); if (t0) cpu = id && idle0 ? percent(1 - (double)(id - idle0) * 1e-7 / ((double)(t - t0) / hz * cores)) : -1; t0 = t; idle0 = id;
-        const LONGLONG r = running(), u = now(); if (t1) card = r && run0 ? percent((double)(r - run0) * 1e-7 / ((double)(u - t1) / hz)) : -1; t1 = u; run0 = r;
-        D3DKMT_ADAPTER_PERFDATA p = {}; D3DKMT_QUERYADAPTERINFO i = { h, KMTQAITYPE_ADAPTERPERFDATA, &p, sizeof p }; temp = h && D3DKMTQueryAdapterInfo(&i) >= 0 && p.Temperature > 0 && p.Temperature < 1500 ? p.Temperature / 10.0 : -1;
-        DXGI_QUERY_VIDEO_MEMORY_INFO v = {}; card_gb = ad && SUCCEEDED(ad->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &v)) ? (double)v.CurrentUsage / (1ull << 30) : -1;
+        if (s_ask_card.due()) {
+            const LONGLONG a = now(), r = running(), u = now(); s_ask_card.took(since(a)); if (t1) card = r && run0 ? percent((double)(r - run0) * 1e-7 / ((double)(u - t1) / hz)) : -1; t1 = u; run0 = r; }
+        if (s_ask_temp.due()) {
+            D3DKMT_ADAPTER_PERFDATA p = {}; D3DKMT_QUERYADAPTERINFO i = { h, KMTQAITYPE_ADAPTERPERFDATA, &p, sizeof p }; const LONGLONG a = now(); const bool ok = h && D3DKMTQueryAdapterInfo(&i) >= 0; s_ask_temp.took(since(a));
+            temp = ok && p.Temperature > 0 && p.Temperature < 1500 ? p.Temperature / 10.0 : -1; }
+        if (s_ask_mem.due()) {
+            DXGI_QUERY_VIDEO_MEMORY_INFO v = {}; const LONGLONG a = now(); const bool ok = ad && SUCCEEDED(ad->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &v)); s_ask_mem.took(since(a));
+            card_gb = ok ? (double)v.CurrentUsage / (1ull << 30) : -1; }
+        if (s_ask_card.off()) card = -1; if (s_ask_temp.off()) temp = -1; if (s_ask_mem.off()) card_gb = -1;
         PROCESS_MEMORY_COUNTERS m = {}; game_gb = GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m) ? (double)m.WorkingSetSize / (1ull << 30) : -1;
     }
 };

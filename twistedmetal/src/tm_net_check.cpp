@@ -26,6 +26,7 @@
 #include "tm_guest.h"
 
 extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
+extern "C" void (*g_ps3_nowhere)(ppu_context*);
 
 namespace {
 constexpr uint32_t NET = 0x0156F380u, HANDLERS = NET + 0x64464u, SIZES = 0x0156F100u, CODES = 0xA0u, LISTED = 402u /* 0x0160867A to 0x0160880C: the title writes the codes of a packet down */;
@@ -34,11 +35,19 @@ enum { GOOD, NO_HANDLER, TOO_LONG };
 
 thread_local uint32_t s_came;      /* the length of what the library is working on: a kind, a number, the packet; 0: not known */
 
+/* An entry of the title's table that leads to no function would be called for ever (0025BD48). Looked up once, and again when it is another one. */
+bool handler_there(uint32_t code)
+{
+    static uint32_t good[CODES]; const uint32_t entry = vm_read32(HANDLERS + 8 * code); if (entry && entry == good[code]) return true;
+    if (!entry || (entry & 3u) || entry >= 0x02000000u || !ppu_lookup_function(vm_read32(entry))) return false;
+    good[code] = entry; return true;
+}
+
 int walk(uint32_t at, uint32_t left, uint32_t& code)
 {
     for (uint32_t n = 0; n < LISTED && left >= 4; n++) {
         code = vm_read8(at); if (!code) return GOOD;
-        if (code >= CODES || code == 0x56u || code == 0x71u || code == 0x86u || code == 0x91u || !vm_read32(HANDLERS + 8 * code)) return NO_HANDLER;
+        if (code >= CODES || code == 0x56u || code == 0x71u || code == 0x86u || code == 0x91u || !handler_there(code)) return NO_HANDLER;
         uint32_t size = vm_read32(SIZES + 4 * code);
         if (code == 0x04u) size = ((vm_read8(at + 1) & 7u) * 5 + 0x25u) & ~3u;
         else if (code == 0x3Du) size = (vm_read8(at + 2) * 5u + 0x25u) & ~3u;
@@ -75,13 +84,23 @@ template <int K> void packet(ppu_context* ctx)      /* r5 the sender's number, r
         if (K == 0 && tm_net_seen) tm_net_seen(client, at, n); }
     s_packet[K](ctx);
 }
+/* THE LAST NET. 0025BD48 takes the next code from where the handler left the cursor, and only the handler of 00 ends its loop. When the cursor is somewhere else than the walk above says, a code behind the table is
+ * rubbish and would be called for ever: on every PC that got the packet, at the same moment. Then the packet is over. (ps3recomp, runtime/ppu/ppu_loader.cpp: what a call to nowhere does.) */
+void nowhere(ppu_context* ctx)
+{
+    if ((uint32_t)ctx->lr != 0x0025BFD4u) return;
+    const uint32_t many = vm_read32(0x0160880Cu), at = vm_read32(NET + 0x6354Cu); vm_write8(NET + 0x62EB4u, 0);
+    static int said; if (said++ >= 20) return; char row[200]; int n = 0; row[0] = 0;
+    for (uint32_t i = many > 40u ? many - 40u : 0u; i < many && i < LISTED && n < 190; i++) n += snprintf(row + n, sizeof row - (size_t)n, " %02X", vm_read8(0x0160867Au + i));
+    fprintf(stderr, "[online] a packet came apart at 0x%08X (%08X): its messages were%s; the rest is left out\n", at, vm_read32(at), row); fflush(stderr);
+}
 void party(ppu_context* ctx) { if (vm_read32(PARTY + 0x25Cu)) s_party(ctx); else ctx->gpr[3] = 0; }      /* the party's connection */
 template <int K, int LENGTH> void came(ppu_context* ctx) { const uint32_t was = s_came; s_came = (uint32_t)ctx->gpr[LENGTH]; s_in[K](ctx); drain(ctx); s_came = was; }      /* the library's three ways in: r3.. what and from whom */
 }   // namespace
 
 void tm_net_check_install()
 {
-    if (const char* e = getenv("TM_NET_CHECK"); e && *e == '0') return;
+    g_ps3_nowhere = nowhere; if (const char* e = getenv("TM_NET_CHECK"); e && *e == '0') return;
     const struct { uint32_t at; tm_ppu_fn* was; void (*ours)(ppu_context*); } T[] = { { 0x0025C078u, &s_packet[0], packet<0> }, { 0x0025C144u, &s_packet[1], packet<1> }, { 0x0021E7F4u, &s_party, party },
         { 0x0072BDB0u, &s_in[0], came<0, 8> }, { 0x0072BE1Cu, &s_in[1], came<1, 5> }, { 0x0072BF74u, &s_in[2], came<2, 6> } };
     int n = 0; for (const auto& t : T) if ((*t.was = ppu_lookup_function(t.at))) { ppu_register_function(t.at, t.ours); n++; }

@@ -24,6 +24,7 @@ public static class ModMade
     [
         new("1.1.7", "70cea7f18fc13057", "3e3978959ccb84ec0d65f8cb858c1f455412610869b865ab8973551481cce4f1", 213_104_919, At("2026-12-28T01:00:00Z"), ["7ff9fa5ed53dafd9309c4a928e2856789f32fa1ae8ca4ff8795aa4ef2e6666c5", "a02b1c6093e4f546d9eac7b4c3173c96b85dbbdc1299cfbb45036a6a872b8eb9"]),
         new("1.1.8", "7afb424d31b9260d", "bcd2d1b52cd082cb547ee8c98bd5af494a65fdf70b5ea007437f2e4b2859df19", 503_083_054, At("2026-12-31T01:13:00Z"), ["cace8c6d415699ae55ddc370d9bf7b6f558cdbe7113b329357971031a5f9aaff", "998e1ba97ddd13883f31ad85e5da86f275f071e435d79852e5441b085e429cde"]),
+        new("1.1.9", "7afb424d31b9260d", "bcd2d1b52cd082cb547ee8c98bd5af494a65fdf70b5ea007437f2e4b2859df19", 503_083_054, At("2026-12-31T11:17:00Z"), ["7274ae6f3151f9dda91d0e4f75cc9f64cc94498a2a34927339cdb55c623c88cb", "4d3f569ed550eed62a14a381717d5ff7e32dd63064a1ea82c0be376a607f0b0a"]),
     ];
     /// <summary>The oldest that a mod with a program can be put in for: before it there was no such mod.</summary>
     public static string Oldest => table[0].Version;

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Calypso;
 
@@ -37,7 +38,8 @@ public static class PlayerSetup
     /// <summary>The game is there, but the setup made the new cars of another pack (an update brought a car and left the game's code as it is; before 1.1.3 nobody wrote down which pack it was).
     /// Without them made again the game hides all new cars. The setup finds everything else ready and needs about two minutes.</summary>
     public static bool OnlyCars => Built && !Done;
-    static bool Built => Id.Length > 0 && Text(DoneFile, "id") == Id && Whole(Path.Combine(Paths.Root, "game", "code", Id + ".dat"), Text(DoneFile, "datBytes")) && Whole(Paths.Eboot, "");
+    static bool Built => Id.Length > 0 && Text(DoneFile, "id") == Id && Whole(CodeFile, Text(DoneFile, "datBytes")) && Whole(Paths.Eboot, "");
+    static string CodeFile => Path.Combine(Paths.Root, "game", "code", Id + ".dat");
 
     /// <summary>There, and as long as the setup says (nothing said: not empty).</summary>
     static bool Whole(string file, string bytes) => new FileInfo(file) is { Exists: true, Length: > 0 } f && (bytes.Length == 0 || f.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) == bytes);
@@ -76,10 +78,67 @@ public static class PlayerSetup
     }
 
     /// <summary>He goes back to the version before an update: the setup looks through everything once more (a few minutes, the old game file is still there). mod: because a mod has changed files of the game; the page says so.</summary>
-    public static void Anew(bool mod = false)
+    public static void Anew(bool mod = false) => NotDone(mod ? "mod" : null);
+    static void NotDone(string? why)
     {
-        if (WasDone && JsonNode.Parse(File.ReadAllText(DoneFile)) is JsonObject o) { o["id"] = ""; if (mod) o["why"] = "mod"; SafeFile.Write(DoneFile, Encoding.UTF8.GetBytes(o.ToJsonString())); }
+        if (WasDone && JsonNode.Parse(File.ReadAllText(DoneFile)) is JsonObject o) { o["id"] = ""; if (why != null) o["why"] = why; SafeFile.Write(DoneFile, Encoding.UTF8.GetBytes(o.ToJsonString())); }
     }
+
+    // ---------------- the game's code is damaged ----------------
+    static string UnitsDir => Path.Combine(Paths.Root, "setup", "units");
+    static readonly Regex unit = new("^[0-9a-f]{32}$"), part = new(@"^(lib.+-u\.rlib|.+\.obj)$");      // setup_player.py, compile: <key>\lib<name>-u.rlib or <key>\<name>.obj
+
+    /// <summary>The game's code on this PC is damaged, or most likely so (StartTrouble.cs, "code"): the file goes, and with it the parts it was put together from (a damaged part would only be built in again), and the setup makes all of it
+    /// anew from the copy of his disc. Null: it runs. Else why not, and then the game's code is where it was. Nothing goes but what setup_player.py has made itself, by its names.</summary>
+    public static string? Rebuild()
+    {
+        const string Same = " Nothing was changed.";
+        lock (gate)
+        {
+            if (proc is { HasExited: false }) return "The setup is running already.";
+            if (NotNow() is { } no) return no;
+            if (GameLauncher.RunningGamePid() != 0) return "Twisted Metal is running. Close it first.";
+            if (Id.Length == 0 || !File.Exists(Path.Combine(Paths.Root, "engine", "maker.exe"))) return Lacks;
+            var disc = LastDisc ?? Paths.VfsRoot;
+            if (Source(disc) != Paths.VfsRoot || !CopyWhole())
+                return "The game\u2019s code is made from the copy of your disc, and files of that copy are missing. Nothing was changed. To set the game up again from your disc, delete the folder \u201cgame\u201d in Calypso\u2019s folder, then open Calypso again. Your saves and settings are not in it.";
+            try
+            {
+                var parts = Parts(); var ours = parts.Append(new FileInfo(CodeFile)).Where(f => f.Exists).ToList();
+                if (Free() + ours.Sum(f => f.Length) < 2L << 30) return "Building it takes 2 GB of free room on this drive for a while. Make some room, then try again." + Same;      // (setup_player.py, copy_disc asks for the same)
+                if (ours.Any(f => !Mine(f.FullName))) return "Another program holds the game\u2019s code, often a virus scanner. Wait a moment or restart the PC, then try again." + Same;
+                foreach (var f in parts) f.Delete();      // the parts first: cut off in between, the damaged file is still seen as damaged, and nothing is made of the old parts
+                foreach (var d in parts.Select(f => f.DirectoryName!).Distinct()) if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d);
+                File.Delete(Path.Combine(UnitsDir, "again")); File.Delete(CodeFile);
+                Log.Write("setup: the game's code is made again, " + parts.Count + " parts are gone"); NotDone("code");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                Log.Write("setup, the code again: " + e.Message); if (File.Exists(CodeFile)) return "Another program is in the way. Restart the PC, then try again.";      // (gone: the setup has all it needs)
+            }
+            return Start(disc);
+        }
+    }
+    static List<FileInfo> Parts() => !Directory.Exists(UnitsDir) ? new() : Directory.GetDirectories(UnitsDir).Where(d => unit.IsMatch(Path.GetFileName(d)) && !Links.Is(d)).SelectMany(d => new DirectoryInfo(d).GetFiles()).Where(f => part.IsMatch(f.Name)).ToList();
+    /// <summary>Nobody else has it open. (A virus scanner looks at a file for a moment.)</summary>
+    static bool Mine(string file)
+    {
+        for (int i = 0; ; i++)
+            try { using var f = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return true; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 5) { Log.Write("setup: " + e.Message); return false; } Thread.Sleep(200); }
+    }
+    /// <summary>Every file that was copied from his disc is there and as long as it was (setup_player.py, wrong_disc).</summary>
+    static bool CopyWhole()
+    {
+        try
+        {
+            var all = new Dictionary<string, string>(StringComparer.Ordinal); foreach (var w in File.ReadAllLines(DiscList).Select(l => l.Split('\t'))) if (w.Length == 2) all[w[0]] = w[1];
+            var bad = all.Where(f => new FileInfo(Path.Combine(Paths.VfsRoot, Os.Native(f.Key))) is not { Exists: true } i || i.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) != f.Value).Select(f => f.Key).ToList();
+            if (bad.Count > 0) Log.Write("setup: " + bad.Count + " files of the disc are not there, " + bad[0] + " is one of them"); return all.Count > 0 && bad.Count == 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("setup: " + e.Message); return false; }
+    }
+    static long Free() => long.TryParse(Environment.GetEnvironmentVariable("CALYPSO_FREE_MB"), out var made) ? made * 1_000_000 : Os.Drive(Paths.Root).AvailableFreeSpace;
 
     public static bool Running { get { lock (gate) return proc is { HasExited: false }; } }
 
@@ -110,8 +169,8 @@ public static class PlayerSetup
         if (!p.WaitForExit(60000)) p.Kill(true);
         try
         {
-            var o = JsonNode.Parse(line)!.AsObject(); var drive = Os.Drive(Paths.Root);
-            o["free"] = long.TryParse(Environment.GetEnvironmentVariable("CALYPSO_FREE_MB"), out var made) ? made * 1_000_000 : drive.AvailableFreeSpace; o["home"] = Paths.Root; if (Os.Linux && (string?)o["path"] is { } at) o["path"] = Os.Back(at);
+            var o = JsonNode.Parse(line)!.AsObject();
+            o["free"] = Free(); o["home"] = Paths.Root; if (Os.Linux && (string?)o["path"] is { } at) o["path"] = Os.Back(at);
             if (o["needKey"] == null && o["ok"]?.GetValue<bool>() != true) key = null;
             return o;
         }
@@ -131,16 +190,19 @@ public static class PlayerSetup
     /// <summary>The disc he chose last time (null: none yet): the setup carries on with it.</summary>
     public static string? LastDisc { get { var d = Text(StateFile, "disc"); return d.Length > 0 ? d : null; } }
 
+    /// <summary>Why the setup cannot start now, whatever it is for. Null: it can.</summary>
+    static string? NotNow() => GameLauncher.Closed ? "One moment: Calypso is being updated." : ModProgram.Now is { } guest ? guest.Name + " runs. Close it first." : !File.Exists(Path.Combine(Kit, "python", "python.exe")) ? Lacks : null;
+    const string Lacks = "Parts of Calypso are missing. Unzip it again over this folder.";
+
     /// <summary>Starts it or goes on. Null, or why not.</summary>
     public static string? Start(string? path)
     {
         lock (gate)
         {
             if (proc is { HasExited: false }) return null;
-            if (GameLauncher.Closed) return "One moment: Calypso is being updated."; if (ModProgram.Now is { } guest) return guest.Name + " runs. Close it first.";
+            if (NotNow() is { } no) return no;
             path ??= LastDisc;
             if (path == null) return "Show Calypso your disc first.";
-            if (!File.Exists(Path.Combine(Kit, "python", "python.exe"))) return "Parts of Calypso are missing. Unzip it again over this folder.";
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!); Directory.CreateDirectory(Path.GetDirectoryName(LogFile)!);
@@ -218,14 +280,14 @@ public static class PlayerSetup
         }
     }
 
-    /// <summary>For the page: {player, running, paused, done, again (the game of the Calypso before is here: no disc needed), cars (only its new cars are missing), mod (a mod has changed files of the game), lost (some of them came from his disc: it is needed once more), here (the disc he showed last is still where it was), disc, lanes{disc|update|build|last{done, total, text}}, left, note, stop{code, head, text}}</summary>
+    /// <summary>For the page: {player, running, paused, done, again (the game of the Calypso before is here: no disc needed), cars (only its new cars are missing), mod (a mod has changed files of the game), code (its code was damaged and is made again), lost (some of them came from his disc: it is needed once more), here (the disc he showed last is still where it was), disc, lanes{disc|update|build|last{done, total, text}}, left, note, stop{code, head, text}}</summary>
     public static JsonObject Status()
     {
         bool done = Done, only = OnlyCars;
         lock (gate)
             return new JsonObject
             {
-                ["player"] = true, ["running"] = proc is { HasExited: false }, ["paused"] = paused, ["done"] = done, ["again"] = !done && LastDisc is { } d && Source(d) != d, ["cars"] = only, ["mod"] = !done && Text(DoneFile, "why") == "mod", ["lost"] = !done && WasDone && NeedsDisc, ["here"] = LastDisc is { } l && (File.Exists(l) || Directory.Exists(l)), ["disc"] = LastDisc, ["lanes"] = lanes.DeepClone(), ["left"] = left, ["note"] = note,
+                ["player"] = true, ["running"] = proc is { HasExited: false }, ["paused"] = paused, ["done"] = done, ["again"] = !done && LastDisc is { } d && Source(d) != d, ["cars"] = only, ["mod"] = !done && Text(DoneFile, "why") == "mod", ["code"] = !done && Text(DoneFile, "why") == "code", ["lost"] = !done && WasDone && NeedsDisc, ["here"] = LastDisc is { } l && (File.Exists(l) || Directory.Exists(l)), ["disc"] = LastDisc, ["lanes"] = lanes.DeepClone(), ["left"] = left, ["note"] = note,
                 ["stop"] = stop?.DeepClone(), ["failed"] = stop != null, ["lines"] = new JsonArray(),
             };
     }

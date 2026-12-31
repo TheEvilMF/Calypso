@@ -1222,13 +1222,14 @@ static u8 pad_xinput_stick_to_u8(short raw, short deadzone)
 /* XInputGetState on a slot with nothing plugged in costs about 140 us (2 us on
  * a connected one), and the backend is polled at least once a frame: three
  * empty slots beside one pad were 0.6 ms of every frame on God of War HD's
- * main thread. An empty slot is looked at again once a second, which is how
- * soon a pad plugged in there is seen; the slots are staggered so one poll
- * never pays for all of them. */
+ * main thread, and with the driver of some device in between it can be far
+ * more. So a thread of its own looks at the empty slots, one after the other,
+ * each once a second (which is how soon a pad plugged in there is seen); the
+ * title's thread asks only the slots somebody is in. */
 #define PAD_EMPTY_RECHECK_MS 1000
 #define PAD_XI_SLOTS 4
 #define PAD_CONTROLLERS (PAD_XI_SLOTS + PAD_HID_SLOTS)      /* XInput's, then pad_hid.c's */
-static unsigned long long s_pad_empty_until[PAD_XI_SLOTS];
+static volatile LONG s_pad_there;                /* a bit for each slot somebody is in */
 static int s_port_kind[PAD_MAX_HOST_PORTS];      /* PAD_KIND_*: whose controller the port has */
 static int s_port_dev[PAD_MAX_HOST_PORTS];       /* which controller that is, + 1 (0 = none) */
 static int s_port_motion[PAD_MAX_HOST_PORTS];    /* 1 = its controller has motion sensors: a flick of it is the turbo dash */
@@ -1437,6 +1438,17 @@ static void pad_one_each(const XINPUT_GAMEPAD* gp, u8* kind, unsigned long long 
         if (own < 0 || own > at) { if (own >= 0) s_port_dev[own] = 0; s_port_dev[at] = copy_of[c]; } }
 }
 
+static void pad_look_once(int i)
+{
+    XINPUT_STATE state; memset(&state, 0, sizeof(state));
+    if (!(s_pad_there >> i & 1) && p_xi_get_state && p_xi_get_state((DWORD)i, &state) == ERROR_SUCCESS) InterlockedOr(&s_pad_there, 1L << i);
+}
+static DWORD WINAPI pad_look_thread(LPVOID p)
+{
+    (void)p; for (int i = 0; i < PAD_XI_SLOTS; i++) pad_look_once(i);
+    for (int i = 0;; i = (i + 1) % PAD_XI_SLOTS) { Sleep(PAD_EMPTY_RECHECK_MS / PAD_XI_SLOTS); pad_look_once(i); }
+}
+
 /* Every controller of the PC, then the ports (pad_ports_give). They count only while our window is in front, as the keyboard does. */
 static void pad_poll_xinput(void)
 {
@@ -1446,15 +1458,14 @@ static void pad_poll_xinput(void)
     static u8 touched[PAD_HID_SLOTS]; u8 battery[PAD_HID_SLOTS] = {0}, cable[PAD_HID_SLOTS] = {0}, pressed[PAD_HID_SLOTS] = {0};
     for (int i = 0; i < PAD_XI_SLOTS; i++) {
         if (i < 2 && pad_fake_pad(i, NULL)) { if (pad_fake_pad(i, &gp[i])) kind[i] = PAD_KIND_XBOX; continue; }
-        if (s_pad_empty_until[i] && now < s_pad_empty_until[i]) continue;
+        if (!(s_pad_there >> i & 1)) continue;
         XINPUT_STATE state;
         memset(&state, 0, sizeof(state));
         if (!p_xi_get_state || p_xi_get_state((DWORD)i, &state) != ERROR_SUCCESS) {
-            s_pad_empty_until[i] = now + PAD_EMPTY_RECHECK_MS
-                                 + (unsigned long long)i * (PAD_EMPTY_RECHECK_MS / PAD_XI_SLOTS);
+            InterlockedAnd(&s_pad_there, ~(1L << i));
             continue;
         }
-        s_pad_empty_until[i] = 0; kind[i] = PAD_KIND_XBOX; gp[i] = state.Gamepad;
+        kind[i] = PAD_KIND_XBOX; gp[i] = state.Gamepad;
     }
     for (int k = 0; k < PAD_HID_SLOTS; k++) {
         const int c = PAD_XI_SLOTS + k; pad_hid_state h; int kd = 0;
@@ -1573,7 +1584,7 @@ int cellPad_controllers(void) { int n = 0; for (int p = 0; p < PAD_MAX_HOST_PORT
 static void pad_init_backend(void)
 {
     /* XInput needs no explicit init, only the run-time load of the DLL */
-    pad_xinput_load();
+    { static volatile LONG once; if (pad_xinput_load() && !InterlockedExchange(&once, 1)) { HANDLE t = CreateThread(NULL, 0, pad_look_thread, NULL, 0, NULL); if (t) CloseHandle(t); } }
     pad_hid_start();
 }
 

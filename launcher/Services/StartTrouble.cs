@@ -82,7 +82,7 @@ public static class StartTrouble
     static string? report;
 
     /// <summary>Why a game ended that should not have. Null: all is well, or nobody knows more than that it ended.
-    /// {head, text, late (it was up before), careful (it was the careful way already), can (the careful way may help), deed ("folder", "anew" or none),
+    /// {head, text, late (it was up before), careful (it was the careful way already), can (the careful way may help), deed ("folder", "anew", "code" or none),
     /// mods (one was on, and the game never came to its first picture: a start without them is offered)}</summary>
     public static JsonObject? Why(int code, TimeSpan ran, bool careful, bool byHim, bool mods = false)
     {
@@ -90,12 +90,15 @@ public static class StartTrouble
         bool late = s.Picture || careful && s.Up && ran.TotalSeconds > 60;
         var out_ = stop.Matches(Read(Paths.OutLog, 8192, true)).LastOrDefault()?.Groups[1].Value ?? "";
         var (head, text, deed, can) = Find(unchecked((uint)code), s, late, out_); if (head == null) return null;
-        Last = new JsonObject { ["head"] = head, ["text"] = text, ["late"] = late, ["careful"] = careful, ["can"] = can && !careful, ["deed"] = deed, ["mods"] = mods && !late };
+        Last = new JsonObject { ["head"] = head, ["text"] = text, ["late"] = late, ["careful"] = careful, ["can"] = can && !careful, ["deed"] = deed, ["mods"] = mods && !late && !(deed == "code" && s.Said.Length > 0) };
         report = Report("ended with 0x" + unchecked((uint)code).ToString("X8") + " after " + Sec(ran) + (careful ? ", the careful way" : ""), s);
         Log.Write("trouble: " + head + (deed != "" ? " (" + deed + ")" : "")); return (JsonObject)Last.DeepClone();
     }
 
     const string Send = " If it stays like this, copy the report and send it to us.", Try = "Try the careful way: a small window, and nothing that a graphics card or a desktop may stumble over.";
+    /// <summary>The setup of this Calypso can make the game's code again (PlayerSetup.Rebuild).</summary>
+    static bool Rebuilds => Paths.Player && PlayerSetup.WasDone;
+    const string Building = "It takes 10 to 30 minutes, without your disc, and you can use the PC meanwhile. Your saves and settings stay.", Memory = " If this comes back afterwards, the memory of this PC should be tested.";
     static (string? Head, string Text, string Deed, bool Can) Find(uint code, Seen s, bool late, string stopped)
     {
         if (s.Said.Length > 0)      // the game has said it itself
@@ -104,6 +107,7 @@ public static class StartTrouble
             if (s.Said.StartsWith("NO WINDOW", StringComparison.Ordinal)) return ("Your desktop gave the game no window", "Log out of your desktop and in again, or restart the PC. Then press Play once more." + (Os.Linux ? " If HDR is on in Calypso, switch it off." : "") + Send, "", true);
             if (s.Said.Contains("GRAPHICS CARD", StringComparison.Ordinal)) return OldDriver() is { } old ? ("Your graphics driver may be too old", old, "", true) : (Low(s.Said), Flat(s.Text), "", true);
             if (s.Said.Contains("PROGRAM IS MISSING", StringComparison.Ordinal) || s.Said.Contains("ANOTHER VERSION", StringComparison.Ordinal)) return (Low(s.Said), folder, "folder", false);
+            if (s.Said.Contains("CODE IS MISSING", StringComparison.Ordinal) && Rebuilds) return (Low(s.Said), "Calypso can build it again. " + Building + Memory, "code", false);      // (tm_gamefile.cpp: it promises that Calypso puts this right)
             return (Low(s.Said), Flat(s.Text), "", false);
         }
         if (stopped.Length > 0) return ("Twisted Metal had to stop", stopped, "", true);
@@ -120,6 +124,7 @@ public static class StartTrouble
             case 0 when s.Opened: return ("Twisted Metal ended while it was starting", Try + Send, "", true);      // (its start screen was there, its own picture never came, and he did not close it)
             case 0: return s.Window ? (null, "", "", false) : ("Twisted Metal ended without a window", Try + Send, "", true);
             case 137 or 143 or 0x40010004 or 0xC000013A: return late ? (null, "", "", false) : ("Something ended Twisted Metal", "It was ended from outside while it was starting. Often the memory is full: close other programs, then play again." + Send, "", true);
+            case 0xC000001D when Rebuilds: return ("Twisted Metal stopped unexpectedly", "A part of the game\u2019s code on this PC is most likely damaged. Calypso can build it again. " + Building + Memory, "code", true);      // (illegal instruction: every start compares the file's checksum, but a part can be damaged before that is made)
             case 0x887A0005 or 0x887A0006 or 0x887A0007 or 0x887A0020: return ("The graphics driver stopped", "The driver was reset while the game ran. A newer driver may help. " + Try, "", true);
         }
         if (late) return ("Twisted Metal stopped unexpectedly", "Your settings stay as they are. Copy the report and send it to us: it says what the game did last.", "", true);

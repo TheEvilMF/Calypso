@@ -20,6 +20,7 @@
 
 /* Hoisted: code below was added above the original include block, so these
  * have to be visible from here rather than 160 lines further down. */
+#include <chrono>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2956,6 +2957,15 @@ extern "C" void ps3_indirect_call(ppu_context* ctx)
     }
 }
 
+/* A CALL TO NOWHERE (the address is no function: a damaged or an unmade object). While a title is being brought up it is a fault to look for: it does nothing, r3 keeps the first argument, and
+ * the same address 2,000 times in a row ends the run. In a match that was wrong twice: titles go through their lists with `do p = object->next(object, p); while (p)`, so an unchanged r3 made one
+ * broken object an endless loop, and the guard then threw the player out (nine of one room within three seconds).
+ * A port sets g_ps3_picture_count (how many pictures the title has asked for so far). Then such a call gives back 0, "nothing more", and the game goes on without the broken thing; the port may do
+ * what a caller needs beyond that (g_ps3_nowhere: ctx->lr says who called). The run ends only when no picture has come for 20 s while it is called and called. */
+extern "C" { uint32_t (*g_ps3_picture_count)(void) = nullptr; void (*g_ps3_nowhere)(ppu_context*) = nullptr; }
+struct ps3_nowhere { ppu_context* ctx; ~ps3_nowhere() { if (!g_ps3_picture_count) return; if (g_ps3_nowhere) g_ps3_nowhere(ctx); ctx->gpr[3] = 0; } };
+static uint64_t ps3_stuck_ms(void) { return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
 static void ps3_indirect_call_impl(ppu_context* ctx)
 {
     g_active_ctx = ctx;
@@ -3159,6 +3169,7 @@ static void ps3_indirect_call_impl(ppu_context* ctx)
             }
         }
         if (addr == 0) {
+        const ps3_nowhere out{ ctx };
         /* Returning silently leaves r3 HOLDING THE FIRST ARGUMENT, so the guest
          * reads its own input back as the return value and reports a nonsense
          * error code. Tokyo Jungle: cellAudioSetNotifyEventQueue(key=0x23A0)
@@ -3309,10 +3320,11 @@ static void ps3_indirect_call_impl(ppu_context* ctx)
                 for(int i=0;i<fr;i++) p+=snprintf(ln+p,sizeof(ln)-p," %llX",(unsigned long long)((char*)bt[i]-mb));
                 fprintf(stderr,"%s\n",ln); } }
 #endif
-            ctx->gpr[3] = 0;
+            const ps3_nowhere out{ ctx }; ctx->gpr[3] = 0;
             return;
         }
     }
+    const ps3_nowhere out{ ctx };
     /* Stuck-loop guard: a divergence (e.g. an object with a null function
      * pointer) can make the game spin on the same unresolved target forever.
      * Detect a long run of identical unresolved targets and bail so the run
@@ -3321,8 +3333,20 @@ static void ps3_indirect_call_impl(ppu_context* ctx)
     static uint32_t stuckmax = 0; if (!stuckmax) { const char* e=getenv("PPU_STUCKMAX"); stuckmax = e?(uint32_t)strtoul(e,0,0):2000u; }
     uint32_t cur = (uint32_t)ctx->ctr;
     if (cur == last) {
-        if (++streak == stuckmax) {
-            fprintf(stderr, "[ppu] FATAL: stuck calling 0x%08X (%u times) -- aborting run\n", cur, streak);
+        static uint64_t s_since; static uint32_t s_pictures;
+        const uint32_t times = ++streak;
+        if (times > stuckmax) {
+            /* over only when no picture has come for 20 s while it is called and called. */
+            if ((times & 1023u) == 0 && g_ps3_picture_count) {
+                const uint32_t p = g_ps3_picture_count(); const uint64_t t = ps3_stuck_ms();
+                if (p != s_pictures) { s_pictures = p; s_since = t; }
+                else if (t - s_since > 20000u) { fprintf(stderr, "[ppu] FATAL: stuck calling 0x%08X (%u times), no picture for 20 s -- aborting run\n", cur, times); fflush(stderr); exit(3); }
+            }
+            return;
+        }
+        if (times == stuckmax) {
+            fprintf(stderr, "[ppu] %sstuck calling 0x%08X (%u times)%s\n", g_ps3_picture_count ? "" : "FATAL: ", cur, times, g_ps3_picture_count ? ": it is left out, the game goes on" : " -- aborting run");
+            if (g_ps3_picture_count) { s_pictures = g_ps3_picture_count(); s_since = ps3_stuck_ms(); }
             /* The target alone rarely says why. Dump the descriptor the guest
              * dereferenced (r9/r11/r12 are where the ELFv1 idiom keeps it) and
              * the words at the target, so a garbage OPD is distinguishable from
@@ -3341,11 +3365,12 @@ static void ps3_indirect_call_impl(ppu_context* ctx)
                     (uint32_t)ctx->gpr[3], (uint32_t)ctx->gpr[31]);
             ppu_log_host_chain("stuck-caller");
             ppu_dump_guest_stack(ctx, "stuck-caller");
-            fflush(stderr); exit(3);
+            fflush(stderr); if (!g_ps3_picture_count) exit(3);
         }
         return;   /* don't spam the log on a tight retry loop */
     }
     last = cur; streak = 0;
+    static int s_lines = 0; if (g_ps3_picture_count && !PS3_LOG_FIRST(s_lines, 400)) return;      /* two such targets in turn: a line for each call would fill the disk */
     fprintf(stderr, "[ppu] unresolved indirect call -> 0x%08X (tid=%llu lr=0x%08X)\n",
             (uint32_t)ctx->ctr, (unsigned long long)ctx->thread_id, (uint32_t)ctx->lr);
     /* With no NID table the very first one of these is the expected outcome
