@@ -20,7 +20,7 @@
 namespace {
 constexpr uint32_t SLAM = 4, V_ANIMATOR = 0x5064u, V_STATE = 0x8Cu;
 struct Player { int clip; uint32_t at; };
-constexpr Player PLAYERS[] = { { 24, 0x458u }, { 227, 0x50Cu }, { 228, 0x520u }, { 74, 0x1ECu } };      /* Mr. Slam: only the first, ever, see above. Minion: all three at once, each moves joints of its own (turret, barrels, recoil). 74 is the title's own place for the shotgun's clip (seat and lid), used for the remote bomb, too (tm_newcars_crew.cpp) */
+constexpr Player PLAYERS[] = { { 24, 0x458u }, { 227, 0x50Cu }, { 228, 0x520u }, { 74, 0x1ECu }, { 51, 0x20u }, { 52, 0x34u }, { 53, 0x48u }, { 54, 0x5Cu } };      /* Mr. Slam: only the first, ever, see above. Minion: all three at once, each moves joints of its own (turret, barrels, recoil). 74 is the title's own place for the shotgun's clip (seat and lid), used for the remote bomb, too (tm_newcars_crew.cpp). 51 to 54: the title's own places for fire, homing, power, napalm: Thumper's trunk opens by them for his towers */
 
 bool play(ppu_context* ctx, uint32_t v, int clip, float phase)
 {

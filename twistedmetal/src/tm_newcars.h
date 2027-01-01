@@ -85,7 +85,7 @@ bool tm_newcar_file(const std::string& key);             /* a file of our cars o
 void tm_newcar_special_start(void);
 void tm_newcar_special_frame(void);
 uint32_t tm_newcar_heard(uint32_t record, uint32_t bits);      /* tm_newcars_special.cpp: message 0x04 says a computer driver's car with five bits */
-bool tm_newcar_clip(ppu_context* ctx, uint32_t vehicle, int clip, float place);      /* tm_newcars_loader.cpp: clip 24, 74, 227 or 228 stands at this place, 0..1, this frame */
+bool tm_newcar_clip(ppu_context* ctx, uint32_t vehicle, int clip, float place);      /* tm_newcars_loader.cpp: clip 24, 51 to 54, 74, 227 or 228 stands at this place, 0..1, this frame */
 void tm_newcar_middle(ppu_context* ctx, uint32_t vehicle, float rear = .5f);      /* the same: springs of a pair of wheels between the first and the last axle, clips 41 and 42; each frame. rear: so much of the way to the last axle */
 void tm_newcar_loader(ppu_context* ctx, uint32_t vehicle, float seconds, int clip, float phase);      /* tm_newcars_loader.cpp: Mr. Slam's boom and bucket, each frame; clip 0 = the driving pose */
 /* The game's texts (35AE68, tm_newcars_menu.cpp): a text of our own for (set, number), "notrans" or "trans". Other groups add theirs with the same call. The text stays ours: it is copied into the game's memory once. */

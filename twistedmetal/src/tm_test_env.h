@@ -17,6 +17,7 @@ inline void tm_test_env_shut()
     for (char** e = _environ; e && *e; e++) {
         const char* const q = strchr(*e, '='); if (!q || q == *e) continue; std::string k(*e, (size_t)(q - *e)); for (char& c : k) c = (char)(c >= 'a' && c <= 'z' ? c - 32 : c);
         const auto ends = [&](const char* s) { const size_t n = strlen(s); return k.size() > n && !k.compare(k.size() - n, n, s); };
+        if (k == "LD_ICE") gone.push_back(k);      /* 0: no Popsicle in the picture */
         if (k == "LD_FIVE" || k == "LD_PIZZA" || k == "LD_EVIL_SHADER" || k == "LD_EVIL_SHADERS" || (!k.compare(0, 3, "LD_") && (ends("_TEST") || ends("_HLSL")) && k != "LD_WINE_HLSL")) gone.push_back(k); }
     for (const std::string& k : gone) { _putenv_s(k.c_str(), ""); fprintf(stderr, "[calypso] %s is a switch of our own tests: it does nothing here\n", k.c_str()); }
 }

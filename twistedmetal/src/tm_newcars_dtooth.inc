@@ -3,19 +3,19 @@
  *   Flaming Headbutt   the clown's head on his roof tears itself off, swells, rises on its burning hair, turns round to its own driver and laughs at him; laughing it flies away backwards, whirls round and strikes its prey three times: from above, again
  *                      from above, and flat along the road, face first; each time a column of fire, and between the blows it turns round and laughs again (from behind the truck one saw only the flames of its hair, 12-29; the prey's own view looks the same
  *                      way). Then it flies home, at its driver's face, whirls round, lands crooked and snaps straight. Meanwhile his neck burns, and he drives, shoots and rams on.
- *   Last Laugh         (alternate) the hatches at his sides bang open and serve five burning heads, left and right in turn. Each swells up beside the truck, turns its face to whoever looks (every PC its own view) and laughs at him, the fifth over the roof,
- *                      in the middle of his picture; then it leaps in a high arc over the road, trailing pink smoke, comes down inside the ring that its driver has seen before he fired (dkt_goal, 12-30), bounces on in it, off walls and off each other's blasts, bursts on a car, and lies
- *                      down face up after three bounces: the nose blinks three times, a pink ring on the road with it, it swells, it bursts. One sets off the next. To the rear: they drop out of the back doors as a trap.
+ *   Popsicle           (alternate, and to the rear) the hatches at his sides bang open and two fat ropes of black ice cream with pink swirls shoot out, outwards, up, and wind round each other before they come down on the nearest enemy, up to 185 ft away.
+ *                      It climbs over his car and freezes: he sits in a giant popsicle, half see-through, with a bite out of one corner and the stick out of the top, slides on like a block of ice and cannot steer; pressing buttons breaks him out sooner.
+ *                      Anybody who rams it with 20 mph or more smashes it: the car is thrown, 20 + 50 points. Nobody does: after 3.5 s it cracks by itself, 20 + 10. Then nobody can freeze him for 2 s. All points are Dark Tooth's.
  *   His hair           six jets of fire behind the temples, always: on the roof and in flight.
- * WHO DECIDES. The PC of the driver: whom the head follows, and where it comes down: he fixes the spot DKT_DIVE seconds before every blow and says so (DKT_BLOW), so on every PC it falls that long after the word, on the same spot; where a bomb
- * bursts (DKT_FACE). The PC of the victim: whether he stands there and what he loses, by the place of his own car: every PC works that out for all cars, and the one that drives the car counts. All else (the ways, the bounces) every PC works out by its
- * own clock from the moment it was told; a word that never comes is made up for: the head goes home, a bomb bursts by itself.
+ * WHO DECIDES. The PC of the driver: whom the head follows, and where it comes down: he fixes the spot DKT_DIVE seconds before every blow and says so (DKT_BLOW), so on every PC it falls that long after the word, on the same spot.
+ * The PC of the victim: whether he stands there and what he loses, by the place of his own car: every PC works that out for all cars, and the one that drives the car counts; also whether the ropes meet him, whether he freezes, who rams the popsicle. All else every PC works out by its
+ * own clock from the moment it was told; a word that never comes is made up for: the head goes home.
  * Escape: the head aims by how its prey drove a moment ago (DKT_LAGS): who drives straight on is hit in full, who turns hard, brakes or takes his turbo gets the edge or nothing. The shield holds.
  * Everything goes by time, never by picture. Sizes come from the owner's model (a tool of ours) by the scale of cars_lore.md, 3.80 ft to its metre: DKT_PIN to DKT_DOORS below, in one place. */
 constexpr bool DKT_READY = true;       /* true when it can be played: until then he fires his lender's special and nothing in here runs but on, draw and gone. To try the unfinished one: TM_NEWCAR_READY=1 for every program of the test */
-constexpr const char *DKT_MAIN = "Flaming Headbutt", *DKT_ALT = "Last Laugh";      /* the line that names a hit */
+constexpr const char *DKT_MAIN = "Flaming Headbutt", *DKT_ALT = "Popsicle";      /* the line that names a hit */
 enum { DKT_HEAD = 0x17 /* the head wakes and leaves; word: his prey (handle), or 0 */, DKT_BLOW = 0x18 /* it dives at the place; word: number 0 to 2 << 10 | its prey + 1, 0 = nobody */, DKT_HOME = 0x19 /* it flies home */,
-       DKT_SERVE = 0x1A /* the bombs come out for the ring at the place; word: 1 << 11 to the rear | the way they go, 256 to the full turn */, DKT_FACE = 0x1B /* one of them bursts at the place; word: number << 8 | victim + 1, 0 = nobody */ };
+       DKT_SPRAY = 0x1A /* both ropes leave for the place; word: 1 << 11 to the rear | its prey + 1, 0 = nobody */ };
 /* ---- his body: the car's space, feet, x to his right, y ahead, z up, the road at -3.5 ---- */
 constexpr V3 DKT_PIN{ 0, 13.57f, 16.89f } /* the middle of the head */, DKT_JET[3] = { { 4.4f, -4.1f, -1.35f }, { 5.15f, -4.9f, .6f }, { 5.35f, -4.1f, 2.36f } } /* the outlets behind the right temple, from the middle of the head; the left ones are their mirror */,
              DKT_NECK{ 0, 13.2f, 13.1f } /* where he burns without it */, DKT_PIPE{ 2.4f, 11.4f, 13.1f } /* the torn pipes, right and left */, DKT_EYES{ 0, 5.4f, 1.6f } /* before the head's face */,
@@ -26,23 +26,18 @@ constexpr float DKT_WAKES = .40f, DKT_RISES = .34f, DKT_STARES = .26f, DKT_DIVE 
                 DKT_HIGH = 5.5f /* it rises over the roof: higher, and its crown is out of its driver's picture */, DKT_ABOVE = 21 /* over its prey */, DKT_LOW = 28 /* a ceiling lower than that over the road: it stays on the road */, DKT_ALONG = 58 /* the third starts so far away */, DKT_REACH = 260, DKT_CONE = .5f, DKT_NEXT = 95 /* its prey is gone: the next one within that */,
                 DKT_GIANT = 1.55f /* so much larger is it while it is away: at 110 ft it was a small flame behind the name (seen 12-29) */, DKT_CLOSER = 1.5f /* seconds: its driver's view goes nearer from the first blow on, the way there and home again included */, DKT_SETTLE = .45f /* .. of them the way home */,
                 DKT_LAGS = .42f, DKT_AHEAD[3] = { 60, 110, 160 } /* nobody there */, DKT_DMG[3] = { 24, 24, 27 }, DKT_BY = 8, DKT_FULL = 3.5f /* from the spot to his side: a full hit */, DKT_EDGE = 12, DKT_TALL = 14, DKT_THROWS[2] = { 52, 50 } /* the third: along the road, up */;
-/* ---- the bombs ---- */
-constexpr int DKT_BOMBS = 5, DKT_ALL = 40 /* eight trucks at the same time */, DKT_BURN = 25 /* so many burn on one PC, so many leave smoke: the program has 128 places for fires in all */, DKT_SMOKE = 15;
-constexpr float DKT_FIRST = .22f, DKT_EVERY = .17f, DKT_POPS = .15f /* from the hatch to its place beside him */, DKT_SHOWS = .48f /* until it leaps */, DKT_ON_THE_DOT = .12f /* on its place nobody is met before that */,
-                DKT_FALLS = 92, DKT_BALL = 3 /* half its size */, DKT_MEETS = 2.2f /* who comes so near is met: hardly more than when they were small */, DKT_GROWN = 2.5f /* the small head of his file is 2.6 ft wide: from behind the truck nobody saw that (seen 12-29) */, DKT_LIES = 3 /* seconds, or three bounces */, DKT_BLINKS = 1.2f, DKT_FACE_DMG = 14, DKT_FACE_BY = 6, DKT_FACE_FULL = 4, DKT_FACE_EDGE = 18, DKT_CHAIN = 22 /* one lights the next */, DKT_FUSE = .13f, DKT_STEP = 1 / 120.f, DKT_TUMBLE = 470 /* degrees a second: faster, and nobody sees that it has a face */;
-/* Where each of the five laughs (the car's space, x away from its side; the last one in the middle, over the roof). */
-/* THE RING. Its middle is fixed as he fires and goes with the word, so it lies on the same spot on every PC. All five first bounces lie in it: four in a square, the last one in the middle. Nobody who stands in it is further than 17.1 ft from one of them, and a burst reaches 18. */
-constexpr float DKT_RING = 24, DKT_OUT = 10.6f /* across and along, of the four: 15 ft from the middle */, DKT_DOWN[2] = { 1.56f, .95f } /* from the word to the first bounce of the first one, forward (and 1 s more for each 350 ft) and to the rear */, DKT_ROLL[2] = { .08f, .06f } /* the next one so much later: all five together, or who drives has gone through before the last */,
-                DKT_WIDEST = 150 /* its middle lies at most so far before the place where he will be then: as far as they flew before */, DKT_EMPTY = 92 /* nobody there: so far ahead, or 45 before that place */, DKT_BEHIND = 44, DKT_GLIDES = 9 /* 1/s: how it follows */;
-struct DktLand { float across, on; }; constexpr DktLand DKT_BEATS[DKT_BOMBS] = { { -DKT_OUT, -DKT_OUT }, { DKT_OUT, -DKT_OUT }, { -DKT_OUT, DKT_OUT }, { DKT_OUT, DKT_OUT }, { 0, 0 } };      /* in the way they go; the even ones leave to the left */
-constexpr V3 DKT_SPOTS[DKT_BOMBS] = { { 17, -9, 14 }, { 17, -9, 14 }, { 15, -3, 21 }, { 15, -3, 21 }, { 0, -13, 25 } };
+/* ---- the popsicle ---- */
+constexpr float DKI_REACH = 185, DKI_BACK = 130 /* to the rear */, DKI_EMPTY = 95 /* nobody there: so far */, DKI_OPENS = .09f /* the hatches */, DKI_POURS = .58f /* so long it comes out */, DKI_FAST = 200 /* ft/s */, DKI_HOMES = 26 /* ft/s that it can be off */, DKI_THICK = 2.0f /* half a rope's width, ft */, DKI_MEETS = 2.6f /* so near to a car it touches him */,
+                DKI_COVERS = .42f /* until it has climbed over him */, DKI_TURNS = .62f /* until that is ice */, DKI_LASTS = 3.5f, DKI_WARNS = .8f /* it cracks so long before it breaks */, DKI_AGAIN = 2, DKI_RAM = 29.3f /* 20 mph */, DKI_SLIDES = .42f /* 1/s: what the road takes of his speed */, DKI_LIFT = 27, DKI_MELTS = 4.2f /* a heap on the road */,
+                DKI_COLD = 20, DKI_SMASH = 50, DKI_CRACKS = 10 /* points */;
+constexpr uint32_t V_MASHED = 0x4D58u /* what he has pressed so far */, V_THAWS = 0x4D60u /* seconds left */, V_ARC = 0x4D64u /* until the next lightning round him */, V_ARC_LIGHT = 0x4D68u, V_FROZEN_HURT = 0x4D74u, V_FROZEN_BY = 0x420Cu /* a player */;
 
-/* ---- our memory: for each car six matrices, eight emitters and a point; for each bomb its fire, its smoke and a point (nothing of the program lies there, tm_newcars.h) ---- */
-constexpr uint32_t DKT_MEM = 0x7F248000u, DKT_BOMB_MEM = DKT_MEM + 0x200u * (uint32_t)SLOTS; static_assert(DKT_BOMB_MEM + 0x20u * DKT_ALL <= 0x7F24C000u, "White Widow's block begins there");
+/* ---- our memory: for each car six matrices, eight emitters and a point; for each popsicle a point (nothing of the program lies there, tm_newcars.h) ---- */
+constexpr uint32_t DKT_MEM = 0x7F248000u, DKI_MEM = DKT_MEM + 0x200u * (uint32_t)SLOTS; static_assert(DKI_MEM + 0x10u * (uint32_t)SLOTS <= 0x7F24C000u, "White Widow's block begins there");
 constexpr uint32_t dkt_matrix(uint32_t slot, int i) { return DKT_MEM + 0x200u * slot + 0x40u * (uint32_t)i; }
 constexpr uint32_t dkt_fire(uint32_t slot, int i) { return DKT_MEM + 0x200u * slot + 0x180u + 4u * (uint32_t)i; }      /* 0 to 5 his hair */
 constexpr uint32_t dkt_point(uint32_t slot) { return DKT_MEM + 0x200u * slot + 0x1A0u; }      /* where the head is: its noises go with it */
-constexpr uint32_t dkt_bomb(int i) { return DKT_BOMB_MEM + 0x20u * (uint32_t)i; }      /* +0 its fire, +4 its smoke, +0x10 its place */
+constexpr uint32_t dki_point(int i) { return DKI_MEM + 0x10u * (uint32_t)i; }      /* where the ice is: its noise goes with it */
 
 enum DktLeg { DKT_ON_ROOF, DKT_WAKE, DKT_RISE, DKT_LOOK, DKT_CHASE, DKT_DIVES, DKT_BOUNCE, DKT_FLIES, DKT_LAND };
 struct Dkt {      /* what one of them has going */
@@ -52,15 +47,11 @@ struct Dkt {      /* what one of them has going */
     uint32_t seen; V3 goal, shift, eye, turned;                 /* the car it had its eye on; that place without the shift, what is left of the way to it from the last one's, the same for its face: when its prey dies or another comes it swings over, it does not jump */
     Pose from, is; bool away, low, ground; float high, look;     /* where this piece began, where it is; off the roof; no room above: along the road; the spot lies on the road; how far it can rise; until the next look for a ceiling */
     float hot[6], bright;                                       /* the size of each jet of his hair, 0: none */
-    float serve; int out, given; bool rear; float heading;       /* since the bombs were ordered, how many are out (bits), have been asked for; which way */
-    float pink;
-    V3 mid, rise, land[DKT_BOMBS]; float warm;                   /* the ring they are meant for: its middle on the road, the way up there, where each of them bounces first; 0..1 how hot it shows */
-    struct { bool want; float show, in, asks; V3 at, up, goal, pace; uint32_t on; float spin, hid; bool good; } ring[2]; int view;      /* what his driver sees before he fires, ahead and behind: is it there in this picture, how much of it, somebody in it; where it lies, which way is up, where it glides to, with that speed; whom it follows, how he turns, so long has he been hidden (a post, a tree), would he be hit; the driver's part of the screen */
-    float far_, sky, closer, turns, slabs[3], ducks, asks; int ask; };      /* how far the bombs leap; the ceiling over him, ft over the road; so long has the view been nearer; how far it looks to the side; what is over him, over the half way to his view and over his view, so high may it stand over his middle (0: as high as it likes), until the next look, which of the three */
+    float pink;                                                 /* 0..1 how far his hatches are open */
+    float closer, turns, slabs[3], ducks, asks; int ask; };      /* so long has the view been nearer; how far it looks to the side; what is over him, over the half way to his view and over his view, so high may it stand over his middle (0: as high as it likes), until the next look, which of the three */
 Dkt s_dkt[SLOTS];
-struct DktBomb { bool smoked; float shows /* > 0: beside its truck, so long until it leaps */; V3 face, way; uint32_t of, obj, seed, on /* the car it hangs on */; int no, hops; int shone; float age, lies, wants /* >= 0: it has to burst, for so long */, fuse /* > 0: a blast has lit it */, turn, blinked; V3 at, was, vel, up, stuck; bool rear; } s_dkt_bombs[DKT_ALL];
-struct DktRing { V3 at, up; float age, how; uint32_t seed; bool on, pink, great /* the third blow, the last bomb of a salvo */, air /* it burst high on a car: no ring on the road */; } s_dkt_rings[24];
-float s_dkt_left; int s_dkt_six;      /* of a step of the bombs; so many heads burn with all six jets in this picture */
+struct DktRing { V3 at, up; float age, how; uint32_t seed; bool on, great /* the third blow */; } s_dkt_rings[24];
+int s_dkt_six;      /* so many heads burn with all six jets in this picture */
 Dkt& dkt_of(const Special& s) { Dkt& q = s_dkt[slot_of(s)]; if (q.v != s.veh) { q = Dkt{}; q.v = s.veh; } return q; }
 
 /* ---- small things ---- */
@@ -71,7 +62,6 @@ Pose dkt_turned(const Pose& a, float pitch, float yaw, float roll)      /* about
 }
 Pose dkt_roof(uint32_t v) { Pose p = pose_of(v); p.p = out_there(v, DKT_PIN); return p; }
 float dkt_eye(V3 p) { float best = 1e9f; for (uint32_t i = 0; i < 4 && i < vm_read8(CAMERAS - 0x1E30u); i++) { const uint32_t c = CAMERAS + 0x24A0u * i; if (rd(c - 0x1E30u + 0x24A0u) == 1) best = std::fmin(best, len(rv(c + 0x150u) - p)); } return best; }      /* to the nearest view of this PC */
-V3 dkt_viewer(V3 p, V3 else_) { float best = 300; for (uint32_t i = 0; i < 4 && i < vm_read8(CAMERAS - 0x1E30u); i++) { const uint32_t c = CAMERAS + 0x24A0u * i; if (rd(c - 0x1E30u + 0x24A0u) != 1) continue; const V3 e = rv(c + 0x150u); if (const float l = len(e - p); l < best && l > 1) best = l, else_ = e; } return else_; }      /* where it stands */
 float dkt_big(const Dkt& q)      /* the head: it swells as it rises and is itself again when it is home */
 { const float x = q.lasts > 0 ? lim(q.at / q.lasts, 0, 1) : 1, k = q.leg == DKT_RISE ? smooth(x) : q.leg == DKT_FLIES ? 1 - smooth(x) : q.leg >= DKT_LOOK && q.leg <= DKT_BOUNCE ? 1.f : 0.f; return 1 + ((q.low ? 1.2f : DKT_GIANT) - 1) * k; }
 constexpr float DKT_TOP = DKT_CROWN * DKT_GIANT;      /* from its middle to its crown while it is away */
@@ -84,7 +74,7 @@ uint32_t dkt_thing(Game& f, uint32_t mesh, float size)
 }
 void dkt_thing_at(uint32_t o, const Pose& p) { if (!o) return; wv(o + 0x10, p.x); wv(o + 0x20, p.y); wv(o + 0x30, p.z); wv(o + 0x40, p.p, 1); }
 void dkt_thing_ends(Game& f, uint32_t& o) { if (o && rd(o + 0x64) == rd(0x11B12D8u) + 0x1D0u) f.go(0x3B6294u, { rd(0x11B12D8u) + 0x1D0u, o }); o = 0; }
-uint32_t dkt_mesh(uint32_t v, int which) { for (const auto& m : s_models) if (m.veh == v && v) return m.shot[which]; return 0; }      /* class 4018 the head, 4020 the small one */
+uint32_t dkt_mesh(uint32_t v) { for (const auto& m : s_models) if (m.veh == v && v) return m.shot[0]; return 0; }      /* class 4018: the head */
 /* A fire of ours at a matrix that we move: d the word that remembers it. */
 void dkt_fire_ends(Game& f, uint32_t d) { if (rd(d)) f.go(0x694390u, { d, 0 }); wr(d, 0); }
 /* A new emitter holds the place of whatever burned in its slot before, and its first particles are strewn between there and here, with that speed: a streak across the whole picture (seen 12-29). So it is told where it is, now and a moment ago. */
@@ -98,20 +88,17 @@ uint32_t dkt_fire_on(Game& f, uint32_t d, uint32_t m, uint32_t id, V3 at, float 
     wr(e + 0x15DCu, rd(e + 0x15DCu) & 0x7FFFFFFFu); wr(d, e); f.go(0x6918D0u, { d }); dkt_fire_here(e, m, at); return e;
 }
 /* Rows of the program's particles that nothing uses (specials_particle_users.txt; claimed in our notes). The flame is made from 0x2C, a film of real fire that goes from yellow to a dark red: tongues that taper, blown back while he drives. */
-constexpr uint32_t DKT_FLAME = 0x78, DKT_TIPS = 0x79, DKT_PINK = 0x84, DKT_POP = 0x8C; void look_row(const Look& k);
+constexpr uint32_t DKT_FLAME = 0x78, DKT_TIPS = 0x79; void look_row(const Look& k);
 constexpr Look DKT_LOOKS[] = {
     { DKT_FLAME, 0x2C, 0, { 12, 18 }, 1.2f, { 0, 18 }, { 1.2f, 2 },    .94f, { 0, .5f }, { 1.2f, 2 }, KEEP, KEEP, KEEP, 0, {} },
-    { DKT_TIPS,  0x14, 0, {  8, 18 }, .8f,  { 0, 40 }, { .7f, 1.3f },  .3f,  { 1, 4 },   { .10f, .18f }, KEEP, KEEP, KEEP, 0, {} },      /* sparks that leave the ends of it */
-    { DKT_PINK,  0x8A, 0, { 15, 25 }, 1.7f, { 0, 360 }, { 0, .1f },    0,    { 0, .9f }, { 1.3f, 2.1f }, -1, .07f, .03f, 190, { 0xFFC0E0F0, 0xFF78BCE8, 0xFF4CA4D0, 0xF43C94A8, 0xD8307C80, 0xA8246054, 0x741A442C, 0x40102800 } },      /* the smoke of the small ones, a pink ribbon behind them */
-    { DKT_POP,   0x8E, 2, { 12, 24 }, 15,   { 0, 360 }, { .9f, 2.4f }, 0,    { 1, 4 },   { .2f, .36f },  -1, -1, -1, 255, { 0xFFFFFFFF, 0xFFD0E8FF, 0xFF80C0FF, 0xFFE070FF, 0xFF50A0E8, 0xFF4090B0, 0xE0307870, 0xA0205000 } } };      /* what flies about when one bursts: pink, white, a little gold */
+    { DKT_TIPS,  0x14, 0, {  8, 18 }, .8f,  { 0, 40 }, { .7f, 1.3f },  .3f,  { 1, 4 },   { .10f, .18f }, KEEP, KEEP, KEEP, 0, {} } };      /* sparks that leave the ends of it */
 void dkt_looks()
 {
     constexpr uint32_t mark = 0xF7CD78u + 0x58u * DKT_TIPS + 8; if (rf(mark) == DKT_LOOKS[1].life[0] && rf(mark + 8) == DKT_LOOKS[1].rate) return;
-    for (const Look& k : DKT_LOOKS) { look_row(k); if (k.id != DKT_FLAME && k.id != DKT_TIPS) continue; for (uint32_t i = 0; i < 0x40; i += 4) wr(0xF6FC20u + 0x120u * k.id + 0xC4 + i, rd(0xF6FC20u + 0x120u * k.from + 0xC4 + i)); }      /* the colours over the life stay its own */
+    for (const Look& k : DKT_LOOKS) { look_row(k); for (uint32_t i = 0; i < 0x40; i += 4) wr(0xF6FC20u + 0x120u * k.id + 0xC4 + i, rd(0xF6FC20u + 0x120u * k.from + 0xC4 + i)); }      /* the colours over the life stay its own */
     constexpr uint32_t c = 0xF6FC20u + 0x120u * DKT_FLAME; for (uint32_t i = 0; i < 8; i++) { const float x = (float)i / 7; wf(c + 0x2C + 4 * i, .07f - .23f * x); wf(c + 0x9C + 4 * i, .06f + .1f * x); vm_write8(c + 0xC8 + 8 * i, (uint8_t)(110 - 90 * x)); }      /* it widens, then tapers; it rises; how much it glows */
 }
 /* His fire: the title's own burning particles, attached to matrices of ours whose third axis is the way of the jet. */
-constexpr float DKT_BOMB_FIRE = 1.15f;      /* a bomb's, his hair = 1 */
 constexpr uint32_t DKT_NECK_FIRE = 0x2C;
 void dkt_hair(Game& f, const Special& s, Dkt& q)
 {
@@ -123,26 +110,14 @@ void dkt_hair(Game& f, const Special& s, Dkt& q)
         wv(m, p.x); wv(m + 16, p.y); wv(m + 32, p.z); wv(m + 48, p.p, 1);
         if (want != q.hot[i]) { if (want > 0) { if (dkt_fire_on(f, d, m, DKT_FLAME, {}, want)) { if (grown && q.leg == DKT_WAKE) bang(f, s.veh, A_LIT, q.is.p, .45f, -.3f + .15f * (float)k); } else q.hot[i] = 0; } else dkt_fire_ends(f, d); q.hot[i] = rd(d) ? want : 0; } }
 }
-void dkt_bomb_burns(Game& f, DktBomb& b, int i) { int n = 0; for (const auto& o : s_dkt_bombs) n += rd(dkt_bomb((int)(&o - s_dkt_bombs))) != 0; if (n < DKT_BURN) dkt_fire_on(f, dkt_bomb(i), b.obj + 0x10, DKT_FLAME, { 0, -.7f, 2 }, DKT_BOMB_FIRE); }
-void dkt_bomb_smokes(Game& f, DktBomb& b, int i) { int n = 0; for (int k = 0; k < DKT_ALL; k++) n += rd(dkt_bomb(k) + 4) != 0; if (n < DKT_SMOKE && b.obj) dkt_fire_on(f, dkt_bomb(i) + 4, b.obj + 0x10, DKT_PINK, {}, 1); }
-float dkt_blink(const DktBomb& b) { return b.lies < 0 ? 0 : std::fmod(b.lies / DKT_BLINKS * 3, 1.f); }      /* 0..1 in each of the three */
-void dkt_bomb_looks(Game& f, DktBomb& b, V3 at)      /* it lies and its nose blinks: red, three times, seen from the other end of the road, too */
-{
-    if (b.lies < 0 || b.blinked < 0) return; const float x = dkt_blink(b); if (x < .4f && b.shone != (int)b.blinked + 1) { b.shone = (int)b.blinked + 1; const float l = dkt_eye(at); if (l < 500) puff(f, 0x12, at + b.up * (DKT_BALL + 1), lim(.9f + l / 60, 1.2f, 3.6f)); }
-}
-float dkt_bomb_size(const DktBomb& b)      /* it swells out of the hatch, a bit too far and back; and before it bursts */
-{
-    if (b.shows > 0) { const float x = lim((DKT_SHOWS - b.shows) / (DKT_POPS * 1.6f), 0, 1); return DKT_GROWN * (.25f + .75f * smooth(lim(x * 1.4f, 0, 1)) + .28f * std::sin(3.14159f * x) * x); }
-    if (b.lies < 0) return DKT_GROWN; const float x = dkt_blink(b), e = lim(b.lies / DKT_BLINKS, 0, 1); return DKT_GROWN * (1 + .14f * std::exp(-5 * x) * (.6f + e) + .5f * e * e * e * e);
-}
 
-bool dkt_has(int st) { return st >= DKT_HEAD && st <= DKT_FACE; }
-bool dkt_placed(int st) { return st == DKT_BLOW || st == DKT_FACE || st == DKT_SERVE; }      /* skull_place(s, p) before enter(); the others read skull_place(s) */
+bool dkt_has(int st) { return st >= DKT_HEAD && st <= DKT_SPRAY; }
+bool dkt_placed(int st) { return st == DKT_BLOW || st == DKT_SPRAY; }      /* skull_place(s, p) before enter(); the others read skull_place(s) */
 bool dkt_flight(int st) { return st >= DKT_HEAD && st <= DKT_HOME; }
-bool dkt_runs_on(int was, int st) { return (dkt_flight(was) && dkt_flight(st)) || (was >= DKT_SERVE && was <= DKT_FACE && st >= DKT_SERVE && st <= DKT_FACE); }
+bool dkt_runs_on(int was, int st) { return dkt_flight(was) && dkt_flight(st); }
 uint32_t dkt_word(const Special& s, uint32_t type) { return type == T_WIND ? five_text(DARKTOOTH, dkt_of(s).said) : 0; }
 void dkt_hurt(Game& f, uint32_t from, uint32_t v, int what, float points, V3 at) { if (Special* s = find(from)) dkt_of(*s).said = what; five_words(DARKTOOTH, DKT_MAIN, DKT_ALT); hurt(f, from, v, T_WIND, points, at); }
-uint32_t dkt_aim(Game& f, const Special& s, bool alt, bool) { return alt ? 0 : nearest(f, s.veh, DKT_REACH, DKT_CONE); }
+uint32_t dki_prey(Game& f, uint32_t me, bool rear); uint32_t dkt_aim(Game& f, const Special& s, bool alt, bool rear) { return alt || rear ? dki_prey(f, s.veh, rear) : nearest(f, s.veh, DKT_REACH, DKT_CONE); }
 bool dkt_may(Game& f, Special& s, int st, uint32_t target)      /* a message says so */
 {
     if (dkt_placed(st)) return len(skull_place(s) - place(s.veh)) < 800; const uint32_t v = st == DKT_HEAD && target ? object(f, target) : 0; return st != DKT_HEAD || !target || (v && enemy(s.veh, v));
@@ -195,7 +170,7 @@ void dkt_fix(Game& f, Special& s, Dkt& q)
     const bool there = ground(f, p, 60, g); if (there && (!e || p.z - g.z < 9)) p.z = g.z; skull_place(s, p); if (len(p - place(s.veh)) > 780) { enter(f, s, DKT_HOME); return; }
     enter(f, s, DKT_BLOW, (uint32_t)q.blow << 10 | (e ? player(e) + 1u : 0u));
 }
-void dkt_fire_ring(V3 at, V3 up_, float how, uint32_t seed, bool pink, bool great, bool air = false) { DktRing* r = &s_dkt_rings[0]; for (auto& i : s_dkt_rings) if (!i.on) { r = &i; break; } else if (i.age > r->age) r = &i; *r = { at, up_, 0, how, seed, true, pink, great, air }; }
+void dkt_fire_ring(V3 at, V3 up_, float how, uint32_t seed, bool great) { DktRing* r = &s_dkt_rings[0]; for (auto& i : s_dkt_rings) if (!i.on) { r = &i; break; } else if (i.age > r->age) r = &i; *r = { at, up_, 0, how, seed, true, great }; }
 /* The third blow throws him 52 ft/s along the road and 50 up: that is 120 ft and more. Along the blow if there is ground all the way, else beside it; how: how much of the throw is safe. */
 V3 dkt_way(Game& f, V3 p, V3 a, float& how)
 {
@@ -217,7 +192,7 @@ void dkt_strikes(Game& f, Special& s, Dkt& q)
         if (!full) speeds(f, v, u + out * (16 * k) + V3{ 0, 0, 9 * k }, o + V3{ 0, 0, .8f * k * turn });
         else if (last) { float safe = 1; const V3 to = dkt_way(f, place(v), q.way, safe); speeds(f, v, u * (.5f * safe) + to * (DKT_THROWS[0] * k * safe) + V3{ 0, 0, DKT_THROWS[1] * k }, cross(V3{ 0, 0, 1 }, to) * (2.3f * k) + V3{ 0, 0, 2.2f * turn * k }); }
         else speeds(f, v, V3{ u.x * .72f, u.y * .72f, -24 * k }, o + cross(V3{ 0, 0, 1 }, out) * (n ? 1.1f * k : .5f * k) + V3{ 0, 0, n ? 1.5f * k * turn : .4f * k }); });      /* pressed into his springs, they throw him up again by themselves */
-    hurt_things(f, me, c, DKT_EDGE, T_WIND, DKT_DMG[n], .3f); if (q.ground) { quake(f, spot, q.up, last ? q.way : V3{ 0, 1, 0 }, last ? 1.f : .72f + .12f * (float)n, seed); dkt_fire_ring(spot, q.up, last ? 1.f : .75f, seed, false, last); }
+    hurt_things(f, me, c, DKT_EDGE, T_WIND, DKT_DMG[n], .3f); if (q.ground) { quake(f, spot, q.up, last ? q.way : V3{ 0, 1, 0 }, last ? 1.f : .72f + .12f * (float)n, seed); dkt_fire_ring(spot, q.up, last ? 1.f : .75f, seed, last); }
     rsx_hit& h = room_for(s_hits, s_nhits); a3(h.at, spot); a3(h.up, q.up); h.strength = last ? 1.f : .7f; h.which = 0; h.seed = seed; puff(f, 0x14, c, last ? 4.6f : 3.4f); puff(f, 0x12, c, last ? 3.4f : 2.5f); if (!s_riders_seen || !s_five_seen) puff(f, 0x7E, c, last ? 3.4f : 2.4f);
     near_shake(f, spot, last ? 1.1f : .75f, last ? 130.f : 95.f); bang(f, me, CRUSH_BANG, c, 1.3f, -.15f - .25f * (float)n); bang(f, me, last ? A_BOMB : storm_sound(ERUPTS), c, last ? 1.4f : 1.1f, last ? -.5f : .1f - .3f * (float)n); bang(f, me, storm_sound(BLOW), c, .9f, -.2f * (float)n); if (hits) bang(f, me, CAR_HARD, c, 1.2f, -.3f);
     tell("the head of player %u strikes, blow %d, at %.0f %.0f %.0f, %s: %d hit in full", player(me), n, spot.x, spot.y, spot.z, q.ground ? "road" : "air", hits);
@@ -225,7 +200,7 @@ void dkt_strikes(Game& f, Special& s, Dkt& q)
 void dkt_lasts(Game& f, const Special& s, uint32_t i, uint32_t id, uint32_t m, V3 at, float scale) { lasting(f, s, i, id, m, at, scale); dkt_fire_here(rd(HAND + 16 * slot_of(s) + 4 * i), m, at); }
 void dkt_tears(Game& f, Special& s, Dkt& q)      /* off the roof */
 {
-    const uint32_t v = s.veh, m = body(v) + 0x10; const V3 n = out_there(v, DKT_NECK); quiet(f, s); q.away = true; if (!q.obj) { const uint32_t mesh = dkt_mesh(v, 0); q.obj = dkt_thing(f, mesh, 1); } dkt_thing_at(q.obj, q.is); dkt_sized(q.obj, dkt_big(q));
+    const uint32_t v = s.veh, m = body(v) + 0x10; const V3 n = out_there(v, DKT_NECK); quiet(f, s); q.away = true; if (!q.obj) { const uint32_t mesh = dkt_mesh(v); q.obj = dkt_thing(f, mesh, 1); } dkt_thing_at(q.obj, q.is); dkt_sized(q.obj, dkt_big(q));
     puff(f, 0x14, n, 1.7f); puff(f, 0x7E, n, 1.4f); puff(f, 0x12, n, 1.5f); dkt_lasts(f, s, 0, DKT_NECK_FIRE, m, DKT_NECK, 1); dkt_lasts(f, s, 1, 0x2A, m, { DKT_PIPE.x, DKT_PIPE.y, DKT_PIPE.z }, .35f); dkt_lasts(f, s, 2, 0x2A, m, { -DKT_PIPE.x, DKT_PIPE.y, DKT_PIPE.z }, .35f);
     noise(f, v, 0x19289A4u /* swt_head_launch_truck */, body(v) + 0x40, false); bang(f, v, CRUNCH, n, 1, -.2f); wv(dkt_point(slot_of(s)), q.is.p, 1); dkt_lasts(f, s, 3, DKT_TIPS, dkt_matrix(slot_of(s), 1), {}, 1); s.roar[0] = loop_on(f, v, A_FIRE, dkt_point(slot_of(s)), 1.1f, .1f); s.humming = true; shake(f, v, .5f); rumble(f, v); hop(f, v, -9, .35f);
 }
@@ -254,140 +229,147 @@ void dkt_head_tick(Game& f, Special& s, Dkt& q, float d)
     const bool falls = q.leg == DKT_DIVES || (q.leg == DKT_BOUNCE && q.blow < 3) || q.leg == DKT_CHASE; if (falls) { const float near_ = q.leg == DKT_DIVES ? 1 : .55f * lim(q.at / (q.lasts + .01f), 0, 1); const V3 p = q.leg == DKT_DIVES ? q.spot : e ? place(e) - V3{ 0, 0, 3 } : q.mark; lamp(f, s, p + V3{ 0, 0, 3.5f }, V3{ 4, .22f, .1f } * near_, 34, 1); } else dark(f, s, 1);      /* the red light on the road where it will fall */
 }
 
-/* ---- the bombs ---- */
-void dkt_bomb_ends(Game& f, DktBomb& b) { const int i = (int)(&b - s_dkt_bombs); dkt_fire_ends(f, dkt_bomb(i)); dkt_fire_ends(f, dkt_bomb(i) + 4); dkt_thing_ends(f, b.obj); b = DktBomb{}; }
-DktBomb* dkt_bomb_of(uint32_t v, int no) { for (auto& b : s_dkt_bombs) if (b.of == v && b.no == no) return &b; return nullptr; }
-V3 dkt_hatch(const DktBomb& b) { return b.rear ? V3{ DKT_DOORS.x * (b.no == 4 ? 0.f : b.no & 1 ? 1.f : -1.f), DKT_DOORS.y, DKT_DOORS.z } : DKT_HATCH[b.no & 1 ? 0 : 1]; }
-V3 dkt_laughs_at(const DktBomb& b)      /* beside its truck: out of the hatch in an arc, then it hangs there and shakes with laughter */
+/* ---- the popsicle ---- */
+/* Two kinds of things, and neither belongs to his state: he may die or fire again while they run. The SPRAY: both ropes, from his hatches to where they land. The ICE: a car that sits in its popsicle. Every PC moves its own picture of them by its own clock.
+ * The frozen car is frozen by the title itself (vehicle +0x1BC, bit 28 of +4CE0, the seconds left +4D60), on the PC that drives it; the others hear it by the title's own message 07 and see it in the car's state. So the title takes the wheel from him, lets him
+ * break out by pressing buttons, and gives it back; the lightning it would draw round him is kept away (+4D64, its light +4D68). */
+struct DkiSpray { uint32_t of, to, on /* the car they run over */; bool rear, met; float age, T; V3 at, was; uint32_t seed; } s_dki_spray[RSX_CREAMS];
+struct DkiIce { uint32_t v, of; bool told /* the title says so, too */; float age, left, room /* ft from the road to what is over him */; V3 go, from; float spins, close; V3 push; float bite[2]; uint32_t seed, loop; } s_dki_ice[SLOTS];
+struct { rsx_burst b; bool on; } s_dki_burst[RSX_BURSTS]; struct { rsx_heap h; bool on; } s_dki_heap[RSX_HEAPS];
+double s_dki_again[SLOTS], s_dki_hit[SLOTS] /* when his popsicle was smashed */; V3 s_dki_pace[SLOTS]; bool s_dki_seen; int s_dki_after; uint32_t s_dki_seed = 0x9E3779B9u;      /* for each player: until when nobody can freeze him; how fast he was in the picture before, so a crash is measured by what was before it */
+uint32_t dki_number() { return s_dki_seed = s_dki_seed * 1664525u + 1013904223u; }
+float dki_flies(float l) { return lim(l / DKI_FAST, .55f, .95f); }
+DkiIce* dki_of(uint32_t v) { for (auto& i : s_dki_ice) if (i.v == v && v) return &i; return nullptr; }
+bool dki_iced(uint32_t v) { const DkiIce* i = dki_of(v); return i && i->told; }
+V3 dki_middle(uint32_t v) { const Hull h = hull(v); return out_there(v, h.mid); }
+Hull dki_slab(uint32_t v)      /* the popsicle round him, in his own space: from under the road to well over his roof, and always much higher than wide, as one is; under a bridge it is no higher than that */
 {
-    const float t = DKT_SHOWS - b.shows, x = lim(t / DKT_POPS, 0, 1), k = 1 - (1 - x) * (1 - x), left = b.no & 1 ? 1.f : -1.f; const V3 h = dkt_hatch(b), to = b.stuck; V3 p = h + (to - h) * k; p.z += 3 * std::sin(3.14159f * x) + (.35f * std::sin(38 * t) + .5f * std::sin(9 * t)) * x; p.x += left * .3f * std::sin(23 * t) * x; return out_there(b.of, p);
+    const Hull h = hull(v); const float low = on_wheels(v) ? std::fmin(h.mid.z - h.half.z - .9f, -3.9f) /* a little in the road */ : h.mid.z - h.half.z - 1.5f, x = h.half.x + 2.7f, room = [v] { const DkiIce* i = dki_of(v); return i && i->room > 0 ? i->room : 99.f; }(), top = std::fmax(h.mid.z + h.half.z + 1.5f, std::fmin(std::fmax(h.mid.z + h.half.z + 5, std::fmin(low + 3.4f * x, low + 34)), low + room - .5f)); return { { x, h.half.y + 2.8f, .5f * (top - low) }, { h.mid.x, h.mid.y, .5f * (top + low) } };
 }
-Pose dkt_bomb_pose(const DktBomb& b, V3 at)      /* beside the truck it looks at the viewer; it tumbles over its crown as it goes; at the end it lies on its back and looks up */
+bool dki_inside(uint32_t v, V3 p, float more_) { const Hull h = hull(v); const V3 q = into(pose_of(v), Pose{ {}, {}, {}, p }).p - h.mid; return std::fabs(q.x) < h.half.x + more_ && std::fabs(q.y) < h.half.y + more_ && std::fabs(q.z) < h.half.z + more_; }
+bool dki_touch(uint32_t a, uint32_t b, const Hull& slab)      /* the car a and the popsicle of b, seen from above: no line between them */
 {
-    if (b.shows > 0) { const float t = DKT_SHOWS - b.shows, left = b.no & 1 ? 1.f : -1.f; return dkt_turned(dkt_look_at(dkt_viewer(at, place(b.of) + front(b.of) * DKT_SEAT.y + V3{ 0, 0, DKT_SEAT.z }) - at, at), 7 * std::sin(38 * t), left * 70 * (1 - smooth(lim(t / DKT_POPS, 0, 1))), left * 15 * std::sin(13 * t)); }
-    const V3 d = len(flat(b.vel)) > .5f ? unit(flat(b.vel)) : V3{ 0, 1, 0 }; Pose r = dkt_turned(dkt_look_at(d, at), -b.turn, 0, 0); if (b.age < .2f && len(b.face) > .5f) r = turned_by(mix(quat(dkt_look_at(b.face, at)), quat(r), smooth(b.age / .2f)), at); if (b.lies < 0) return r;
-    Pose up_; up_.y = b.up; up_.x = unit(cross(b.up, d)); up_.z = cross(up_.x, up_.y); up_.p = at; return turned_by(mix(quat(r), quat(up_), smooth(b.lies / .22f)), at);
+    const Pose p = pose_of(a), q = pose_of(b); const Hull h = hull(a); const V3 A = flat(outof(p, Pose{ {}, {}, {}, h.mid }).p), B = flat(outof(q, Pose{ {}, {}, {}, slab.mid }).p), w = B - A; if (std::fabs(p.p.z - q.p.z) > h.half.z + slab.half.z) return false;
+    for (const V3 n : { unit(flat(p.x)), unit(flat(p.y)), unit(flat(q.x)), unit(flat(q.y)) }) if (std::fabs(dot(w, n)) > std::fabs(dot(p.x, n)) * h.half.x + std::fabs(dot(p.y, n)) * h.half.y + std::fabs(dot(q.x, n)) * slab.half.x + std::fabs(dot(q.y, n)) * slab.half.y) return false;
+    return true;
 }
-/* The way there: over the road in an arc, on its spot after t seconds; under a ceiling lower and so faster. What touches the road is not its middle but the side it flies with. */
-void dkt_throws(const Dkt& q, DktBomb& b, float t, float top)
+/* Whom he would spray now, and where that one will be when it gets there. */
+uint32_t dki_prey(Game& f, uint32_t me, bool rear)
 {
-    const V3 foot = q.land[b.no]; V3 to = foot + V3{ 0, 0, DKT_BALL }; t = std::fmax(t, .3f); for (int i = 0; i < 12; i++) { const float up_ = (to.z - b.at.z) / t + .5f * DKT_FALLS * t; if (up_ <= 0 || b.at.z + up_ * up_ / (2 * DKT_FALLS) < top) break; t *= .9f; }
-    for (int i = 0; i < 3; i++) { b.vel = flat(to - b.at) * (1 / t); b.vel.z = (to.z - b.at.z) / t + .5f * DKT_FALLS * (t + DKT_STEP); to = foot - unit(b.vel - V3{ 0, 0, DKT_FALLS * t }) * DKT_BALL; }
+    const V3 p = place(me), d = unit(flat(front(me))) * (rear ? -1.f : 1.f), sd{ d.y, -d.x, 0 }; uint32_t on = 0; float best = 1e9f;
+    each_car([&](uint32_t v) { if (!enemy(me, v) || !alive(v)) return; const V3 r = place(v) - p; const float l = dot(r, d), x = std::fabs(dot(r, sd)), m = len(r) + (dki_of(v) ? 60.f : 0.f); if (m >= best || l < 6 || l > (rear ? DKI_BACK : DKI_REACH) || x > 7 + .36f * l || std::fabs(r.z) > 40 || !sees(f, me, v)) return; best = m; on = v; }); return on;
 }
-void dkt_served(Game& f, Special& s, Dkt& q, int no, float late)      /* one comes out */
+V3 dki_spot(Game& f, uint32_t me, bool rear, uint32_t on)
 {
-    q.out |= 1 << no; DktBomb* n = nullptr; for (auto& b : s_dkt_bombs) if (!b.of) { n = &b; break; } if (!n) return; DktBomb& b = *n; const uint32_t v = s.veh; const float left = no & 1 ? 1.f : -1.f; const V3 d{ std::cos(q.heading), std::sin(q.heading), 0 };
-    b = DktBomb{}; b.of = v; b.no = no; b.lies = b.wants = -1; b.up = { 0, 0, 1 }; b.rear = q.rear; b.seed = player(v) * 7u + (uint32_t)no * 131u + s.target; b.at = b.was = out_there(v, dkt_hatch(b)); const float loud = no == 4 ? 1.f : .7f;
-    if (q.rear) { b.turn = 40 * (float)no; b.way = d; dkt_throws(q, b, DKT_DOWN[1] + DKT_ROLL[1] * (float)no - q.serve, 1e6f); b.age = late; }
-    else {      /* its place beside him: under a ceiling, not in a wall */
-        b.shows = std::fmax(DKT_SHOWS - late, .02f); V3 to = DKT_SPOTS[no]; to.x *= left; to.z = std::fmin(to.z, std::fmax(q.sky - 3.5f - 1.3f * DKT_BALL, 7.f)); const V3 from = out_there(v, no == 4 ? V3{ 0, to.y, to.z - 2 } : V3{ left * 7.5f, to.y, to.z });
-        if (no < 4 && !free_line(f, from, out_there(v, to + V3{ left * DKT_BALL, 0, 0 }))) { const float l = len(rv(f.local(0) + 0x40u) - from); to.x = left * std::fmax(7.5f + l - DKT_BALL, 8.f); } b.stuck = to; }
-    const int i = (int)(n - s_dkt_bombs); const uint32_t mesh = dkt_mesh(v, 1); b.obj = mesh ? dkt_thing(f, mesh, DKT_GROWN) : dkt_thing(f, rd(0x14E1170u + 4 * 0xAu), DKT_GROWN); dkt_thing_at(b.obj, dkt_bomb_pose(b, b.at)); dkt_sized(b.obj, dkt_bomb_size(b)); if (b.obj) dkt_bomb_burns(f, b, i); wv(dkt_bomb(i) + 0x10, b.at, 1);
-    bang(f, v, SALVO, b.at, .9f, .1f + .15f * (float)no); bang(f, v, 0x19289A4u /* the laugh of the big one, smaller and higher each time; the last one's is low */, b.at, loud, no == 4 ? -.15f : .35f + .12f * (float)no); puff(f, 0x15, b.at, 1); { const V3 flash = b.at + (q.rear ? front(v) * -3.f : side(v) * (left * 4)); puff(f, 0x12, flash, 1.6f); puff(f, 0x14, flash, 1.2f); } /* a flash beside the awning: his driver sees left, right, left */ if (no == 0) { rumble(f, v); shake(f, v, .3f); }
+    const V3 p = place(me), d = unit(flat(front(me))) * (rear ? -1.f : 1.f); if (on) return dki_middle(on) + speed(on) * (DKI_OPENS + dki_flies(len(place(on) - p)));
+    const float far_ = std::fmax(DKI_EMPTY + std::fmax(dot(speed(me), d), 0.f) * .6f, 40.f); return skull_rest(f, p, d, far_);
 }
-void dkt_leaps(Game& f, DktBomb& b)      /* over the road in a high arc, to its spot in the ring */
+/* Both ropes of a spray as they are now: out of the hatches at his sides, outwards, up, and together before they land. */
+void dki_ropes(const DkiSpray& y, rsx_cream& c)
 {
-    b.shows = 0; b.age = 0; b.face = unit(dkt_viewer(b.at, b.at + V3{ 0, 0, 9 }) - b.at); const Special* s = find(b.of); if (!s || !alive(b.of)) { b.vel = { 0, 0, 0 }; return; } const Dkt& q = dkt_of(*s);
-    const V3 me = place(b.of); Ground g; float road = me.z - 3; if (ground(f, me, 20, g)) road = g.z; dkt_throws(q, b, DKT_DOWN[0] + q.far_ / 350 + DKT_ROLL[0] * (float)b.no - q.serve, std::fmin(b.at.z + 14, road + q.sky - DKT_BALL - 1));
-    b.turn = 150; b.way = { std::cos(q.heading), std::sin(q.heading), 0 }; bang(f, b.of, TOSS, b.at, 1, .2f); bang(f, b.of, A_LIT, b.at, .7f, .5f);
+    const float l = len(y.at - place(y.of)); const V3 d = unit(y.at - place(y.of)), u{ 0, 0, 1 }; for (int k = 0; k < 2; k++) {
+        const float s = k ? -1.f : 1.f; const V3 o = side(y.of) * s, a = out_there(y.of, DKT_HATCH[k]), e = y.at; const V3 b = a + o * lim(.22f * l, 7, 21) + d * (.20f * l) + u * (2 + .065f * l), g = e - d * (.30f * l) + o * lim(.085f * l, 2, 9) + u * (2 + .12f * l); a3(c.p[k][0], a); a3(c.p[k][1], b); a3(c.p[k][2], g); a3(c.p[k][3], e + o * .6f); }
+    const float t = y.age - DKI_OPENS; c.head = lim(t / y.T, 0, 1); c.tail = lim((t - DKI_POURS) / y.T, 0, 1); c.r = DKI_THICK; c.age = y.age; a3(c.vel, speed(y.of)); c.seed = y.seed;
 }
-/* One of them bursts, on every PC. victim: whom the driver's PC has seen it on. */
-void dkt_bursts(Game& f, uint32_t of, int no, V3 at, uint32_t victim)
+V3 dki_rope_at(const rsx_cream& c, int k, float u) { const float w = 1 - u, b[4] = { w * w * w, 3 * w * w * u, 3 * w * u * u, u * u * u }; V3 p; for (int i = 0; i < 4; i++) p = p + V3{ c.p[k][i][0], c.p[k][i][1], c.p[k][i][2] } * b[i]; return p; }
+void dki_bursts(uint32_t v, int kind, V3 push, const Hull& h, uint32_t seed)
 {
-    if (DktBomb* b = dkt_bomb_of(of, no)) dkt_bomb_ends(f, *b); if (Special* s = find(of)) dkt_of(*s).out |= 1 << no; const uint32_t seed = ((uint32_t)(int32_t)std::lround(at.x) * 7919u + (uint32_t)(int32_t)std::lround(at.y) * 104729u + (uint32_t)no) | 1u;
-    bool end = true; for (const auto& b : s_dkt_bombs) end &= b.of != of;      /* the last one of this salvo: the largest fire */
-    each_car([&](uint32_t v) {
-        if (!enemy(of, v)) return; const V3 r = place(v) + V3{ 0, 0, .8f } - at; const float l = std::fmax(len(r) - half_of(v, unit(flat(r))), 0.f); const bool his = v == victim && l < 40; if (!his && (l > DKT_FACE_EDGE || !(free_line(f, at + V3{ 0, 0, 1.5f }, place(v) + V3{ 0, 0, 2 }) || object(f, vm_read16(f.local(0) + 0x2Au))))) return;
-        const float near_ = his ? 1 : lim(1 - (l - DKT_FACE_FULL) / (DKT_FACE_EDGE - DKT_FACE_FULL), 0, 1); dkt_hurt(f, of, v, 1, DKT_FACE_BY + (DKT_FACE_DMG - DKT_FACE_BY) * near_, at); if (rf(v + V_SHIELD) > 0) return; rumble(f, v); shake(f, v, .3f + .4f * near_); if (hangs(v) || copter(v)) return;
-        const float k = (too_heavy(v) ? .4f : 1.f) * (.4f + .6f * near_); const V3 out = unit(flat(r)); speeds(f, v, speed(v) + out * (15 * k) + V3{ 0, 0, 13 * k }, turning(v) + cross(V3{ 0, 0, 1 }, out) * (.8f * k) + V3{ 0, 0, (no & 1 ? .9f : -.9f) * k }); });
-    hurt_things(f, of, at, DKT_FACE_EDGE, T_WIND, DKT_FACE_DMG, .1f); Ground g; const bool on = ground(f, at, 6, g); if (on) { V3 up_; hill_at(f, V3{ at.x, at.y, g.z }, 6, up_); rsx_hit& h = room_for(s_hits, s_nhits); a3(h.at, V3{ at.x, at.y, g.z }); a3(h.up, up_); h.strength = .5f; /* only the kernel: this ball is orange-red (seen), the burst is to be pink */ h.which = 1; h.seed = seed; dkt_fire_ring({ at.x, at.y, g.z }, up_, .72f, seed, true, end); } else dkt_fire_ring(at, { 0, 0, 1 }, .72f, seed, true, end, true);
-    if (dkt_eye(at) < 600) { puff(f, 0x14, at, 2.2f); puff(f, 0x12, at + V3{ 0, 0, 1 }, 2.6f); puff(f, DKT_POP, at + V3{ 0, 0, 1 }, 1.3f); if (!on || !s_riders_seen) puff(f, 0x7E, at, 1.8f); } bang(f, of, BANG, at, 1, .1f + .14f * (float)no); bang(f, of, A_HIT, at, .8f, .4f); near_shake(f, at, .55f, 75);
-    for (auto& b : s_dkt_bombs) if (b.of && b.wants < 0 && b.fuse <= 0 && b.shows <= 0) { const V3 r = b.at - at; const float l = len(r); if (l < DKT_CHAIN) b.fuse = DKT_FUSE; else if (l < 2 * DKT_CHAIN && b.lies < 0 && b.hops > 0 /* never on its way to the ring */) b.vel = b.vel + unit(flat(r)) * 22 + V3{ 0, 0, 20 }; }
-    tell("bomb %d of player %u bursts at %.0f %.0f %.0f, %s", no, player(of), at.x, at.y, at.z, victim ? "on a car" : "on the road");
+    auto* o = &s_dki_burst[0]; for (auto& i : s_dki_burst) if (!i.on) { o = &i; break; } else if (i.b.age > o->b.age) o = &i; rsx_burst& b = o->b; const Pose p = pose_of(v); b = {}; o->on = true; const V3 at = outof(p, Pose{ {}, {}, {}, h.mid }).p;
+    a3(b.at, at); a3(b.x, p.x); a3(b.y, p.y); a3(b.z, p.z); a3(b.half, h.half); a3(b.push, push); a3(b.road, at - p.z * (h.half.z - .9f)); a3(b.up, { 0, 0, 1 }); a3(b.vel, speed(v)); b.kind = kind; b.seed = seed | 1u;
 }
-void dkt_landed(const DktBomb& b, V3 hit)      /* (for the measurements) */
+void dki_road(Game& f, V3 at) { Ground g; for (auto& o : s_dki_burst) if (o.on && o.b.age == 0) if (ground(f, at, 30, g)) { const V3 r{ at.x, at.y, g.z }; V3 n; hill_at(f, r, 12, n); a3(o.b.road, r); a3(o.b.up, n); } }      /* what flies about falls on the real road */
+void dki_heaps(Game& f, V3 at, float r) { auto* o = &s_dki_heap[0]; for (auto& i : s_dki_heap) if (!i.on) { o = &i; break; } else if (i.h.age > o->h.age) o = &i; Ground g; if (!ground(f, at, 12, g)) return; const V3 p{ at.x, at.y, g.z }; V3 n; hill_at(f, p, 4, n); o->h = {}; o->on = true; a3(o->h.at, p); a3(o->h.up, n); o->h.r = r; o->h.left = 1; o->h.seed = dki_number() | 1u; }
+/* ---- a car in its popsicle ---- */
+void dki_quiet(Game& f, DkiIce& i) { if (i.loop) hush(f, dki_point((int)(&i - s_dki_ice))); i.loop = 0; }
+void dki_gone(Game& f, DkiIce& i) { dki_quiet(f, i); i = DkiIce{}; }
+DkiIce* dki_begins(Game& f, uint32_t v, uint32_t of, V3 from, bool told)
 {
-    const Special* s = find(b.of); if (!s) return; const Dkt& q = dkt_of(*s); float best = 1e6f, off_ = 0; each_car([&](uint32_t v) { if (!enemy(b.of, v)) return; if (const float l = len(flat(place(v) - hit)); l < best) best = l, off_ = len(flat(place(v) - q.mid)); });
-    tell("bomb %d of player %u FIRST BOUNCE %.0f %.0f %.0f after %.2f s, %.1f ft from the middle of the ring; the nearest enemy %.1f ft away, he is %.1f from the middle", b.no, player(b.of), hit.x, hit.y, hit.z, q.serve, len(flat(hit - q.mid)), best, off_);
+    DkiIce* i = dki_of(v); if (i) { i->told |= told; return i; } for (auto& k : s_dki_ice) if (!k.v) { i = &k; break; } if (!i) return nullptr; *i = DkiIce{}; i->v = v; i->of = of; i->told = told; i->left = DKI_LASTS; i->from = unit(from); i->seed = dki_number(); i->go = flat(speed(v)); { Ground g; const V3 p = place(v); i->room = ground(f, p, 12, g) ? roof_over(f, V3{ p.x, p.y, g.z }) : 0; }
+    const V3 r = place(of) - place(v), x = unit(flat(cross(r, V3{ 0, 0, 1 }))); i->bite[1] = dot(r, front(v)) > 0 ? 1.f : -1.f; i->bite[0] = dot(x, side(v)) > 0 ? -1.f : 1.f; i->spins = lim(turning(v).z * .7f, -1.5f, 1.5f) + (i->seed & 1 ? .45f : -.45f);      /* the corner that is bitten off is the one Dark Tooth's driver sees on the right */
+    const uint32_t p = dki_point((int)(i - s_dki_ice)); wv(p, place(v), 1); bang(f, of, shot_sounds(0x1B, 0x2C), place(v), 1.2f, -.3f); bang(f, of, storm_sound(LANDS), place(v), .9f, .3f); i->loop = loop_on(f, of, LOOP_CRACKLE, p, .5f, -.6f); return i;
 }
-void dkt_stays(DktBomb& b)      /* it bounces on inside the ring: the first time over its middle, the second time out to its own part of it, where it lies down */
+void dki_freezes(Game& f, uint32_t of, uint32_t v, V3 from)      /* only where he is driven */
 {
-    const Special* s = find(b.of); if (!s || b.hops > 2) return; const Dkt& q = dkt_of(*s); if (len(flat(b.at - q.mid)) > 70) return; const DktLand& k = DKT_BEATS[b.no]; const V3 d = b.way, sd{ d.y, -d.x, 0 }, own_ = b.no == 4 ? d : unit(sd * k.across + d * k.on), next{ -own_.y, own_.x, 0 };
-    const V3 to = q.mid + (b.hops == 1 ? own_ * (b.no == 4 ? 6.f : -5.f) : b.no == 4 ? own_ * -4.f : unit(own_ + next * .7f) * 12), go = flat(to - b.at) * (DKT_FALLS / (2 * b.vel.z)); const float l = len(go); b.vel = V3{ 0, 0, b.vel.z } + go * (l > 60 ? 60 / l : 1.f);
+    DkiIce* i = dki_begins(f, v, of, from, true); if (!i) return; i->told = true; const V3 was = speed(v); f.virt(v, 0x1BC, { 1 }); wf(v + V_THAWS, copter(v) ? .5f * DKI_LASTS : DKI_LASTS); wf(v + V_ARC, 99); wf(v + V_FROZEN_HURT, 0); wr(v + V_FROZEN_BY, player(of)); i->go = flat(was);
+    if (net()) f.go(0x26B684u, { NET, 1, player(v), player(of), 3 }); tell("player %u sits in the popsicle of player %u: %.0f ft/s, %.1f s", player(v), player(of), len(was), rf(v + V_THAWS)); rumble(f, v); shake(f, v, .5f);
 }
-void dkt_bomb_hits(Game& f, DktBomb& b, uint32_t v) { b.wants = 0; b.on = v; b.stuck = into(pose_of(v), Pose{ {}, {}, {}, b.at }).p; noise(f, b.of, CAR_HARD, body(v) + 0x40, true); }
-void dkt_bomb_step(Game& f, DktBomb& b, float h)
+/* It is over: by = who has rammed it (0: nobody, kind 1 by itself, kind 2 he died in it). */
+void dki_breaks(Game& f, DkiIce& i, int kind, uint32_t by, V3 dir, float fast)
 {
-    b.was = b.at; if (b.shows > 0) { if (b.wants >= 0) { b.wants += h; return; } b.at = dkt_laughs_at(b); if ((b.shows -= h) <= 0 || !alive(b.of)) dkt_leaps(f, b); return; }
-    b.age += h; if (b.fuse > 0 && (b.fuse -= h) <= 0 && b.wants < 0) b.wants = 0; if (b.wants >= 0) { b.wants += h; if (b.on && alive(b.on)) { b.at = out_there(b.on, b.stuck); return; } }
-    if (b.lies >= 0) {
-        b.lies += h; const float x = b.lies / DKT_BLINKS, n = std::floor(x * 3); if (n > b.blinked && n < 3) { b.blinked = n; bang(f, b.of, A_LIT, b.at, .5f + .15f * n, .3f + .3f * n); } if (b.lies >= DKT_BLINKS && b.wants < 0) b.wants = 0;
-        b.vel = b.vel * std::exp(-7 * h); const V3 to = b.at + flat(b.vel) * h; Ground g; if (len(flat(b.vel)) > 1 && free_line(f, b.at, to + unit(flat(b.vel)) * DKT_BALL) && ground(f, to, 8, g)) b.at = { to.x, to.y, g.z + DKT_BALL * .8f }; return; }
-    b.vel.z -= DKT_FALLS * h; b.turn += DKT_TUMBLE * h; V3 to = b.at + b.vel * h; const V3 d = unit(b.vel);
-    if (!free_line(f, b.at, to + d * DKT_BALL)) {
-        const uint32_t o = f.local(0) + 0x20u, v = object(f, vm_read16(f.local(0) + 0x2Au)); const V3 hit = rv(o + 0x20u), n = unit(rv(o + 0x30u)); if (v == b.of && b.age < .6f) { b.at = to; return; } if (v && enemy(b.of, v)) { b.at = hit - d * .3f; dkt_bomb_hits(f, b, v); return; }
-        const float in = dot(b.vel, n); if (in < 0) { const bool floor_ = n.z > .55f; b.vel = b.vel - n * (in * (floor_ ? 1.5f : 1.8f)); if (floor_) { if (!b.hops) dkt_landed(b, hit); b.hops++; b.up = n; b.vel.x *= .88f; b.vel.y *= .88f; const float least = b.rear ? 14.f : 35 - 6 * (float)b.hops; if (b.vel.z < least) b.vel.z = least; dkt_stays(b); }
-            bang(f, b.of, CAR_HARD, hit, .75f, -.35f + .4f * (float)b.hops + (floor_ ? 0.f : .25f)); if (dkt_eye(hit) < 400) puff(f, 0x15, hit + n * .4f, .9f); if (floor_ && (b.hops >= 3 || b.age > DKT_LIES)) { b.lies = 0; b.blinked = -1; b.vel = b.vel * .55f; b.at = hit + n * (DKT_BALL * .8f); return; } }
-        b.at = hit + n * DKT_BALL; return; }
-    b.at = to; if (b.age > 7) b.wants = std::fmax(b.wants, 0.f);
+    const uint32_t v = i.v, of = i.of, seed = i.seed; const Hull h = dki_slab(v); const V3 at = dki_middle(v); const float age = i.age; const uint32_t n = player(v); if (n < SLOTS) s_dki_again[n] = now() + DKI_AGAIN, s_dki_hit[n] = by ? now() : 0; dki_gone(f, i); dki_bursts(v, kind, dir * fast, h, seed); dki_road(f, at); if (!s_dki_seen) puff(f, 0x12, at, 2), puff(f, 0x15, at, 2.6f);
+    bang(f, of, shot_sounds(0x1B, 0x54), at, kind == 2 ? 1.5f : .9f, kind == 2 ? -.3f : .3f); bang(f, of, storm_sound(CLASHES), at, kind == 2 ? 1.4f : .7f, .5f); if (kind == 2) { bang(f, of, CRUNCH, at, 1.4f, .6f); bang(f, of, storm_sound(BLOW), at, 1, .2f); near_shake(f, at, .6f, 120); if (const Special* s = find(of); s && alive(of) && body(of)) noise(f, of, 0x19289A4u /* his laugh */, body(of) + 0x40, false); }
+    if (!own(v)) return; if (shocked(v)) f.virt(v, 0x1BC, { 0 }); if (!alive(v)) return; const uint32_t who = body(of) ? of : by; tell("the popsicle of player %u breaks after %.2f s: %s %u, %.0f ft/s", n, age, by ? "rammed by player" : "by itself", by ? player(by) : 0, fast);
+    if (who) dkt_hurt(f, who, v, 1, kind == 2 ? DKI_SMASH : DKI_CRACKS, at - dir * 6); if (kind != 2 || !by || !alive(v)) return; rumble(f, v); shake(f, v, .9f); const float k = lim(.55f * fast, 24, 58); move(f, v, flat(speed(v)) * .35f + dir * k + V3{ 0, 0, DKI_LIFT }, V3{ dir.y, -dir.x, 0 } * -1.1f + V3{ 0, 0, seed & 2 ? 2.2f : -2.2f });
 }
-void dkt_bomb_near(Game& f, DktBomb& b)      /* a line is thin: whoever it brushes counts, too */
+void dki_ice_step(Game& f, DkiIce& i, float d)
 {
-    if (b.wants >= 0 || (b.rear && b.age < .12f) || b.shows > DKT_SHOWS - DKT_ON_THE_DOT - DKT_POPS) return; each_car([&](uint32_t v) {
-        if (b.wants >= 0 || !enemy(b.of, v)) return; const Hull h = hull(v); const V3 r = b.at - place(v), l = V3{ dot(r, side(v)), dot(r, front(v)), dot(r, up(v)) } - h.mid; if (std::fabs(l.x) < h.half.x + DKT_MEETS && std::fabs(l.y) < h.half.y + DKT_MEETS && std::fabs(l.z) < h.half.z + DKT_MEETS + .5f) dkt_bomb_hits(f, b, v); });
+    const uint32_t v = i.v; if (!body(v)) { dki_gone(f, i); return; } i.age += d; i.close -= d; const bool mine_ = own(v), ice = shocked(v); if (!alive(v)) { dki_breaks(f, i, 2, 0, { 0, 0, 1 }, 20); return; }
+    if (!i.told) { if (ice) i.told = true; else if (i.age > .8f) { const Hull h = dki_slab(v); dki_bursts(v, 0, i.from * -10, h, i.seed); dki_gone(f, i); return; } }      /* his own PC says that it did not catch him */
+    else if (!ice) { const bool rammed = !mine_ && i.close > 0; dki_breaks(f, i, rammed ? 2 : 1, 0, rammed ? unit(i.push) : V3{ 0, 0, 1 }, rammed ? len(i.push) : 0); return; }
+    if (i.told && s_dki_seen) { wf(v + V_ARC, 99); if (rd(v + V_ARC_LIGHT)) { f.go(0x68A1B8u, { rd(v + V_ARC_LIGHT) }); wr(v + V_ARC_LIGHT, 0); } } if (!mine_ && i.told && rf(v + V_THAWS) < .5f) wf(v + V_THAWS, .5f);      /* a copy thaws when its own PC says so */
+    i.left = mine_ && i.told ? rf(v + V_THAWS) * (copter(v) ? 2.f : 1.f) : DKI_LASTS - i.age; wv(dki_point((int)(&i - s_dki_ice)), place(v), 1);
+    /* who rams it */
+    const Hull h = dki_slab(v); const uint32_t n = player(v); const V3 me = n < SLOTS ? s_dki_pace[n] : speed(v); const Hull wide{ h.half + V3{ 4, 4, 0 }, h.mid }; uint32_t by = 0; float fast = 0; V3 dir;
+    each_car([&](uint32_t e) { const uint32_t m = player(e); if (e == v || !alive(e) || m >= SLOTS || i.age < .15f) return; const V3 w = flat(s_dki_pace[m] - me), to = unit(flat(place(v) - place(e))); const float c = std::fmax(dot(w, to), .8f * len(w) * (dot(w, to) > 0 ? 1.f : 0.f)); if (c < 20 || c <= fast || !dki_touch(e, v, wide)) return; i.close = .5f; i.push = unit(w) * c; if (c < DKI_RAM || !dki_touch(e, v, h)) return; by = e; fast = c; dir = unit(w); });
+    if (by) { if (own(by)) { rumble(f, by); shake(f, by, .4f); } dki_breaks(f, i, 2, by, dir, fast); return; }      /* on every PC at once, so that it bursts when he sees himself go through it; what it costs is for the one that drives the frozen car */
+    /* he slides on like a block of ice */
+    if (!mine_ || !on_wheels(v)) return; const V3 is = speed(v); if (len(flat(is) - i.go) > 9) i.go = flat(is) * .8f, i.spins = lim(turning(v).z, -2.5f, 2.5f); if (on_road(f, v)) { V3 up_; hill_at(f, place(v), 10, up_); i.go = i.go * std::exp(-DKI_SLIDES * d) + flat(up_) * (26 * d); } i.spins *= std::exp(-.5f * d); const V3 t = turning(v); speeds(f, v, V3{ i.go.x, i.go.y, is.z }, V3{ t.x, t.y, i.spins });
 }
-void dkt_serve_tick(Game& f, Special& s, Dkt& q, float d)
+/* The title lets a frozen car go at every hit but those of guns. The popsicle is thicker: a rocket hurts him in there as it would outside, and only a ram, time and his own thumbs break it. So for the time of a hit he does not count as frozen. */
+struct DkiHold { uint32_t v; uint32_t was[8]; }; constexpr uint32_t DKI_KEEPS[] = { V_MASHED, V_MASHED + 4, V_THAWS, V_ARC, V_ARC_LIGHT, V_FROZEN_HURT, V_FROZEN_BY };
+DkiHold dki_holds(uint32_t v) { DkiHold k{}; if (!dki_iced(v) || !shocked(v)) return k; k.v = v; for (int i = 0; i < 7; i++) k.was[i] = rd(v + DKI_KEEPS[i]); wr(v + V_LIFE, rd(v + V_LIFE) & ~(1u << 28)); return k; }
+void dki_held(const DkiHold& k) { if (!k.v || !alive(k.v)) return; for (int i = 0; i < 7; i++) wr(k.v + DKI_KEEPS[i], k.was[i]); wr(k.v + V_LIFE, rd(k.v + V_LIFE) | 1u << 28); }
+/* ---- the spray ---- */
+void dki_meets(Game& f, DkiSpray& y, uint32_t v, V3 p)
 {
-    q.serve += d; for (int i = 0; i < DKT_BOMBS; i++) { const float at = q.rear ? .22f + .08f * (float)i : DKT_FIRST + DKT_EVERY * (float)i; if (q.serve >= at && !(q.out >> i & 1)) dkt_served(f, s, q, i, q.serve - at); }
-    if (q.serve < .3f && q.serve < DKT_FIRST) { const float k = lim(q.serve / .08f, 0, 1) * (std::fmod(q.serve, .09f) < .04f ? .3f : 1.f); for (int i = 0; i < 2; i++) lamp(f, s, out_there(s.veh, q.rear ? V3{ i ? 3.f : -3.f, DKT_DOORS.y - 4, 4 } : DKT_HATCH[i] + V3{ i ? -5.f : 5.f, 0, -1 }), V3{ 4, .8f, 2.2f } * k, 40, i); }
-    else for (int i = 0; i < 2; i++) { const DktBomb* l = nullptr; for (const auto& b : s_dkt_bombs) if (b.of == s.veh && b.no % 2 == i && (!l || b.no < l->no)) l = &b; if (!l) { dark(f, s, i); continue; } const float x = dkt_blink(*l); lamp(f, s, l->at + V3{ 0, 0, l->lies < 0 ? 0.f : 4.f }, (l->lies < 0 ? V3{ 4.2f, 1.1f, 2 } : V3{ 6, .5f, .7f } * (x < .4f ? 1.f : .25f)), 46, i); }      /* pink over the road, one light to each side */
-    if (!own(s.veh)) return; const int all = (1 << DKT_BOMBS) - 1; bool any = false; DktBomb* first_ = nullptr; for (auto& b : s_dkt_bombs) if (b.of == s.veh) { any = true; if (b.wants >= 0 && (!first_ || b.wants > first_->wants)) first_ = &b; }
-    if (first_ && (s.st == DKT_SERVE || s.t >= .1f)) { DktBomb& b = *first_; skull_place(s, b.at); const uint32_t v = b.on && alive(b.on) ? player(b.on) + 1u : 0; enter(f, s, DKT_FACE, (uint32_t)b.no << 8 | v); return; }      /* one at a time: each word has its own journey */
-    if (q.out == all && !any && q.serve > 1.4f && s.t > .25f) done(f, s);
+    y.met = true; y.on = v; const V3 from = unit(y.at - place(y.of)); Hull h = hull(v); dki_bursts(v, 0, from * 40, h, y.seed + 7); bang(f, y.of, storm_sound(LANDS), p, 1.1f, .2f); bang(f, y.of, TOSS, p, 1, -.5f); const bool shield = rf(v + V_SHIELD) > 0; if (shield) { bang(f, y.of, ZAP, p, .9f, 0); if (own(v)) tell("the spray of player %u: player %u has his shield up", player(y.of), player(v)); return; }
+    const uint32_t n = player(v); const bool again = n < SLOTS && now() < s_dki_again[n]; if (!own(v)) { if (!again && !hangs(v) && alive(v) && !dki_of(v)) dki_begins(f, v, y.of, from, false); return; }
+    const bool had = dki_of(v) != nullptr; dkt_hurt(f, y.of, v, 1, DKI_COLD, p); rumble(f, v); if (!alive(v) || had || again || hangs(v)) { tell("player %u is not frozen: %s", n, !alive(v) ? "he is a wreck" : had ? "he is in a popsicle" : again ? "he has just come out of one" : "somebody holds him"); return; } dki_freezes(f, y.of, v, from);
 }
-
-/* ---- the ring ---- */
-/* It has been fired: where the five bounce first. A spot behind a wall, over an edge or on a roof goes nearer to the middle until it is good. */
-void dkt_meant(Game& f, const Special& s, Dkt& q)
+void dki_spray_step(Game& f, DkiSpray& y, float d)
 {
-    Ground g; V3 m = skull_place(s); if (ground(f, m, 12, g)) m.z = g.z; q.mid = m; q.rise = { 0, 0, 1 }; hill_at(f, m, 12, q.rise); q.far_ = len(flat(m - place(s.veh))); q.warm = q.ring[q.rear].show > 0 ? q.ring[q.rear].in : 0; const V3 d{ std::cos(q.heading), std::sin(q.heading), 0 }, sd{ d.y, -d.x, 0 };
-    for (int i = 0; i < DKT_BOMBS; i++) { q.land[i] = m; const V3 off_ = sd * DKT_BEATS[i].across + d * DKT_BEATS[i].on; if (i < 4) for (float k = 1; k > .2f; k -= .25f) { const V3 p = m + off_ * k; if (ground(f, V3{ p.x, p.y, m.z + 2 }, 24, g) && g.up > .5f && std::fabs(g.z - m.z) < 12 && free_line(f, m + V3{ 0, 0, 4 }, V3{ p.x, p.y, g.z + 4 })) { q.land[i] = { p.x, p.y, g.z }; break; } } }
+    if (!body(y.of)) { y = DkiSpray{}; return; } y.age += d; const float t = y.age - DKI_OPENS; if (t >= DKI_POURS + y.T) { y = DkiSpray{}; return; } if (y.on) { if (body(y.on)) y.at = y.at + (dki_middle(y.on) + V3{ 0, 0, 2 } - y.at) * (1 - std::exp(-18 * d)); return; } if (y.met) return;
+    if (y.to && body(y.to) && alive(y.to) && t < y.T) { const V3 w = dki_middle(y.to) + speed(y.to) * std::fmax(y.T - t, 0.f) - y.at; const float l = len(w); if (l > .01f) y.at = y.at + w * std::fmin(1.f, DKI_HOMES * d / l); }      /* a little homing: who drives on is hit, who turns hard or takes his turbo is not */
+    if (t <= 0) return; rsx_cream c{}; dki_ropes(y, c); const V3 head = (dki_rope_at(c, 0, c.head) + dki_rope_at(c, 1, c.head)) * .5f; if (y.age - d <= DKI_OPENS) y.was = (dki_rope_at(c, 0, 0) + dki_rope_at(c, 1, 0)) * .5f;
+    for (int k = 0; k < 2 && !y.met; k++) for (int i = 0; i < 12 && !y.met; i++) { const float u = c.tail + (c.head - c.tail) * ((float)i + 1) / 12; const V3 p = dki_rope_at(c, k, u); each_car([&](uint32_t v) { if (!y.met && enemy(y.of, v) && alive(v) && dki_inside(v, p, DKI_MEETS)) dki_meets(f, y, v, p); }); } if (y.met) return;
+    if (c.head > .12f && !free_line(f, y.was, head)) { const V3 hit = rv(f.local(0) + 0x40u); y.met = true; y.at = hit; dki_heaps(f, hit - unit(head - y.was) * 3 + V3{ 0, 0, 1 }, 2.6f); bang(f, y.of, storm_sound(LANDS), hit, .9f, .4f); tell("the spray of player %u: a wall", player(y.of)); return; } y.was = head;
+    if (c.head >= 1) { y.met = true; dki_heaps(f, y.at + V3{ 0, 0, 1 }, 3.4f); bang(f, y.of, storm_sound(LANDS), y.at, 1, .4f); bang(f, y.of, TOSS, y.at, .8f, -.6f); hurt_things(f, y.of, y.at, 12, T_WIND, DKI_COLD + DKI_CRACKS, .5f); if (own(y.of)) tell("the spray of player %u meets nobody", player(y.of)); }
 }
-/* Where they would come down if he fired now: on the enemy in front of him, as far on as that one will have driven by then (he is thought to go on turning a little); nobody: a fixed way ahead, nearer before a wall or an edge. The same for the ring, for the shot and for the computer's drivers.
- * To the rear: right behind him, or a little further, before who chases him. had: whom it followed a moment ago, he keeps it as long as he is hardly further away than another; pace and spin: how that one drives, smoothed (0: as he does now). */
-struct DktGoal { V3 at; uint32_t on; bool good /* he is in reach where he will be then */; };
-DktGoal dkt_goal(Game& f, uint32_t me, bool rear, uint32_t had = 0, const V3* pace = nullptr, float spin = 0, bool keep = false /* had: also when he is hidden just now */)
+void dki_pours(Game& f, const Special& s)      /* his state says so, on every PC */
 {
-    const V3 p = place(me), u = flat(speed(me)), d = unit(flat(front(me))) * (rear ? -1.f : 1.f), sd{ d.y, -d.x, 0 }; uint32_t on = 0; float best = 1e9f;
-    each_car([&](uint32_t v) {
-        if (!enemy(me, v)) return; const V3 r = place(v) - p; const float l = dot(r, d), x = std::fabs(dot(r, sd)), wide = v == had ? 1.25f : 1.f, m = len(flat(r)) * (v == had ? .7f : 1.f); if (m >= best || std::fabs(r.z) > 35 || l < (rear ? 8 : 18) / wide || l > (rear ? 95 : 175) * wide || x > (8 + .3f * l) * wide || (!(v == had && keep) && !sees(f, me, v))) return; best = m; on = v; });
-    const auto on_ground = [&](V3 q) { Ground g; if (ground(f, q, 45, g)) q.z = g.z; else q.z = p.z - 3.5f; return q; };
-    if (rear) {      /* they leave .3 s after the press: from where he is then */
-        const V3 from = p + u * .3f; V3 to = from + d * DKT_BEHIND; bool good = false; if (on) { const V3 r = place(on) + (pace ? *pace : flat(speed(on))) * 1.05f - from; to = from + d * lim(dot(r, d), DKT_BEHIND, 70) + sd * lim(dot(r, sd), -16, 16); good = len(flat(from + r - to)) < 14; }
-        const V3 w = flat(to - p); return { skull_rest(f, p, unit(w), len(w)), on, good }; }
-    if (!on) { const float t = DKT_DOWN[0] + 2 * DKT_ROLL[0] + .3f; return { skull_rest(f, p, d, std::fmax(DKT_EMPTY, 45 + std::fmax(dot(u, d), 0.f) * t)), 0, false }; }
-    const V3 e = place(on), w = pace ? *pace : flat(speed(on)); if (!pace) spin = turning(on).z; V3 to = e; float t = 0; const float fast = len(w);
-    for (int i = 0; i < 2; i++) { t = DKT_DOWN[0] + 2 * DKT_ROLL[0] + len(flat(to - p)) / 350; const float a = lim(.4f * spin * t, -1.f, 1.f), k = t * (std::fabs(a) > .01f ? std::sin(a) / a : 1), c = std::cos(a), n = std::sin(a); to = e + V3{ c * w.x - n * w.y, n * w.x + c * w.y, 0 } * k; }
-    const V3 meant = to; const float far_ = dot(to - p - u * t, d), l = dot(to - p, d); if (far_ > DKT_WIDEST) to = to - d * (far_ - DKT_WIDEST); if (l < 30) to = to + d * (30 - l); { const float x = dot(to - p, sd), most = .7f * std::fmax(dot(to - p, d), 0.f) + 8; to = to + sd * (lim(x, -most, most) - x); }
-    const V3 way = flat(to - e); const float go = len(way); return { go > 3 && fast > 3 ? skull_rest(f, e, way * (1 / go), go) : on_ground(e), on, len(flat(meant - to)) < 14 };
+    DkiSpray* y = &s_dki_spray[0]; for (auto& i : s_dki_spray) if (!i.of) { y = &i; break; } else if (i.age > y->age) y = &i; *y = DkiSpray{}; const uint32_t v = s.veh, n = s.target & 0x1Fu; y->of = v; y->rear = s.target >> 11 & 1u; y->to = n ? car_of(n - 1) : 0; y->at = y->was = skull_place(s); y->T = dki_flies(len(y->at - place(v))); y->seed = dki_number() | 1u;
+    const V3 at = out_there(v, { 0, -6.8f, 7.6f }); bang(f, v, storm_sound(CLASHES), at, .8f, .4f); bang(f, v, DISCHARGE, at, 1.1f, -.5f); bang(f, v, storm_sound(GUST), at, 1, .1f); bang(f, v, TOSS, at, 1, -.7f); rumble(f, v); shake(f, v, .25f); tell("player %u sprays%s: player %d, %.0f ft, %.2f s", player(v), y->rear ? " to the rear" : "", y->to ? (int)player(y->to) : -1, len(y->at - place(v)), y->T);
 }
-/* What his driver sees of it before he fires: it glides after that place, so that nothing jumps or trembles; when it has to go far (somebody else), it goes out there and comes up here. */
-void dkt_aims(Game& f, Special& s, Dkt& q, bool alt, float d)
+/* ---- once a picture ---- */
+void dki_on(Game& f, float d)
 {
-    const uint32_t v = s.veh; if (!own(v) || !person(v) || !s.hand || !alive(v) || s.st >= LINK_A || s.wait > 0 || rounds(f, s) < 1 || hangs(v)) return; { const uint32_t p = f.local(0x100); f.go(0xD28C0u, { p, rd(v + V_CAR) }); q.view = vm_read8(p); } if (q.view > 3) return;
-    const int i = tm_look_behind((uint32_t)q.view); if (!i && !alt) return;      /* to the rear he has only the bombs, whatever is chosen */ auto& r = q.ring[i];
-    if (r.on && !alive(r.on)) r.on = 0; if (r.on) { const V3 w = flat(speed(r.on)); r.pace = r.pace + (w - r.pace) * (1 - std::exp(-7 * d)); r.spin += (turning(r.on).z - r.spin) * (1 - std::exp(-5 * d)); }
-    const bool fresh = r.show <= 0; if (fresh) r.asks = 0, r.on = 0, r.in = 0; const V3 goes = r.on ? r.pace : flat(speed(v)); r.goal = r.goal + goes * d; if (!fresh) r.at = r.at + goes * d;
-    if ((r.asks -= d) <= 0) { r.asks = .05f; r.hid = !r.on || sees(f, v, r.on) ? 0 : r.hid + .05f; const DktGoal g = dkt_goal(f, v, i, r.on, r.on ? &r.pace : nullptr, r.spin, r.hid < .6f); r.goal = g.at; r.good = g.good; if (g.on != r.on) { r.on = g.on; if (g.on) r.pace = flat(speed(g.on)), r.spin = turning(g.on).z; } }
-    if (fresh) r.at = r.goal, r.up = { 0, 0, 1 }; const V3 w = r.goal - r.at; if (len(flat(w)) > 48) return;      /* not wanted: it goes out, and comes up at the new place */ r.at = r.at + w * (1 - std::exp(-DKT_GLIDES * d)); r.want = true;
-    Ground g; if (ground(f, V3{ r.at.x, r.at.y, r.goal.z }, 30, g)) r.at.z += (g.z - r.at.z) * (std::fabs(g.z - r.at.z) > 6 ? 1 : 1 - std::exp(-25 * d)); else r.want = false; V3 up_; hill_at(f, r.at, 12, up_); r.up = unit(r.up + (up_ - r.up) * (fresh ? 1 : 1 - std::exp(-12 * d)));
-    r.in += ((r.on && r.good && len(flat(w)) < 14 ? 1.f : 0.f) - r.in) * (1 - std::exp(-10 * d));
+    for (auto& y : s_dki_spray) if (y.of) dki_spray_step(f, y, d); for (auto& i : s_dki_ice) if (i.v) dki_ice_step(f, i, d); for (auto& o : s_dki_burst) if (o.on && (o.b.age += d) >= RSX_BURST_LASTS) o.on = false; for (auto& o : s_dki_heap) if (o.on) { o.h.age += d; if ((o.h.left = lim((DKI_MELTS - o.h.age) / 2.2f, 0, 1)) <= 0) o.on = false; }
+    /* The title says that he is frozen, and by whom: our ropes ran over him in the picture of his own PC and not in ours. */
+    each_car([&](uint32_t v) { if (own(v) || !shocked(v) || !alive(v) || dki_of(v) || (player(v) < SLOTS && now() < s_dki_again[player(v)])) return; for (const auto& y : s_dki_spray) if (y.of && player(y.of) == (rd(v + V_FROZEN_BY) & 0xFFu) && len(y.at - place(v)) < 70) { dki_begins(f, v, y.of, unit(y.at - place(y.of)), true); return; } });
+    each_car([&](uint32_t v) { if (const uint32_t n = player(v); n < SLOTS) s_dki_pace[n] = speed(v); });
+}
+void dki_rammed(Game& f, uint32_t v, uint32_t at)      /* 0x1C6C40, on the PC of the victim: the title counts a ram */
+{
+    DkiIce* i = dki_of(v); const uint32_t a = player(at), b = player(v); if (!i || !i->told || a >= SLOTS || b >= SLOTS) return; const V3 w = flat(s_dki_pace[a] - s_dki_pace[b]); if (len(w) >= DKI_RAM) dki_breaks(f, *i, 2, at, unit(w), len(w));
+}
+bool dki_smashed(uint32_t v) { const uint32_t n = player(v); return n < SLOTS && s_dki_hit[n] > 0 && now() - s_dki_hit[n] < .5; }      /* the crash that broke the ice costs him the ice's points, not the title's points for a ram as well */
+uint32_t dki_to_ram(Game& f, uint32_t me)      /* a computer driver: somebody sits in the ice before him */
+{
+    uint32_t on = 0; float best = 130; const V3 d = unit(flat(front(me))); for (const auto& i : s_dki_ice) if (i.v && i.told && i.left > .5f && i.v != me && body(i.v) && enemy(me, i.v)) { const V3 r = place(i.v) - place(me); const float l = len(r); if (l < best && dot(flat(r), d) > .55f * l && std::fabs(r.z) < 12 && sees(f, me, i.v)) best = l, on = i.v; } return on;
+}
+void dki_draw()
+{
+    static rsx_ice a; a.creams = a.bars = a.bursts = a.heaps = 0; for (const auto& y : s_dki_spray) if (y.of && body(y.of)) { dki_ropes(y, a.cream[a.creams]); if (a.cream[a.creams].head > a.cream[a.creams].tail) a.creams++; }
+    for (const auto& i : s_dki_ice) if (i.v && body(i.v) && a.bars < RSX_BARS) {
+        const Hull h = dki_slab(i.v); const Pose p = pose_of(i.v); rsx_bar& b = a.bar[a.bars++]; b = {}; const float crack = i.told ? lim((DKI_WARNS - i.left) / DKI_WARNS, 0, 1) : 0; V3 at = outof(p, Pose{ {}, {}, {}, h.mid }).p; at = at + p.x * (.09f * crack * std::sin(i.age * 71)) + p.y * (.07f * crack * std::sin(i.age * 83));
+        a3(b.at, at); a3(b.x, p.x); a3(b.y, p.y); a3(b.z, p.z); a3(b.half, h.half); b.grown = smooth(lim(i.age / DKI_COVERS, 0, 1)); b.frozen = lim((i.age - .30f) / DKI_TURNS, 0, 1); b.crack = crack; b.bite[0] = i.bite[0]; b.bite[1] = i.bite[1]; a3(b.from, i.from); a3(b.vel, speed(i.v)); b.age = i.age; b.seed = i.seed | 1u; }
+    for (const auto& o : s_dki_burst) if (o.on) a.burst[a.bursts++] = o.b; for (const auto& o : s_dki_heap) if (o.on) a.heap[a.heaps++] = o.h; if (a.creams + a.bars + a.bursts + a.heaps > 0) s_dki_after = 14; if (s_dki_after > 0) s_dki_seen = rsx_live_draw_ice(rd(FRAME), &a) != 0;
 }
 
 /* ---- states ---- */
 void dkt_enter(Game& f, Special& s, int was)
 {
-    Dkt& q = dkt_of(s); const uint32_t v = s.veh; five_words(DARKTOOTH, DKT_MAIN, DKT_ALT); if (s.st < LINK_A) { if (q.away || q.leg) dkt_head_ends(f, s, q, !alive(v)); return; } q.said = s.st >= DKT_SERVE;
+    Dkt& q = dkt_of(s); const uint32_t v = s.veh; five_words(DARKTOOTH, DKT_MAIN, DKT_ALT); if (s.st < LINK_A) { if (q.away || q.leg) dkt_head_ends(f, s, q, !alive(v)); return; } q.said = s.st == DKT_SPRAY;
     if (s.st == DKT_HEAD || (dkt_flight(s.st) && !q.leg)) {      /* (the first word was lost: what is missing goes by at once) */
         q.leg = DKT_WAKE; q.blow = 0; q.age = q.at = 0; q.lasts = DKT_WAKES; q.prey = s.st == DKT_HEAD ? s.target : 0; q.is = q.from = dkt_roof(v); q.way = unit(flat(front(v))); q.mark = skull_rest(f, place(v), q.way, DKT_AHEAD[0]); q.look = 0; q.lag = q.shift = q.turned = {}; q.eye = q.mark; q.seen = 0; if (const uint32_t e = dkt_prey(f, s, q)) q.lag = speed(e), q.seen = e, q.eye = place(e) + V3{ 0, 0, 1 };
         Ground g; const V3 p = place(v); const float road = ground(f, p, 12, g) ? g.z : p.z - 3.5f, r = roof_over(f, V3{ p.x, p.y, road }); q.high = r > 0 ? lim(r - DKT_OVER - DKT_CROWN - 1, 0, DKT_HIGH) : DKT_HIGH; q.low = r > 0 && r < DKT_LOW + DKT_CROWN + 8;
@@ -397,22 +379,19 @@ void dkt_enter(Game& f, Special& s, int was)
         const V3 p = skull_place(s); Ground g; q.ground = ground(f, p, 5, g) && std::fabs(g.z - p.z) < 4; q.up = { 0, 0, 1 }; V3 at = p; if (q.ground) { at.z = g.z; hill_at(f, at, 9, q.up); } q.leg = DKT_DIVES; q.at = 0; q.lasts = DKT_DIVE; q.from = q.is; const V3 d = flat(at - q.from.p); if (len(d) > 3 && q.blow == 2) q.way = unit(d);
         q.spot = at; q.to = q.ground ? at + q.up * (DKT_CROWN * (q.low ? 1.2f : DKT_GIANT)) : at; if (e && len(flat(place(e) - at)) < 14 && q.blow < 2) q.to.z += 2; bang(f, v, storm_sound(GUST), q.is.p, 0, 0); bang(f, v, A_LIT, q.is.p, 1, .2f + .2f * (float)q.blow); }
     if (s.st == DKT_HOME) { if (!q.away) dkt_tears(f, s, q); q.blow = 3; q.leg = DKT_FLIES; q.at = 0; q.from = q.is; q.lasts = lim(len(q.is.p - dkt_roof(v).p) / 200, .85f, 1.5f); dark(f, s, 1); }
-    if (s.st == DKT_SERVE) { q.serve = 0; q.out = 0; q.rear = s.target >> 11 & 1u; q.heading = (float)(s.target & 0xFFu) * (6.28319f / 256); dkt_meant(f, s, q); { Ground g; const V3 p = place(v); const float road = ground(f, p, 12, g) ? g.z : p.z - 3.5f, r = roof_over(f, V3{ p.x, p.y, road }); q.sky = r > 0 ? r : 1e6f; }  const V3 at = out_there(v, q.rear ? DKT_DOORS : V3{ 0, -6.8f, 7.6f }); bang(f, v, storm_sound(CLASHES), at, 1, .3f); bang(f, v, CRUNCH, at, .7f, .5f); rumble(f, v); }
-    if (s.st == DKT_FACE) { if (was < DKT_SERVE) q.serve = 9, q.out = 31; const uint32_t n = s.target & 0x1Fu; dkt_bursts(f, v, (int)(s.target >> 8 & 7u), skull_place(s), n ? car_of(n - 1) : 0); }
+    if (s.st == DKT_SPRAY) dki_pours(f, s);
 }
 void dkt_tick(Game& f, Special& s, float d)
 {
-    Dkt& q = dkt_of(s); if (s.st < LINK_A || s.over) return; if (dkt_flight(s.st)) dkt_head_tick(f, s, q, d); else dkt_serve_tick(f, s, q, d);
+    Dkt& q = dkt_of(s); if (s.st < LINK_A || s.over) return; if (dkt_flight(s.st)) dkt_head_tick(f, s, q, d); else if (own(s.veh) && s.t > DKI_OPENS + DKI_POURS + 1) done(f, s);
 }
 void dkt_input(Game& f, Special& s, bool, bool edge, bool alt, bool rear)
 {
-    Dkt& q = dkt_of(s); dkt_aims(f, s, q, alt, dt()); if (s.st >= LINK_A || s.wait > 0 || !edge || rounds(f, s) < 1 || hangs(s.veh)) return; const uint32_t v = s.veh, e = aim(f, s, alt, rear); take_round(f, s); rumble(f, v); alt = alt || rear;      /* to the rear there are only the bombs */
-    if (!alt) { enter(f, s, DKT_HEAD, handle(f, e)); return; } 
-    const auto& r = q.ring[rear]; const V3 to = r.want && r.show > .4f ? r.at : dkt_goal(f, v, rear).at; V3 d = flat(to - place(v)); d = len(d) > 6 ? unit(d) : front(v) * (rear ? -1.f : 1.f);      /* exactly where the ring lies that he sees */
-    skull_place(s, to); enter(f, s, DKT_SERVE, (rear ? 1u << 11 : 0) | ((uint32_t)(int32_t)std::lround(std::atan2(d.y, d.x) * (256 / 6.28319f)) & 0xFFu));
+    if (s.st >= LINK_A || s.wait > 0 || !edge || rounds(f, s) < 1 || hangs(s.veh)) return; const uint32_t v = s.veh, e = aim(f, s, alt, rear); take_round(f, s); rumble(f, v);
+    if (!alt && !rear) { enter(f, s, DKT_HEAD, handle(f, e)); return; } skull_place(s, dki_spot(f, v, rear, e)); enter(f, s, DKT_SPRAY, (rear ? 1u << 11 : 0) | (e ? player(e) + 1u : 0));      /* to the rear there is only the ice cream */
 }
 void dkt_off(Game& f, Special& s) { Dkt& q = dkt_of(s); if (q.away || q.leg) dkt_head_ends(f, s, q, !alive(s.veh)); }
-/* The driver's view, at most 1.5 s each time, softly there and home. The bombs: up, so that he looks over his own burning head and sees them come down. The blows: nearer, over his roof, and towards whom the head strikes. */
+/* The driver's view, at most 1.5 s each time, softly there and home: nearer, over his roof, and towards whom the head strikes. */
 uint32_t dkt_camera(uint32_t v, uint32_t* row = nullptr)      /* the chase camera of who drives him on this PC, the same ones as in look_so; its row in the table of views */
 {
     for (uint32_t i = 0; i < 4 && i < vm_read8(CAMERAS - 0x1E30u); i++) { const uint32_t c = CAMERAS + 0x24A0u * i, at = vm_read8(c + 0x21u), view = rd(c + 0x174u); if (rd(c - 0x1E30u + 0x24A0u) != 1 || at >= TM_DRIVERS || at != vm_read8(c + 0x20u) || rd(BY_PLAYER + 4 * at) != v || view < 1 || (view > 3 && view != 5)) continue; if (row) *row = 0xF382B8u + 0xC0u * rd(v + 0x6Cu) + 0x18u * view; return c; }
@@ -431,55 +410,44 @@ void dkt_ducks(Game& f, Special& s, float d)
 }
 void dkt_look(Special& s, float d)
 {
-    Dkt& q = dkt_of(s); const bool blows = dkt_flight(s.st) && !s.over && (q.blow > 0 || q.leg == DKT_DIVES) && q.leg != DKT_LAND, bombs = (s.st == DKT_SERVE || s.st == DKT_FACE) && !s.over && !q.rear && q.serve > .62f && q.serve < .62f + DKT_CLOSER - DKT_SETTLE; if (blows) q.closer += d; else if (!dkt_flight(s.st)) q.closer = 0;
-    const float rise = smooth(lim((q.serve - .62f) / .5f, 0, 1)); View k = bombs || (s.st >= DKT_SERVE && s.st <= DKT_FACE) ? View{ 2 + 6 * rise, 3 + 16 * rise, 0, 8 + 22 * rise } : View{ -16, 0, -4, 16 }; const bool on = bombs || (blows && q.closer < DKT_CLOSER - DKT_SETTLE); if (!on && s.away > 0) s.away = std::fmax(s.away - d * (1 / DKT_SETTLE - 1), 1e-4f);      /* (look_so takes a second for the way home) */
-    if (s.away <= 0 && !on) { q.turns = 0; return; } if (k.up > 0) k.up = std::fmin(k.up, std::fmax(q.sky - 3.5f - DKT_SEAT.z - 2, 0.f)); /* under a ceiling it stays where it is */ look_so(s, d, on, k, bombs ? .4f : .5f);
+    Dkt& q = dkt_of(s); const bool blows = dkt_flight(s.st) && !s.over && (q.blow > 0 || q.leg == DKT_DIVES) && q.leg != DKT_LAND; if (blows) q.closer += d; else if (!dkt_flight(s.st)) q.closer = 0;
+    const bool on = blows && q.closer < DKT_CLOSER - DKT_SETTLE; if (!on && s.away > 0) s.away = std::fmax(s.away - d * (1 / DKT_SETTLE - 1), 1e-4f);      /* (look_so takes a second for the way home) */
+    if (s.away <= 0 && !on) { q.turns = 0; return; } look_so(s, d, on, View{ -16, 0, -4, 16 }, .5f);
     float want = 0; if (blows) { const V3 r = (q.leg == DKT_DIVES ? q.spot : q.over) - place(s.veh); const float y = dot(r, front(s.veh)), x = dot(r, side(s.veh)); want = y > 5 ? lim(52 * x / y, -30, 30) : 0; } q.turns += (want - q.turns) * (1 - std::exp(-5 * d)); if (s.away <= 0 || std::fabs(q.turns) < .05f || !person(s.veh)) return; const float w = q.turns * s.away * s.away * (3 - 2 * s.away);
     if (const uint32_t c = dkt_camera(s.veh)) wv(c + 0x120, rv(c + 0x120) + V3{ w, 0, 0 });
 }
 constexpr float DKT_MIDDLE = .691f;      /* his middle axle stands 17.05 of the 24.66 ft behind the first one (numbers.json) */
-void dkt_late(ppu_context* ctx, Game& f, Special& s, float d) { tm_newcar_middle(ctx, s.veh, DKT_MIDDLE); dkt_ducks(f, s, d); Dkt& q = dkt_of(s); const bool open = s.st >= DKT_SERVE && s.st <= DKT_FACE && !s.over && q.serve < 1.5f; if (!open && q.pink <= 0) return; q.pink = lim(q.pink + (open ? d / .09f : -d / .3f), 0, 1); tm_newcar_clip(ctx, s.veh, 227, q.pink); }      /* his shutters */
+void dkt_late(ppu_context* ctx, Game& f, Special& s, float d) { tm_newcar_middle(ctx, s.veh, DKT_MIDDLE); dkt_ducks(f, s, d); Dkt& q = dkt_of(s); const bool open = s.st == DKT_SPRAY && !s.over && s.t < DKI_OPENS + DKI_POURS + .25f; if (!open && q.pink <= 0) return; q.pink = lim(q.pink + (open ? d / .09f : -d / .3f), 0, 1); tm_newcar_clip(ctx, s.veh, 227, q.pink); }      /* his shutters */
 bool dkt_shows(const Special& s) { return !dkt_of(s).away; }      /* the head on his roof: not while it is away */
 /* He has been drawn: the head and its hair go where they belong now. */
 void dkt_drawn(Game& f, Special& s)
 {
     Dkt& q = dkt_of(s); const uint32_t v = s.veh, slot = slot_of(s); if (!alive(v)) { for (int i = 0; i < 6; i++) if (q.hot[i] > 0) dkt_fire_ends(f, dkt_fire(slot, i)), q.hot[i] = 0; return; }
     q.is = dkt_pose(f, s, q); if (q.away) { dkt_thing_at(q.obj, q.is); dkt_sized(q.obj, dkt_big(q)); wv(dkt_point(slot), q.is.p, 1); }
-    for (auto& b : s_dkt_bombs) if (b.of == v && b.shows > 0) { const Pose p = dkt_bomb_pose(b, dkt_laughs_at(b)); dkt_thing_at(b.obj, p); wv(dkt_bomb((int)(&b - s_dkt_bombs)) + 0x10, p.p, 1); }      /* the small ones beside him, too */ dkt_hair(f, s, q);
+    dkt_hair(f, s, q);
 }
 void dkt_on(Game& f, float d)
 {
-    s_dkt_six = 0; for (uint32_t i = 0; i < (uint32_t)SLOTS; i++) { Dkt& q = s_dkt[i]; if (!q.v) continue; const Special* s = find(q.v); for (auto& r : q.ring) { r.show = lim(r.show + (r.want ? d / .16f : -d / .12f), 0, 1); r.want = false; } q.warm = lim(q.warm + d / .15f, 0, 1); if (!s || !alive(q.v)) for (int k = 0; k < 6; k++) if (q.hot[k] > 0) dkt_fire_ends(f, dkt_fire(i, k)), q.hot[k] = 0; }
-    for (auto& r : s_dkt_rings) if (r.on && (r.age += d) > 1.6f) r.on = false; bool any = false; for (const auto& b : s_dkt_bombs) any |= b.of != 0; if (!any) { s_dkt_left = 0; return; }
-    s_dkt_left = std::fmin(s_dkt_left + d, .1f); for (; s_dkt_left >= DKT_STEP; s_dkt_left -= DKT_STEP) for (auto& b : s_dkt_bombs) if (b.of) dkt_bomb_step(f, b, DKT_STEP);
-    for (auto& b : s_dkt_bombs) if (b.of) {
-        dkt_bomb_near(f, b); const int i = (int)(&b - s_dkt_bombs); const V3 at = b.was + (b.at - b.was) * lim(s_dkt_left / DKT_STEP, 0, 1); if (b.shows <= 0) { dkt_thing_at(b.obj, dkt_bomb_pose(b, at)); wv(dkt_bomb(i) + 0x10, at, 1); if (b.age > .1f && !b.smoked) b.smoked = true, dkt_bomb_smokes(f, b, i); dkt_bomb_looks(f, b, at); } dkt_sized(b.obj, dkt_bomb_size(b));
-        if (b.wants >= 0) { const Special* s = find(b.of); const bool told = s && alive(b.of) && s->st >= DKT_SERVE && s->st <= DKT_FACE && !s->over; if (own(b.of) ? !told : b.wants > (told ? .5f : .3f)) { const uint32_t v = b.on && alive(b.on) ? b.on : 0; dkt_bursts(f, b.of, b.no, b.at, v); } } }      /* he is dead, or his word is lost */
+    s_dkt_six = 0; for (uint32_t i = 0; i < (uint32_t)SLOTS; i++) { Dkt& q = s_dkt[i]; if (!q.v) continue; const Special* s = find(q.v); if (!s || !alive(q.v)) for (int k = 0; k < 6; k++) if (q.hot[k] > 0) dkt_fire_ends(f, dkt_fire(i, k)), q.hot[k] = 0; }
+    for (auto& r : s_dkt_rings) if (r.on && (r.age += d) > 1.6f) r.on = false; dki_on(f, d);
 }
 void dkt_frame() { static int after; if (s_nhits && !minion_here()) after = 14; if (after > 0) { after--; if (!minion_here()) show_minions(); } }      /* the bursts are drawn by the renderer's pass of Minion's riders */
 void dkt_draw(rsx_five& o)
 {
-    /* The fires of rsx_five.h (kind 1 and 2: red fire with black smoke, 3: pink). A column that shoots up and is torn to pieces, a ring that runs out over the road; the third blow and the last bomb of a salvo are the largest. Seen on the bench by day and by night from 12 to 130 ft. */
-    for (const auto& r : s_dkt_rings) if (r.on && !r.air) if (rsx_ring* p = more(o.ring, o.rings)) { const float x = r.age; a3(p->at, r.at); a3(p->up, r.up); p->radius = (4 + (r.pink ? 17 : 23) * (1 - std::exp(-4.5f * x))) * (.5f + .5f * r.how); p->kind = r.pink ? 3 : 1; p->width = r.pink ? 4.f : r.great ? 6.f : 4.5f; p->high = r.pink ? r.great ? 8.f : 6.f : r.great ? 11.f : 7.5f; p->strength = lim(1.1f - x / 1.3f, 0, 1); p->age = x; p->rgb[0] = 1; p->rgb[1] = r.pink ? .2f : .42f; p->rgb[2] = r.pink ? .55f : .1f; p->seed = r.seed; }
-    for (int pink = 0; pink < 2; pink++) for (const auto& r : s_dkt_rings) if (r.on && r.pink == (pink != 0) && (!pink || o.columns < RSX_FIVE_COLUMNS - 4)) {      /* the head's first: there are 16 for everybody */
-        const float x = r.age, lasts = r.pink ? r.great ? 1.1f : .85f : r.great ? 1.45f : 1.f; if (x >= lasts) continue; rsx_column* p = more(o.column, o.columns); if (!p) break; a3(p->at, r.at); if (r.air) p->at[2] -= 3; p->kind = r.pink ? 3 : 2; p->age = x; p->seed = r.seed;
-        p->radius = (r.pink ? r.great ? 9.5f : 6.5f : r.great ? 14.5f : 9.f) * (.55f + .45f * (1 - std::exp(-14 * x))); p->high = (r.pink ? r.great ? 64.f : 44.f : r.great ? 105.f : 62.f) * (1 - std::exp(-10 * x)); p->strength = lim(1.25f * (1 - x / lasts), 0, 1); p->rgb[0] = 2.6f; p->rgb[1] = r.pink ? .5f : 1.05f; p->rgb[2] = r.pink ? 1.45f : .28f; }
-    /* The ring: before the shot only in his driver's part of the screen, from the shot until the last one is down everybody sees it, hot: get out of there. Its own fire on the road (kind 5), nothing stands over it. */
-    const auto ring = [&](V3 at, V3 up_, float show, float in, int one, uint32_t seed) { if (show <= 0) return; if (rsx_ring* p = more(o.ring, o.rings)) { a3(p->at, at); a3(p->up, up_); p->kind = 5; p->radius = DKT_RING - 2.5f * smooth(in); p->high = in; p->width = 10; p->strength = smooth(show); p->rgb[0] = 1; p->rgb[1] = .1f; p->rgb[2] = .5f; p->seed = seed | 1u; p->one = one; } };
-    for (const auto& q : s_dkt) if (q.v) {
-        const Special* s = find(q.v); if (!s) continue; const uint32_t seed = q.v; for (const auto& r : q.ring) ring(r.at, r.up, r.show, r.in, 1 + q.view, seed);
-        if ((s->st == DKT_SERVE || s->st == DKT_FACE) && !s->over) { const float end = (q.rear ? DKT_DOWN[1] : DKT_DOWN[0] + q.far_ / 350) + 4 * DKT_ROLL[q.rear]; ring(q.mid, q.rise, lim((end + .35f - q.serve) / .35f, 0, 1), q.warm, 0, seed); } }
-    int lying = 0; for (const auto& b : s_dkt_bombs) if (b.of && b.lies >= 0 && b.blinked >= 0 && lying < 10) { const float x = dkt_blink(b); if (x > .75f) continue; if (rsx_ring* p = more(o.ring, o.rings)) { lying++; a3(p->at, b.at - b.up * (DKT_BALL * .8f)); a3(p->up, b.up); p->kind = 3; p->radius = 3 + (DKT_FACE_EDGE - 3) * (1 - std::exp(-5 * x)); p->width = 1.5f; p->high = 1.8f; p->strength = lim(1.2f - x / .7f, 0, 1); p->age = x; p->rgb[0] = 1; p->rgb[1] = .1f; p->rgb[2] = .4f; p->seed = b.seed | 1u; } }      /* the nose blinks, and with it a pink ring as wide as its blast */
+    /* The fires of rsx_five.h (kind 1 and 2: red fire with black smoke). A column that shoots up and is torn to pieces, a ring that runs out over the road; the third blow is the largest. Seen on the bench by day and by night from 12 to 130 ft. */
+    for (const auto& r : s_dkt_rings) if (r.on) if (rsx_ring* p = more(o.ring, o.rings)) { const float x = r.age; a3(p->at, r.at); a3(p->up, r.up); p->radius = (4 + 23 * (1 - std::exp(-4.5f * x))) * (.5f + .5f * r.how); p->kind = 1; p->width = r.great ? 6.f : 4.5f; p->high = r.great ? 11.f : 7.5f; p->strength = lim(1.1f - x / 1.3f, 0, 1); p->age = x; p->rgb[0] = 1; p->rgb[1] = .42f; p->rgb[2] = .1f; p->seed = r.seed; }
+    for (const auto& r : s_dkt_rings) if (r.on) { const float x = r.age, lasts = r.great ? 1.45f : 1.f; if (x >= lasts) continue; rsx_column* p = more(o.column, o.columns); if (!p) break; a3(p->at, r.at); p->kind = 2; p->age = x; p->seed = r.seed; p->radius = (r.great ? 14.5f : 9.f) * (.55f + .45f * (1 - std::exp(-14 * x))); p->high = (r.great ? 105.f : 62.f) * (1 - std::exp(-10 * x)); p->strength = lim(1.25f * (1 - x / lasts), 0, 1); p->rgb[0] = 2.6f; p->rgb[1] = 1.05f; p->rgb[2] = .28f; }
     for (const auto& q : s_dkt) if (q.v && q.away && q.leg == DKT_DIVES && q.ground) if (rsx_ring* p = more(o.ring, o.rings)) { const float x = lim(q.at / DKT_DIVE, 0, 1); a3(p->at, q.spot); a3(p->up, q.up); p->radius = DKT_EDGE - 7 * x; p->width = 1.6f; p->high = .4f; p->strength = .5f + .5f * x; p->age = q.at; p->rgb[0] = 1; p->rgb[1] = .1f; p->rgb[2] = .04f; p->seed = q.seed | 1u; }      /* the light on the road where it comes down */
+    dki_draw();
 }
 void dkt_gone(Game& f, uint32_t v)
 {
-    for (uint32_t i = 0; i < (uint32_t)SLOTS; i++) if (Dkt& q = s_dkt[i]; q.v == v) { dkt_thing_ends(f, q.obj); for (int k = 0; k < 6; k++) dkt_fire_ends(f, dkt_fire(i, k)); hush(f, dkt_point(i)); q = Dkt{}; } for (auto& b : s_dkt_bombs) if (b.of == v) dkt_bomb_ends(f, b); else if (b.on == v) b.on = 0;
+    for (uint32_t i = 0; i < (uint32_t)SLOTS; i++) if (Dkt& q = s_dkt[i]; q.v == v) { dkt_thing_ends(f, q.obj); for (int k = 0; k < 6; k++) dkt_fire_ends(f, dkt_fire(i, k)); hush(f, dkt_point(i)); q = Dkt{}; } for (auto& i : s_dki_ice) if (i.v == v) dki_gone(f, i); for (auto& y : s_dki_spray) if (y.of == v) y = DkiSpray{}; else { if (y.to == v) y.to = 0; if (y.on == v) y.on = 0, y.met = true; }
 }
-void dkt_prepare() { rsx_live_draw_five_prepare(); rsx_live_draw_riders_prepare(); rsx_live_draw_quakes_prepare(); }
+void dkt_prepare() { rsx_live_draw_five_prepare(); rsx_live_draw_ice_prepare(); rsx_live_draw_riders_prepare(); rsx_live_draw_quakes_prepare(); }
 /* The computer driver: is there use in it now? next: 0 the main one, 1 the alternate one, 2 to the rear. */
 bool dkt_worth(Game&, const Special&, const Man&, const Sight& o, int next, float& hold)
-{ hold = 0; if (!next) return o.l > 25 && o.l < 245 && o.c > .55f && std::fabs(o.r.z) < 45; if (next == 1) return o.l > 18 && o.l < 125 && o.c > .9f && std::fabs(o.r.z) < 12; return o.l > 14 && o.l < 70 && o.c < -.85f && o.pace > 20 && std::fabs(o.r.z) < 10; }
+{ hold = 0; if (!next) return o.l > 25 && o.l < 245 && o.c > .55f && std::fabs(o.r.z) < 45; if (dki_of(o.v)) return false; if (next == 1) return o.l > 20 && o.l < 165 && o.c > .88f && std::fabs(o.r.z) < 18; return o.l > 14 && o.l < 100 && o.c < -.9f && std::fabs(o.r.z) < 12; }
 constexpr Kind DKT_KIND = {
     .says = "Dark Tooth", .ready = DKT_READY, .reach = 260, .has = dkt_has, .enter = dkt_enter, .tick = dkt_tick, .input = dkt_input, .aim = dkt_aim, .word = dkt_word, .may = dkt_may, .placed = dkt_placed, .runs_on = dkt_runs_on,
     .off = dkt_off, .follows = 1, .look = dkt_look, .late = dkt_late, .shows = dkt_shows, .free_shot = 3, .drawn = dkt_drawn,

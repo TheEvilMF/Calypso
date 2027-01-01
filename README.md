@@ -135,13 +135,13 @@ The Linux version is still young. We could only try it without a real graphics c
 <tr><td><img src="art/car-minion.webp" width="140" alt="Minion"></td>
 <td>Twice his old size, and longer than Darkside.<br><b>Four Horsemen:</b> four burning riders shoot out of his barrels, one after the other.<br><b>Mark of the Beast:</b> a burning star under the enemy, then a pillar of hellfire.</td></tr>
 <tr><td><img src="art/car-darktooth.webp" width="140" alt="Dark Tooth"></td>
-<td><b>Flaming Headbutt:</b> his burning head tears itself off the roof, strikes three times and flies home.<br><b>Last Laugh:</b> five burning clown faces that burst on the first car they meet. A ring on the road shows where they come down. Do not stand in it.</td></tr>
+<td><b>Flaming Headbutt:</b> his burning head tears itself off the roof, strikes three times and flies home.<br><b>Popsicle:</b> he hoses somebody down with black ice cream and freezes the whole car into a giant popsicle, stick and all. Then anybody can ram it to pieces. Works to the rear, too.</td></tr>
 <tr><td><img src="art/car-pizzaboy.webp" width="140" alt="Pizza Boy"></td>
 <td><b>Double Cut:</b> two saws from both sides, and they cut again on the way back.<br><b>30 Minutes or Less:</b> a burning pizza on your roof. It blows up slice by slice.</td></tr>
 <tr><td><img src="art/car-spectre.webp" width="140" alt="Spectre"></td>
 <td><b>Dead Ringer:</b> a fast ghost that drives through walls, gets into your car and steers it.<br><b>Ghost Ride:</b> he becomes the ghost himself and drives right through everybody.</td></tr>
 <tr><td><img src="art/car-thumper.webp" width="140" alt="Thumper"></td>
-<td><b>Bass Drop:</b> three beats that break the road. The last one sends every car near him flying.<br><b>Scorcher:</b> up into the air on fire, and down on somebody's roof.</td></tr>
+<td><b>Bass Drop:</b> three beats that break the road. The last one sends every car near him flying.<br><b>Sound Wave:</b> a wall of speakers, one second of silence, and then a wave as tall as a house rolls down the street, carries everybody along and hits them again in the air.</td></tr>
 <tr><td><img src="art/car-whitewidow.webp" width="140" alt="White Widow"></td>
 <td><b>Widowmaker:</b> ties two cars together and lets them crash into each other.<br><b>Brood:</b> an egg full of spiders. They climb on your car and eat. The fans on her back spin. They do not help you.</td></tr>
 </table>

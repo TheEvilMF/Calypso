@@ -33,12 +33,12 @@ static void ld_say_abilities(void)
 }
 
 /* ---- which of our own effects of the specials stand in a frame, for the line about one that was refused ---- */
-enum { OWN_STORM, OWN_SKULL, OWN_QUAKE, OWN_RIDERS, OWN_MARK, OWN_PIZZA, OWN_FIVE, OWN_ALL };
+enum { OWN_STORM, OWN_SKULL, OWN_QUAKE, OWN_RIDERS, OWN_MARK, OWN_PIZZA, OWN_FIVE, OWN_WAVE, OWN_ICE, OWN_ALL };
 static u32 g_own_drew[OWN_ALL];                        /* the last frame each was drawn in, + 1 */
 static void ld_own_drew(int k) { g_own_drew[k] = g_ld_frames + 1u; }
 static const char* ld_own_now(void)                    /* those of this frame or the one before: the list that failed may be of either */
 {
-    static const char* const name[OWN_ALL] = { "storm", "skull", "quake", "riders", "mark", "pizza", "five" }; static char s[80]; s[0] = 0;
+    static const char* const name[OWN_ALL] = { "storm", "skull", "quake", "riders", "mark", "pizza", "five", "wave", "ice" }; static char s[80]; s[0] = 0;
     for (int k = 0; k < OWN_ALL; k++) if (g_own_drew[k] && g_ld_frames + 1u - g_own_drew[k] <= 1u) { const size_t n = strlen(s); snprintf(s + n, sizeof s - n, "%s%s", n ? " " : "", name[k]); } return *s ? s : "none";
 }
 #endif

@@ -31,6 +31,7 @@
 #include <vector>
 #include "tm_eighteen.h"
 #include "tm_newcars.h"
+#include "tm_newcars_beat.h"
 #include "tm_newcars_fans.h"
 #include "tm_newcars_hatch.h"
 #include "rsx_live_draw.h"
@@ -875,7 +876,7 @@ void marker(Game& f, Special& s, bool alt, bool rear, float d)
     wf(l + 0x2C, 1); wf(l + 0x28, full >= 0 ? lim(full, 0, 1) : charging ? lim(s.t / MAX_FROM, 0, 1) : drags ? lim(1 - s.t / DRAG_TIME, 0, 1) : link(s.st) && linked ? lim(1 - s.t / LINK_TIME, 0, 1) : 0);
     f.virt(l, 0x74, { t, 1 }); f.go(0x3294A8u, { l, t || k.free_shot >> alt & 1 });
 }
-bool on_road(Game& f, uint32_t v);      /* tm_newcars_slam.inc */
+bool on_road(Game& f, uint32_t v);      /* tm_newcars_slam.inc */  uint32_t dki_to_ram(Game& f, uint32_t me);      /* tm_newcars_dtooth.inc: somebody in a popsicle before him */
 constexpr float TEAR = 120;      /* the front of Mr. Slam's crack, feet a second */
 #include "tm_newcars_driver.inc"
 #include "tm_newcars_dragula.inc"
@@ -1021,7 +1022,7 @@ void on_hit(ppu_context* ctx)         /* vehicle +0x14: r3 car, r4 event */
         if (p > 0 && p < 1000 && std::fabs(p - points) > .01f && std::fabs(p * 3 - points) > .01f /* car 918 behind the shield of its special takes a third */) { wrong("a hit of type %02X has %g points, ours is %g; put right", type, p, points); wf(e, points); }
         tell("player %u hurts player %u: type %02X, %.1f of health %.1f, his shield stands %.2f s", player(from), player(v), type, rf(e), before, rf(v + V_SHIELD)); }
     if (type == T_BOTTLE) for (uint32_t i = 0; i < 2; i++) { const uint32_t a = RECORDS + type * RECORD + 0x74 * i + 0x24; was[i] = rd(a); wf(a, points); }      /* for this hit only: the push is worked out from the share of the record's points that arrives */
-    s_hit(ctx); drain(ctx); if (type == T_BOTTLE) for (uint32_t i = 0; i < 2; i++) wr(RECORDS + type * RECORD + 0x74 * i + 0x24, was[i]);
+    const DkiHold ice = dki_holds(v); s_hit(ctx); drain(ctx); dki_held(ice); if (type == T_BOTTLE) for (uint32_t i = 0; i < 2; i++) wr(RECORDS + type * RECORD + 0x74 * i + 0x24, was[i]);
     if (us) { Game f(ctx, 0x500); add_up(f, n, type, lim(rf(e), 0, before)); }
     if (type == T_BOTTLE && find(from)) {      /* it broke on a car: he burns, and no fire is left on the ground (the program shows none either) */
         Pool* b = nullptr; float l = 40; for (auto& q : s_pools) if (q.from == from && q.shot > 1 && len(q.at - place(v)) < l) l = len(q.at - place(v)), b = &q; if (b) b->shot = 0;
@@ -1162,15 +1163,16 @@ void func_001BF3E8(ppu_context* ctx)
 /* 0x1C6C40 (r3 victim, r4 who rams, f1 damage x 8), on the PC of the victim. */
 void func_001C6C40(ppu_context* ctx)
 {
-    const uint32_t v = (uint32_t)ctx->gpr[3], at = (uint32_t)ctx->gpr[4]; if ((s_ghosts && (ghost(v) || ghost(at))) || thm_no_ram(at, v)) return; const bool out = stakes_out(at); if (out) { float more = rf(at + 0x3E3Cu) > 0 ? RAM_TURBO : RAM_DMG; if (s_drivers && bot(at)) { Game f(ctx); static double last[SLOTS]; double& l = last[slot_of(*find(at))]; if (std::fabs(now() - l) < 6) more = 0; /* a computer driver's stakes add to one ram in six seconds, not to three in a row against a parked car */ else { l = now(); more *= ram_share(f, at); } } tell("player %u rams player %u: %.1f, %.1f of it by the stakes", player(at), player(v), ctx->fpr[1] / 8 + more, more); ctx->fpr[1] += 8. * more; }
+    const uint32_t v = (uint32_t)ctx->gpr[3], at = (uint32_t)ctx->gpr[4]; if (s_ghosts && (ghost(v) || ghost(at))) return; const bool out = stakes_out(at); if (out) { float more = rf(at + 0x3E3Cu) > 0 ? RAM_TURBO : RAM_DMG; if (s_drivers && bot(at)) { Game f(ctx); static double last[SLOTS]; double& l = last[slot_of(*find(at))]; if (std::fabs(now() - l) < 6) more = 0; /* a computer driver's stakes add to one ram in six seconds, not to three in a row against a parked car */ else { l = now(); more *= ram_share(f, at); } } tell("player %u rams player %u: %.1f, %.1f of it by the stakes", player(at), player(v), ctx->fpr[1] / 8 + more, more); ctx->fpr[1] += 8. * more; }
     const bool jet = turbine_on(at, v); if (jet) { float more = PUSH_DMG; if (s_drivers && bot(at)) { Game f(ctx); more *= ram_share(f, at); } tell("player %u rams player %u: %.1f, %.1f of it by the turbine", player(at), player(v), ctx->fpr[1] / 8 + more, more); ctx->fpr[1] += 8. * more; }
-    func_001C6C40_lifted(ctx); drain(ctx); if (jet) { Game f(ctx); turbine_hit(f, at, v); } if (!out) return;
+    if (dki_iced(v)) { const uint64_t r = ctx->gpr[3]; { Game f(ctx, 0x900); dki_rammed(f, v, at); } ctx->gpr[3] = r; ctx->gpr[4] = at; } if (dki_smashed(v)) return; const DkiHold ice = dki_holds(v);      /* a popsicle bursts; a push that is too slow for it does not thaw him either */
+    func_001C6C40_lifted(ctx); drain(ctx); dki_held(ice); if (jet) { Game f(ctx); turbine_hit(f, at, v); } if (!out) return;
     Game f(ctx); move(f, v, speed(v) + unit(place(v) - place(at)) * RAM_PUSH + V3{ 0, 0, RAM_LIFT }, { 0, 0, 3 }); stakes_used(f, at);
 }
 /* 0x26D2D4 (r4 the player who rams, r5 the victim's): the same on the PC of the attacker when the victim is driven elsewhere. */
 void func_0026D2D4(ppu_context* ctx)
 {
-    const uint32_t at = car_of((uint32_t)ctx->gpr[4] & 31u), v = car_of((uint32_t)ctx->gpr[5] & 31u); if ((s_ghosts && (ghost(v) || ghost(at))) || thm_no_ram(at, v)) return; func_0026D2D4_lifted(ctx); drain(ctx); if (turbine_on(at, v)) { const uint64_t r = ctx->gpr[3]; { Game f(ctx); turbine_hit(f, at, v); } ctx->gpr[3] = r; } if (!stakes_out(at)) return;
+    const uint32_t at = car_of((uint32_t)ctx->gpr[4] & 31u), v = car_of((uint32_t)ctx->gpr[5] & 31u); if (s_ghosts && (ghost(v) || ghost(at))) return; func_0026D2D4_lifted(ctx); drain(ctx); if (turbine_on(at, v)) { const uint64_t r = ctx->gpr[3]; { Game f(ctx); turbine_hit(f, at, v); } ctx->gpr[3] = r; } if (!stakes_out(at)) return;
     const uint64_t r = ctx->gpr[3]; { Game f(ctx); stakes_used(f, at); } ctx->gpr[3] = r;
 }
 

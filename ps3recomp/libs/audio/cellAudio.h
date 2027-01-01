@@ -120,6 +120,7 @@ void cellAudio_open_early(void);
 void cellAudio_beside(void (*mix)(float* stereo, float* front, unsigned frames));
 /* The same for the weather: it gets the title's sound alone, before anything else is added to it. pairs: front, centre and bass, behind, beside, two ears each, or NULL with two speakers. */
 void cellAudio_weather(void (*mix)(float* stereo, float (*pairs)[512], unsigned frames));
+void cellAudio_beat(void (*mix)(float* stereo, float (*pairs)[512], unsigned frames));
 
 /* NID: 0x5676F81C */
 s32 cellAudioGetPortBlockTag(u32 portNum, u64 blockNo, u64* tag);

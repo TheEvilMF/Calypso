@@ -118,10 +118,14 @@ void rsx_live_draw_riders_prepare(void) {}
 void rsx_live_draw_marks_prepare(void) {}
 int  rsx_live_draw_riders(uint32_t f, const rsx_rider* r, int n, const rsx_muzzle* z, int m, const rsx_hit* h, int k, const rsx_hoof* p, int np) { (void)f; (void)r; (void)n; (void)z; (void)m; (void)h; (void)k; (void)p; (void)np; return 0; }
 int  rsx_live_draw_marks(uint32_t f, const rsx_mark* m, int n) { (void)f; (void)m; (void)n; return 0; }
+void rsx_live_draw_wave_prepare(void) {}
+int  rsx_live_draw_wave(uint32_t f, const rsx_waves* p) { (void)f; (void)p; return 0; }
 void rsx_live_draw_five_prepare(void) {}
 int  rsx_live_draw_five(uint32_t f, const rsx_five* a) { (void)f; (void)a; return 0; }
 void rsx_live_draw_pizza_prepare(void) {}
 int  rsx_live_draw_pizza(uint32_t f, const rsx_pizza* p) { (void)f; (void)p; return 0; }
+void rsx_live_draw_ice_prepare(void) {}
+int  rsx_live_draw_ice(uint32_t f, const rsx_ice* p) { (void)f; (void)p; return 0; }
 void rsx_live_draw_followed(uint32_t f, const rsx_followed* v, int n) { (void)f; (void)v; (void)n; }
 void rsx_live_draw_present_rgba(const uint8_t* r, u32 w, u32 h) { (void)r; (void)w; (void)h; }
 u32  rsx_live_draw_get_frames(void) { return 0; }
@@ -3046,6 +3050,7 @@ static void ld_replay_apply_pending(void)
 static struct { int on; ID3D12QueryHeap* heap; ID3D12Resource* rb; const u64* map; double hz; u32 tag[LD_GP_SETS][LD_GP_N], n[LD_GP_SETS], set, last;
                 struct { u32 tag, n; double ms, worst, least; } sum[256]; u32 n_sum, frames; double all, all_worst, all_least;
                 float storm[240]; u32 n_storm; float skull[240]; u32 n_skull; float quake[240]; u32 n_quake; float riders[240]; u32 n_riders; float marks[240]; u32 n_marks; float five[240]; u32 n_five; } g_gp = { -1 };      /* storm, skull, quake: all of its own passes together, frame by frame (rsx_storm.h, rsx_skull.h, rsx_quake.h) */
+static struct { float of[240]; u32 n; } g_gp_wave;      /* as g_gp.five, for rsx_wave_draw.h */
 static int g_gp_by_program;
 /* n = 0: a time stamp at i; otherwise the n from i on are read back, once a frame (behind every single stamp it cost more than it measured) */
 static void ld_gp_stamp(ID3D12GraphicsCommandList* l, u32 i, u32 n)
@@ -3120,7 +3125,7 @@ static void ld_gp_frame(void)       /* at a present, before the frame's last sub
             g_gp.sum[k].n++;
         }
         double storm = 0, skull = 0, quake = 0, riders = 0, marks = 0, five = 0; for (u32 k = 0; k < g_gp.n_sum; k++) { if ((g_gp.sum[k].tag & 0xFFFFFFE0u) == 0xE00000A0u) five += by[k]; g_gp.sum[k].ms += by[k]; if (by[k] > g_gp.sum[k].worst) g_gp.sum[k].worst = by[k]; if (by[k] > 0.0 && (g_gp.sum[k].least == 0.0 || by[k] < g_gp.sum[k].least)) g_gp.sum[k].least = by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000040u) storm += by[k]; if (g_gp.sum[k].tag >= 0xE0000050u && g_gp.sum[k].tag < 0xE0000070u) skull += by[k]; if (g_gp.sum[k].tag >= 0xE0000070u && g_gp.sum[k].tag < 0xE0000080u) quake += by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000080u) riders += by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000090u) marks += by[k]; }
-        ev_cost(by, all);
+        ev_cost(by, all); { double wave = 0; for (u32 k = 0; k < g_gp.n_sum; k++) if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE00000E0u) wave += by[k]; if (wave > 0) g_gp_wave.of[g_gp_wave.n++ % 240u] = (float)wave; }
         if (storm > 0) g_gp.storm[g_gp.n_storm++ % 240u] = (float)storm; if (skull > 0) g_gp.skull[g_gp.n_skull++ % 240u] = (float)skull; if (quake > 0) g_gp.quake[g_gp.n_quake++ % 240u] = (float)quake; if (riders > 0) g_gp.riders[g_gp.n_riders++ % 240u] = (float)riders; if (marks > 0) g_gp.marks[g_gp.n_marks++ % 240u] = (float)marks; if (five > 0) g_gp.five[g_gp.n_five++ % 240u] = (float)five;
         g_gp.all += all; if (all > g_gp.all_worst) g_gp.all_worst = all; if (!g_gp.frames || all < g_gp.all_least) g_gp.all_least = all; g_gp.frames++;
     }
@@ -8187,7 +8192,9 @@ static HRESULT ld_quake_shader(int i, ID3DBlob** out, ID3DBlob** err);    /* rsx
 static HRESULT ld_hell_shader(int i, ID3DBlob** out, ID3DBlob** err);     /* rsx_riders.h, rsx_mark.h */
 static HRESULT ld_five_shader(int i, ID3DBlob** out, ID3DBlob** err);     /* rsx_five_draw.h */
 static HRESULT ev_own_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_evil_parts.h */
+enum { LD_WAVE_SHADERS = 14 }; static HRESULT ld_wave_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_wave_draw.h */
 enum { LD_PIZZA_SHADERS = 16 }; static HRESULT ld_pizza_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_pizza_draw.h */
+enum { LD_ICE_SHADERS = 18 }; static HRESULT ld_ice_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_ice_draw.h */
 static HRESULT ld_own_shader(int i, ID3DBlob** out, ID3DBlob** err)
 {
     static const char* const present[] = { "vs", "ps", "ps_present", "ps_sharp", "ps_fxaa", "ps_easu", "ps_rcas", "ps_down" };      /* ld_filter_pso_make */
@@ -8195,7 +8202,9 @@ static HRESULT ld_own_shader(int i, ID3DBlob** out, ID3DBlob** err)
     if (i < n) return ld_compile(g_present_hlsl, sizeof(g_present_hlsl) - 1u, "present", NULL, NULL, present[i], i ? "ps_5_0" : "vs_5_0", 0, 0, out, err);
     i -= n; if (i < LD_HDR_SHADERS) return ld_hdr_shader(i, out, err);
     i -= LD_HDR_SHADERS; if (!e || !atoi(e)) return S_FALSE;
+    if (i < LD_WAVE_SHADERS) return ld_wave_shader(i, out, err); i -= LD_WAVE_SHADERS;
     { const char* const z = getenv("LD_PIZZA"); const int np = z && *z == '0' ? 0 : LD_PIZZA_SHADERS; if (i < np) return ld_pizza_shader(i, out, err); i -= np; }
+    { const char* const z = getenv("LD_ICE"); const int nc = z && *z == '0' ? 0 : LD_ICE_SHADERS; if (i < nc) return ld_ice_shader(i, out, err); i -= nc; }
     if (i > TMFX_NPSO + 2) {      /* the storm's, the skull's and those of the broken road (none with LD_STORM=0, LD_SKULL=0, LD_QUAKE=0), then those of the parts of Evil HD */
         i -= TMFX_NPSO + 3; const char *const st = getenv("LD_STORM"), *const sk = getenv("LD_SKULL"), *const qk = getenv("LD_QUAKE"); const int ns = st && *st == '0' ? 0 : LD_STORM_SHADERS, nk = sk && *sk == '0' ? 0 : LD_SKULL_SHADERS, nq = qk && *qk == '0' ? 0 : LD_QUAKE_SHADERS; const char *const ri = getenv("LD_RIDERS"), *const mk = getenv("LD_MARK"); const int nh = ri && *ri == '0' && mk && *mk == '0' ? 0 : LD_HELL_SHADERS; const char* const fv = getenv("LD_FIVE"); const int n5 = fv && *fv == '0' ? 0 : LD_FIVE_SHADERS;
         return i < ns ? ld_storm_shader(i, out, err) : i < ns + nk ? ld_skull_shader(i - ns, out, err) : i < ns + nk + nq ? ld_quake_shader(i - ns - nk, out, err) : i < ns + nk + nq + nh ? ld_hell_shader(i - ns - nk - nq, out, err) : i < ns + nk + nq + nh + n5 ? ld_five_shader(i - ns - nk - nq - nh, out, err) : ev_own_shader(i - ns - nk - nq - nh - n5, out, err);
@@ -8668,6 +8677,8 @@ static float ld_tm_blur_time(void)
 #include "rsx_mark.h"
 #include "rsx_five_draw.h"
 #include "rsx_pizza_draw.h"
+#include "rsx_wave_draw.h"
+#include "rsx_ice_draw.h"
 static int ld_tm_post_views(const ld_tm_view* view, u32 nv);
 static int ld_tm_post(void)
 {
@@ -8908,6 +8919,8 @@ static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
     if (zd && zb_ok && !ao_view && riders_there()) ld_riders_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
     if (zd && zb_ok && !ao_view && five_there()) ld_five_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
     if (zd && zb_ok && !ao_view && pizza_there()) ld_pizza_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
+    if (zd && zb_ok && !ao_view && wave_there()) ld_wave_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
+    if (zd && zb_ok && !ao_view && ice_there()) ld_ice_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
     ID3D12Resource* light = tmfx.t[scene_t];
     if (g_ups_on) ups_exposure(c[0][16]);
     if (g_ups_on) { ID3D12Resource* const up = ups_picture(g.list, light, zd ? zd->tex : NULL); if (up) light = up; }
@@ -9933,11 +9946,11 @@ static int zdepth_snapshot(u32 slot)
 
 /* Three frames of sixty were refused: our own effects of the specials are taken out for the rest of this run, the title's hooks use its
  * particles instead (each one's answer says so). One call of theirs that a Windows or a driver does not take would else hold the picture for as long as the effect is there. */
-static volatile LONG* const g_own_state[6] = { &g_storm.state, &g_skull.state, &g_quake.state, &g_hell.state, &g_pizza.state, &g_five.state }; static int g_own_off[6];
-static void ld_own_effects_back(void) { for (int i = 0; i < 6; i++) if (g_own_off[i]) { g_own_off[i] = 0; InterlockedExchange(g_own_state[i], 2); } }      /* tests only (LD_REFUSE_TEST) */
+static volatile LONG* const g_own_state[] = { &g_wave.state, &g_storm.state, &g_skull.state, &g_quake.state, &g_hell.state, &g_pizza.state, &g_five.state, &g_ice.state }; enum { LD_OWN_STATES = sizeof g_own_state / sizeof *g_own_state }; static int g_own_off[LD_OWN_STATES];
+static void ld_own_effects_back(void) { for (int i = 0; i < LD_OWN_STATES; i++) if (g_own_off[i]) { g_own_off[i] = 0; InterlockedExchange(g_own_state[i], 2); } }      /* tests only (LD_REFUSE_TEST) */
 static void ld_own_effects_off(void)
 {
-    LONG n = 0; for (int i = 0; i < 6; i++) if (InterlockedCompareExchange(g_own_state[i], 3, 2) == 2) { n++; g_own_off[i] = 1; }
+    LONG n = 0; for (int i = 0; i < LD_OWN_STATES; i++) if (InterlockedCompareExchange(g_own_state[i], 3, 2) == 2) { n++; g_own_off[i] = 1; }
     if (n) fprintf(stderr, "[d3d-fail] frame %u: three frames of the last sixty were refused; the specials' own effects (%ld kinds) are left out from here on, particles instead\n", g_ld_frames, (long)n);
 }
 /* Everything handed over so far has come by (g_lost, above). When a part of it did not run, what it made or filled is made
@@ -21779,7 +21792,9 @@ static const char* ld_pass_name(const ID3D12PipelineState* p)
     for (int i = 0; i < QKD_PSOS; i++) if (p == g_quake.pso[i]) { snprintf(s, sizeof s, "quake %d", i); return s; }
     for (int i = 0; i < RDD_PSOS; i++) if (p == g_hell.riders[i]) { snprintf(s, sizeof s, "riders %d", i); return s; }
     for (int i = 0; i < MKD_PSOS; i++) if (p == g_hell.marks[i]) { snprintf(s, sizeof s, "mark %d", i); return s; }
+    for (int i = 0; i < WVD_PSOS; i++) if (p == g_wave.pso[i]) { snprintf(s, sizeof s, "wave %d", i); return s; }
     for (int i = 0; i < PZD_PSOS; i++) if (p == g_pizza.pso[i]) { snprintf(s, sizeof s, "pizza %d", i); return s; }
+    for (int i = 0; i < ICD_PSOS; i++) if (p == g_ice.pso[i]) { snprintf(s, sizeof s, "ice %d", i); return s; }
     for (u32 i = 0; i < sizeof g_five.pso / sizeof g_five.pso[0]; i++) if (p == g_five.pso[i]) { snprintf(s, sizeof s, "five %u", i); return s; }
     for (int i = 0; i < 4; i++) if (p == g_sblit_pso[i].pso) return "ld_scaled_blit";
     for (int i = 0; i < 3; i++) if (p == g_lay_pipe.pso[i]) return "window layers"; else if (p == g_perf.pso[i]) return "performance display";

@@ -81,7 +81,7 @@ void used(Special& s, const Man& m, int plan, float hold)      /* he fires: what
 {
     s.plan = plan; s.hold = hold; s.think = between(m.rest) * kind_of(s).rest; auto& w = s.man; w.act = 0; w.keen = 0; w.pulse = 0; if (s.car != TWISTER) { w.run = 0; w.idle = between(m.idle) * kind_of(s).alone; }      /* the program's driver has the car back */
     w.taps = m.taps[0] + (int)(chance() * (float)(m.taps[1] - m.taps[0] + 1));
-    w.next = s.car == YELLOW ? (chance() < m.second ? 1 : chance() < .35f ? 3 : 0) : chance() < m.second;
+    w.next = s.car == YELLOW ? (chance() < m.second ? 1 : chance() < .35f ? 3 : 0) : chance() < m.second; static const char* const always = tm_test_env("TM_NEWCAR_NEXT"); if (always && *always) w.next = atoi(always);      /* for a test: what every driver wants next */
 }
 /* His finger. Decides at the special's button; what is on its way he ends here, too. */
 bool enough(Game& f, const Special& s);
@@ -190,7 +190,8 @@ void at_the_wheel(Game& hook, Special& s, float d)
         if (speed(v).z > -40 || p.z > r.stood.z) { r.stood = p; r.let = w.run > 0 || r.brake > 0 || r.out > 0 ? 0 : r.since; } r.was = p; }
     r.since += d; if (s.car == TWISTER && s.recharge != TWISTER_BACK) { s.recharge = TWISTER_BACK; wf(v + V_REGAIN, TWISTER_BACK); } Game f(hook.c, 0x600); const uint32_t ai = mind(f, v); if (!pad || !ai) return; const Man& m = man_of(f, v);
     if (const uint32_t e = object(f, w.prey)) { const float h = rf(e + V_HEALTH); if (r.prey == w.prey && h < r.had) r.lost += r.had - h; r.prey = w.prey; r.had = h; } r.lost = lim(r.lost - kind_of(s).ease[level_of(f, v)] * d, 0, 1.5f * kind_of(s).much[level_of(f, v)]);
-    const bool busy = kind_of(s).busy && kind_of(s).busy(s.st);      /* a use that is won by driving on */
+    const uint32_t iced = s.st < LINK_A && w.run <= 0 ? dki_to_ram(f, v) : 0; if (iced) w.prey = handle(f, iced);      /* somebody sits in Dark Tooth's ice before him: he goes through it */
+    const bool busy = iced || (kind_of(s).busy && kind_of(s).busy(s.st));      /* a use that is won by driving on */
     const int mode = (int)rd(ai + 0x7B60u); if (w.idle > 0) w.idle -= d;
     const bool free = !shocked(v) && mode != 2 /* he fetches health */ && mode != 0x12 && rf(v + V_HEALTH) > 0; const V3 me = speed(v), flat{ me.x, me.y, 0 }; const float fast = len(flat);
     const auto stop = [&](const char* why) { if (s_log) { const V3 p = place(v); tell("player %u, a computer driver, lets go of the wheel at %.0f %.0f %.0f, %.0f ft/s: %s", player(v), p.x, p.y, p.z, fast, why); } w.run = 0; r.brake = r.out = 0; r.since = 0; w.idle = between(m.idle) * kind_of(s).alone; w.slow = w.sees = 0; if (free) onward(f, v, ai); };

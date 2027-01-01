@@ -6941,7 +6941,7 @@ static const TmNewCarArt k_newcar_art[11] = {
     { k_newcar_tags_wwidow, sizeof k_newcar_tags_wwidow, 62502, 62500, 62501 },
 };
 /* The two specials, one line each (vehicle page, SPECIAL WEAPONS), and up to four tips a car (loading screen, 0 = none). */
-static const char16_t* const k_newcar_special[11] = { u"Static Field\nSurge", u"Stingers\nMolotov Cocktail", u"Tornado Spin\nTornado Cyclone", u"Soul Dragger\nHell Turbine", u"Grand Slam\nRoad Breaker", u"Four Horsemen\nMark of the Beast", u"Flaming Headbutt\nLast Laugh", u"Double Cut\n30 Minutes or Less", u"Dead Ringer\nGhost Ride", u"Bass Drop\nScorcher", u"Widowmaker\nBrood" };
+static const char16_t* const k_newcar_special[11] = { u"Static Field\nSurge", u"Stingers\nMolotov Cocktail", u"Tornado Spin\nTornado Cyclone", u"Soul Dragger\nHell Turbine", u"Grand Slam\nRoad Breaker", u"Four Horsemen\nMark of the Beast", u"Flaming Headbutt\nPopsicle", u"Double Cut\n30 Minutes or Less", u"Dead Ringer\nGhost Ride", u"Bass Drop\nSound Wave", u"Widowmaker\nBrood" };
 static const char16_t* const k_newcar_tip[11][4] = {
     { u"Get close to an enemy to fire your Special Weapon. Tap the Fire button while the Static Field holds for more damage.",
       u"Charge your alt Special Weapon and release the Fire button in the red for a Surge of maximum damage.",

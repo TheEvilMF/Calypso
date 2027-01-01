@@ -293,6 +293,7 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_special.cpp" # their special attacks
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_loader.cpp"  # Mr. Slam's boom and bucket
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_sound.cpp"  # their sound
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_beat.cpp"   # the beat of Thumper's Sound Wave
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_crew.cpp"   # the people in them
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_paint.cpp"  # their paint
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_fullcars.cpp"       # the cars of all others as their owners see them
