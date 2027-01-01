@@ -5,7 +5,7 @@
 namespace newcar_numbers { constexpr float O = __builtin_nanf("");
 constexpr TmNewCarRows ROWS[] = {
   { /* 925 Crazy 8, lender 914 */
-    /* health, recharge, size of the people */ 150, 32, 0.74f,   /* size when ramming, turbo use, hack time */ 2, 1, 1,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 160, 32, 0.74f,   /* size when ramming, turbo use, hack time */ 2, 1, 1,   /* explosion: size, strength, reach */
      { 5, 4, 13, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
      { 3400, 138, 1.3f, 0.008f, 2.5f, O, O, 0.023f,
@@ -23,7 +23,7 @@ constexpr TmNewCarRows ROWS[] = {
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 926 Yellow Jacket, lender 910 */
-    /* health, recharge, size of the people */ 200, 32, 0.76f,   /* size when ramming, turbo use, hack time */ 3, 0.8f, 1.2f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 180, 36, 0.76f,   /* size when ramming, turbo use, hack time */ 3, 0.8f, 1.2f,   /* explosion: size, strength, reach */
      { 5, 4, 13, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
      { 4500, 124, 1.3f, 0.0072f, 2.4f, O, O, 0.018f,
@@ -59,10 +59,10 @@ constexpr TmNewCarRows ROWS[] = {
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 916 Dragula, lender 910 */
-    /* health, recharge, size of the people */ 200, 32, 0.8f,   /* size when ramming, turbo use, hack time */ 3, 1, 1.2f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 200, 36, 0.8f,   /* size when ramming, turbo use, hack time */ 3, 1, 1.2f,   /* explosion: size, strength, reach */
      { 5, 4, 14, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
-     { 5000, 140, 1.3f, 0.0074f, 2.4f, O, O, 0.019f,
+     { 5000, 134, 1.3f, 0.0074f, 2.4f, O, O, 0.019f,
        O, O, O, 0, 140, 1.5f, 0.02f, 1.9f },
     /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
      { -3.103f, 7.775f, -1.626f, 1.295f, -3.155f, -7.775f, -1.088f, 1.834f, 3.103f, 7.775f, -1.626f, 1.295f,
@@ -95,10 +95,10 @@ constexpr TmNewCarRows ROWS[] = {
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 928 Minion, lender 910 */
-    /* health, recharge, size of the people */ 275, 36, 1.25f,   /* size when ramming, turbo use, hack time */ 4, 0.7f, 1.4f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 310, 32, 1.25f,   /* size when ramming, turbo use, hack time */ 4, 0.7f, 1.4f,   /* explosion: size, strength, reach */
      { 5, 4, 14, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
-     { 7000, 103, 1.3f, 0.0035f, 2, O, O, 0.0119f,
+     { 7000, 110, 1.3f, 0.0035f, 2, O, O, 0.0119f,
        70, O, O, 0, 140, 1.9f, 0.02f, 1.67f },
     /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
      { -6.7f, 12.387f, 2.178f, 5.106f, -6.7f, -12.387f, 2.178f, 5.106f, 6.7f, 12.387f, 2.178f, 5.106f,
@@ -113,10 +113,10 @@ constexpr TmNewCarRows ROWS[] = {
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 929 Dark Tooth, lender 910 */
-    /* health, recharge, size of the people */ 290, 36, 1.25f,   /* size when ramming, turbo use, hack time */ 4, 0.7f, 1.4f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 290, 32, 1.25f,   /* size when ramming, turbo use, hack time */ 4, 0.7f, 1.4f,   /* explosion: size, strength, reach */
      { 5, 4, 14, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
-     { 6800, 104, 1.3f, 0.0037f, 2, O, O, 0.0115f,
+     { 6800, 108, 1.3f, 0.0037f, 2, O, O, 0.0115f,
        70, O, O, 0, 140, 1.9f, 0.02f, 1.9f },
     /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
      { -5.798f, 12.331f, 0.485f, 3.408f, -5.798f, -12.331f, 0.485f, 3.408f, 5.798f, 12.331f, 0.485f, 3.408f,
@@ -131,7 +131,7 @@ constexpr TmNewCarRows ROWS[] = {
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 930 Pizza Boy, lender 910 */
-    /* health, recharge, size of the people */ 145, 40, 0.74f,   /* size when ramming, turbo use, hack time */ 1, 1.1f, 0.8f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 145, 36, 0.74f,   /* size when ramming, turbo use, hack time */ 1, 1.1f, 0.8f,   /* explosion: size, strength, reach */
      { 5, 4, 13, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
      { 2700, 142, 1.3f, 0.0082f, 2.6f, O, O, 0.025f,
@@ -149,7 +149,7 @@ constexpr TmNewCarRows ROWS[] = {
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 931 Spectre, lender 910 */
-    /* health, recharge, size of the people */ 130, 40, 0.74f,   /* size when ramming, turbo use, hack time */ 1, 1.1f, 0.8f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 140, 36, 0.74f,   /* size when ramming, turbo use, hack time */ 1, 1.1f, 0.8f,   /* explosion: size, strength, reach */
      { 5, 4, 13, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
      { 2900, 150, 1.3f, 0.0083f, 2.6f, O, O, 0.025f,
@@ -167,7 +167,7 @@ constexpr TmNewCarRows ROWS[] = {
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 932 Thumper, lender 910 */
-    /* health, recharge, size of the people */ 175, 32, 0.76f,   /* size when ramming, turbo use, hack time */ 2, 0.9f, 1.1f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 185, 32, 0.76f,   /* size when ramming, turbo use, hack time */ 2, 0.9f, 1.1f,   /* explosion: size, strength, reach */
      { 5, 4, 13, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
      { 4000, 126, 1.3f, 0.0075f, 2.4f, O, O, 0.02f,
@@ -185,7 +185,7 @@ constexpr TmNewCarRows ROWS[] = {
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 933 White Widow, lender 910 */
-    /* health, recharge, size of the people */ 230, 36, 0.8f,   /* size when ramming, turbo use, hack time */ 4, 0.8f, 1.3f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 230, 34, 0.8f,   /* size when ramming, turbo use, hack time */ 4, 0.8f, 1.3f,   /* explosion: size, strength, reach */
      { 5, 4, 14, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
      { 6000, 110, 1.3f, 0.0048f, 2.1f, O, O, 0.015f,

@@ -242,7 +242,7 @@ The `play.bat` column is the word that has the same effect (`play.bat hd sharp 3
 | `ownMusicPad` | `off` / `select` (off) | - | SELECT held and the d-pad: next song, the one before, pause. |
 | `ownMusicOpen` | text (`:play`) | - | on no page: what follows `spotify:playlist:<22>` when the game has Spotify start a list. |
 | `borders` | true/false (false) | - | true: `TM_BORDERS=1` (keeps the game's TV overscan border). |
-| `balance` | console/official/shipped (console) | - | official, shipped: `TM_BALANCE=<value>`. console: not set: offline the disc's numbers, in the player's own online rooms the last official ones. In a room the host's choice counts for everybody (twistedmetal/src/tm_balance.cpp; docs/tus/TUS_PLAN.md). |
+| `balance` | console/official/shipped (console) | - | official, shipped: `TM_BALANCE=<value>`. console: not set: offline the disc's numbers, in the player's own online rooms Calypso's own balance. In a room the host's choice counts for everybody (twistedmetal/src/tm_balance.cpp; docs/tus/TUS_PLAN.md). |
 | `voiceChat`, `voiceVolume` | push / open / off (push); 0..200 (100) | - | No environment: the game reads them from Calypso.json itself (twistedmetal/src/tm_voice.cpp) and keeps `voiceMic`, the microphone's name in Windows, beside them (its own page PC SETTINGS, VOICE). |
 | `language` | auto/en/fr/es (auto) | - | not auto: `PS3_LANG`: the game's texts and voices (all three are on the disc). auto: Windows' language, or a `PS3_LANG` the player has set himself |
 

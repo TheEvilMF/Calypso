@@ -174,7 +174,7 @@ The Linux version is still young. We could only try it without a real graphics c
 - Bots fill the empty places, up to 14 of them, in three strengths. They hunt you, fight each other and go for health when they are hurt. They make room when real players come
 - Join a match that already runs. When the host leaves, it goes on
 - Discord shows your friends that you are playing, and on which map. The launcher has a switch for it
-- Play again with the same people, and choose the balance of the cars: as on the disc, or the last official one
+- Play again with the same people, and choose the balance of the cars: as on the disc, or Calypso's own
 
 **Picture**
 

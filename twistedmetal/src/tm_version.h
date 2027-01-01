@@ -3,5 +3,5 @@
  * the current one and lets no other in. The launcher's <Version> follows it (launcher/Calypso.Launcher.csproj). */
 #ifndef TM_VERSION_H
 #define TM_VERSION_H
-#define TM_VERSION "1.1.10"
+#define TM_VERSION "1.1.11"
 #endif

@@ -222,7 +222,7 @@ void func_004F2ED8(ppu_context* ctx)
 
 /* ---- the rows ---- */
 namespace {
-constexpr int ROWS = 6, LOCK = 5 /* LOCK VEHICLE & SIDEARM (tm_lock.h) */, SKY = 3 /* the first of TIME OF DAY and WEATHER (tm_sky_rows.h) */, ROW[ROWS] = { 47, 48, 49, 50, 51, 52 }, COUNT[ROWS] = { MAX_BOTS + 1, SKILLS, 2 /* BALANCE: the last official numbers, the disc's (tm_balance.cpp) */, TM_SKY_VALUES[0], TM_SKY_VALUES[1], 2 };
+constexpr int ROWS = 6, LOCK = 5 /* LOCK VEHICLE & SIDEARM (tm_lock.h) */, SKY = 3 /* the first of TIME OF DAY and WEATHER (tm_sky_rows.h) */, ROW[ROWS] = { 47, 48, 49, 50, 51, 52 }, COUNT[ROWS] = { MAX_BOTS + 1, SKILLS, 2 /* BALANCE: Calypso's numbers, the disc's (tm_balance.cpp) */, TM_SKY_VALUES[0], TM_SKY_VALUES[1], 2 };
 int rows() { return tm_sky_rows_room() ? ROWS : SKY; }      /* a film of a mod has no line for more */
 constexpr uint32_t TEXTS = 0x00EEF000u;      /* unused, see tm_pc_options.cpp */
 struct { uint32_t page, box[ROWS]; int shown[ROWS], top; bool laid; } s_ui;      /* UiGameRoom, the choosers, what their lines say; the first row in the window, and whether the rows lie as place_rows laid them */
@@ -239,7 +239,7 @@ uint32_t label(Frame& f, int r)
     const uint32_t bots = trans(f, 144); if (!r) return bots;
     return vm_read16(bots) == 'B' && vm_read16(bots + 2) == 'O' && vm_read16(bots + 4) == 'T' && vm_read16(bots + 6) == 'S' && !vm_read16(bots + 8) ? put16(TEXTS + 0x40u, "BOT DIFFICULTY") : trans(f, 19);
 }
-uint32_t set_text(int set) { return set == TM_BALANCE_SHIPPED ? put16(TEXTS + 0x90u, "AS SHIPPED") : put16(TEXTS + 0x70u, "LAST OFFICIAL"); }
+uint32_t set_text(int set) { return set == TM_BALANCE_SHIPPED ? put16(TEXTS + 0x90u, "AS SHIPPED") : put16(TEXTS + 0x70u, "CALYPSO"); }
 uint32_t value(Frame& f, int r, int i) { return r == LOCK ? tm_lock_word(i ? TM_LOCK_ON : TM_LOCK_OFF) : r >= SKY ? tm_sky_value(r - SKY, i) : r == 2 ? set_text(i ? TM_BALANCE_SHIPPED : TM_BALANCE_OFFICIAL) : !r && i > 14 ? put16(TEXTS + 0xD0u + 8u * (uint32_t)(i - 15), i == 15 ? "15" : i == 16 ? "16" : "17") : trans(f, r ? 26u + (uint32_t)i /* NORMAL, HARD, TWISTED */ : i ? 2900u + (uint32_t)i : 146u /* OFF */); }
 int chosen(int r) { return s_ui.box[r] ? (int8_t)vm_read8(s_ui.box[r] + 0x30u) : 0; }
 bool on_page(uint32_t page) { return page && page == s_ui.page && s_ui.box[0] && s_ui.box[1] && s_ui.box[2]; }
@@ -344,7 +344,7 @@ static void sky_head(ppu_context* ctx, uint32_t page)
 void func_0043D908(ppu_context* ctx)      /* once a frame: the head of the page */
 {
     const uint32_t page = (uint32_t)ctx->gpr[3]; func_0043D908_lifted(ctx); drain(ctx); tm_room_name(ctx, page); tm_watch_page(ctx, page); tm_door_head(ctx, page); tm_cage_page_back(ctx, page); tm_cage_page_head(page); sky_head(ctx, page); tm_lock_head(ctx, page); const int set = vm_read32(TYPE) == 1u ? tm_balance_room() : 0; if (!set) return;
-    Frame f(ctx); f.call(0x005DEBC8u, page, 0x00CCCF00u /* "_gameRoom" */, 0x00CCD5D0u, put16(TEXTS + 0x60u, "BALANCE"), 0); f.call(0x005DEBC8u, page, 0x00CCCF00u, 0x00CCD618u, set == TM_BALANCE_SHIPPED ? put16(TEXTS + 0xC0u, "SHIPPED") : put16(TEXTS + 0xA8u, "OFFICIAL"), 0);
+    Frame f(ctx); f.call(0x005DEBC8u, page, 0x00CCCF00u /* "_gameRoom" */, 0x00CCD5D0u, put16(TEXTS + 0x60u, "BALANCE"), 0); f.call(0x005DEBC8u, page, 0x00CCCF00u, 0x00CCD618u, set == TM_BALANCE_SHIPPED ? put16(TEXTS + 0xC0u, "SHIPPED") : put16(TEXTS + 0xA8u, "CALYPSO"), 0);
 }
 
 /* ---- People who come and go while bots drive. ---- */

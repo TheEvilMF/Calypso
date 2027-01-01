@@ -7,7 +7,7 @@
  *
  * WHICH SETS. OFFICIAL below: what is known of the last numbers sent (Jaffe's list of 2012-04-25 with its corrections of the 26th, players' notes of 2019; every source is in
  * our notes). Of the 21 researched ones 13 are experience points: the title gives those only in Sony's ranked games (0x002BA110 asks bit 1 of the room's 0x016519ED, and no
- * page of our online play sets it), so they would do nothing and are not here.
+ * page of our online play sets it), so they would do nothing and are not here. CALYPSO below goes over them since 1.1.11: "the official ones" in this file are both lists together.
  *
  * WHO CHOOSES (TM_BALANCE, the row BALANCE in PC SETTINGS and in the launcher). Not set: as it was on the console, offline the disc's, online the official ones. official, shipped: these
  * everywhere, online in the rooms this player opens. Online the HOST's choice counts for the whole room. It travels in the match's own settings, 0x016519D4 to 0x01651A3B, which the title
@@ -38,6 +38,26 @@ constexpr struct { const char* name; double v; } OFFICIAL[] = {      /* the disc
     { "AXEL_CRUSH_DAMAGE", 50 }, { "AXEL_CRUSH_MP_DAMAGE", 60 } /* 40, 40: weapon type 0x43, which the program never fires (Axel's and Warthog's crush are 0x53, SUPER_CRUSH, 50 to 100): no effect; _MP_ would count with others (0x001DD73C), at one PC too. Only Crazy 8 borrows the type's name (tm_newcars_special.cpp), with points of his own */,
     { "GRIM_RPG_MP_DAMAGE", 60 }, { "GRIM_RPG_MP_DAMAGE1", 120 } /* 45, 80: Reaper's RPG, far and near */,
     { "DARKSIDE_INITIAL_HEALTH_ONLINE", 275 }, { "MUSCLECAR_INITIAL_HEALTH_ONLINE", 200 } /* 280, 180: online only (0x001CCABC); the second is Death Warrant */ };
+/* Calypso's own balance of 2027-01-01, by the owner's order, over the list above: what it was online until 1.1.10 stands behind each. Our own cars' numbers are in tm_newcars_rows.inc and tm_newcars_*. Death Warrant, Crimson Fury and
+ * Roadkill must not get a health of exactly 200: that is the leader's in Hunted, and the cars that borrow from them would be taken for him (tm_newcars.cpp). */
+constexpr struct { const char* name; double v; } CALYPSO[] = {
+    { "SEMI_INITIAL_HEALTH_ONLINE", 560 } /* Juggernaut 700 */,
+    { "DARKSIDE_INITIAL_HEALTH_ONLINE", 255 } /* Darkside 275 */,
+    { "darkside - SpecialRegenTime", 34 } /* Darkside 32 */,
+    { "ALT_HEARSE_COFFIN_MP_DAMAGE1", 100 } /* Shadow 120 */,
+    { "ALT_HEARSE_COFFIN_MP_DHDAMAGE1", 110 } /* Shadow 130 */,
+    { "TANKCAR_INITIAL_HEALTH_ONLINE", 280 } /* Warthog 300 */,
+    { "towtruck - SpecialRegenTime", 35 } /* Junkyard Dog 32 */,
+    { "GRIM_INITIAL_HEALTH_ONLINE", 110 } /* Reaper 90 */,
+    { "CLASSIC_INITIAL_HEALTH_ONLINE", 190 } /* Roadkill 160 */,
+    { "MUSCLECAR_INITIAL_HEALTH_ONLINE", 215 } /* Death Warrant 200 */,
+    { "muscle - SpecialRegenTime", 18 } /* Death Warrant 20 */,
+    { "HELIA_INITIAL_HEALTH_ONLINE", 130 } /* Talon 120 */,
+    { "CRIMSON_INITIAL_HEALTH_ONLINE", 125 } /* Crimson Fury 110 */,
+    { "esport - SpecialRegenTime", 38 } /* Kamikaze 40 */,
+    { "SPECTRE_MISSILE_MP_DAMAGE", 45 } /* Sweet Tooth 40 */,
+    { "MAGNET_PROJECTILE_MP_DAMAGE", 13 } /* Road Boat 11.2 */,
+    { "axel - SpecialRegenTime", 36 } /* Axel 40 */ };
 struct Var { uint32_t at; int type /* 0 int, 1 float, 2 uint8 */; uint32_t own, official, file; bool has_official, has_file; };
 
 std::mutex s_lock; std::vector<Var> s_vars;      /* the numbers some set changes */
@@ -45,7 +65,7 @@ std::unordered_map<std::string, std::string> s_file; std::set<std::string> s_use
 int s_regs, s_row = -1 /* the player's choice */, s_room /* our room's, 0: in none, or not said yet */, s_wish /* the host has chosen another one */; bool s_online, s_late /* the row has changed, waits for the end of the match */;
 
 int choice(const char* s) { return !s ? 0 : !strcmp(s, "official") ? TM_BALANCE_OFFICIAL : !strcmp(s, "shipped") ? TM_BALANCE_SHIPPED : 0; }
-const char* word(int set) { return set == TM_BALANCE_OFFICIAL ? "last official" : "as shipped"; }
+const char* word(int set) { return set == TM_BALANCE_OFFICIAL ? "Calypso's" : "as shipped"; }
 void csv_fields(const std::string& line, std::vector<std::string>& out)
 {
     out.clear(); std::string f; bool q = false;
@@ -97,6 +117,7 @@ void filed(ppu_context* ctx, int type)
     if (!at) return;
     Var a = { at, type, type == 1 ? bits(1, ctx->fpr[1]) : type ? (uint32_t)(uint8_t)ctx->gpr[6] : (uint32_t)ctx->gpr[6], 0, 0, false, false };
     for (const auto& o : OFFICIAL) if (!strcmp(o.name, nm)) a.official = bits(type, o.v), a.has_official = true;
+    for (const auto& o : CALYPSO) if (!strcmp(o.name, nm)) a.official = bits(type, o.v), a.has_official = true;
     if (const auto f = s_file.find(nm); f != s_file.end()) a.file = bits(type, strtod(f->second.c_str(), NULL)), a.has_file = true, s_used.insert(nm);
     if (!a.has_official && !a.has_file) return;
     s_vars.push_back(a); if (const uint32_t v = want(a); v != a.own) { if (type == 2) vm_write8(at, (uint8_t)v); else vm_write32(at, v); }
