@@ -16,6 +16,7 @@
 #include "tm_designs_film.h"
 #include "tm_designs_on.h"
 #include "tm_guest.h"
+#include "tm_honors.h"
 #include "tm_newcars.h"
 
 extern "C" {
@@ -25,7 +26,7 @@ int cellPad_prompt_kind(void); int cellPad_port_kind(uint32_t port); int cellPad
 
 namespace {
 enum : uint32_t { VEHICLE = 0x00D07618u, SPLIT = 0x00D07718u, NET = 0x00D08028u, STORY = 0x00D05140u, COOP = 0x00D051C0u, ROOM = 0x00D06098u, MATCH = 0x00D06910u };      /* the seven pages, by their vtables */
-enum : uint32_t { L2 = 2, R2 = 5 };      /* as a page names its buttons */
+enum : uint32_t { L2 = 2, R2 = 5, TRIANGLE = 9 };      /* as a page names its buttons */
 constexpr uint32_t FRONT_END = 0x00F52408u, SOUND = 0x00F58BBCu, RECORDS = 0x01695300u, ONLINE = 0x0156CF24u, TELL = 0x015D21D0u;      /* TELL: a pad's record goes to the others again */
 constexpr uint32_t PROFILE = 0x011F83B8u, HAS_PAINTS = TM_ROW_PAINTS, PAINTER = 0x00FD6E50u, READY = TM_ROW_READY, PAINTED = 0x00FD7378u;
 constexpr uint32_t EMPTY = 0x00CD30A8u, PAINT_CLIP = TM_DESIGN_TEXT_MENU, DESIGN_LABEL = TM_DESIGN_TEXT_MENU + 0x40u, MATCH_LINE = TM_DESIGN_TEXT_MENU + 0x80u;      /* texts that a page's items keep pointing at; MATCH_LINE: 0x80 bytes a pad */
@@ -107,6 +108,11 @@ std::u16string key(bool next, uint32_t pad)
     const char* n = kind == 1 ? cellPad_pad_name_for(b, 0) : kind == 4 ? (next ? "ZR" : "ZL") : kind ? (next ? "R2" : "L2") : cellPad_key_name(cellPad_key_for(b, 0));
     return *n ? u"[" + wide(n) + u"]" : std::u16string();
 }
+std::u16string aura_key(uint32_t pad)      /* the same for triangle */
+{
+    const uint16_t b = 1u << 12; int kind = cellPad_prompt_kind(); if (cellPad_keyboard_player(-1) && kind == cellPad_port_kind(1)) kind = cellPad_port_kind(pad);
+    const char* n = kind == 1 ? cellPad_pad_name_for(b, 0) : kind == 4 ? "X" : kind ? "TRIANGLE" : cellPad_key_name(cellPad_key_for(b, 0)); return *n ? u"[" + wide(n) + u"]" : std::u16string();
+}
 
 /* ---- onto the car ---------------------------------------------------------------------------------------------------------------------------
  * A design is a mark in the car's picture (tm_designs_car.cpp), a factory paint is mixed into the picture by a job of the game's. There is one picture a type of
@@ -187,6 +193,32 @@ void line(ppu_context* ctx, uint32_t page, uint32_t kind, uint32_t pad, const st
         const std::string field = clip + (copy ? ".Text" : ".text") + ".DynText"; const double room = copy ? 200.0 : 480.0; f.set(field + ".text", s.text = says);
         if (fit(f, field, room, true) < 0.6 && !name.empty() && name != says) { f.set(field + ".text", name); fit(f, field, room, true); } }
 }
+/* GHOST AURA: ON, for whoever the server gave one (tm_honors.h): a line of its own below the paint's, a copy of the same clip, in letters that glow by themselves. */
+struct { uint32_t page; std::u16string text; double alpha; } s_aura[4]; constexpr double AURA_LOWER = 48.0;      /* as high as the plate behind it */
+void aura_line(ppu_context* ctx, uint32_t page, uint32_t kind, uint32_t pad, const std::u16string& says)
+{
+    auto& s = s_aura[pad]; if (says.empty() && s.page != page) return; Film f(ctx, page, kind == ROOM ? "_pane_carsel" : ""); if (!f.movie) return;
+    const std::string n = kind == ROOM || kind == STORY || kind == VEHICLE ? "" : std::to_string(own_call(f, page, 0x50u) & 3u); const bool copy = kind == NET || kind == ROOM || kind == VEHICLE; const std::string like = (copy ? "paint_name" : "carPrice") + n, clip = "aura_name" + n, field = clip + (copy ? ".Text" : ".text");
+    double x, y, is; if (!f.get(clip + "._y", is)) {
+        if (!f.get(like + "._x", x) || !f.get(like + "._y", y)) return; f.run(like + ".duplicateMovieClip", clip.c_str(), 620.0 + pad); if (!f.get(clip + "._y", is)) return;
+        f.set(clip + "._x", x); f.set(clip + "._y", kind == ROOM ? y - AURA_LOWER : y + AURA_LOWER);      /* in the room the buttons stand below */
+        if (!copy) f.run(clip + ".gotoAndStop", 20.0); s = { page, {}, -1.0 }; }
+    if (s.page != page) s = { page, {}, -1.0 };
+    is = 100.0; if (says.empty()) is = 0.0; else if (kind != ROOM) f.get((kind == STORY ? "Title" : kind == VEHICLE ? "sidearm_names" : "sidearm_names" + n) + "._alpha", is);
+    if (is != s.alpha) f.set(clip + "._alpha", s.alpha = is);
+    if (says != s.text) { f.set(field + ".DynText.text", s.text = says); fit(f, field + ".DynText", copy ? 200.0 : 480.0, true); }
+    static const TmHonor GLOWS = { 0, 9, 3, { { 0xE4, 0xFF, 0xF0 }, { 0x7F, 0xE8, 0xB4 }, { 0x1E, 0x8C, 0x5A } } }; if (!says.empty()) tm_honors_mark(ctx, f.movie, (f.page + "." + field).c_str(), &GLOWS);
+}
+/* Triangle: on or off for the car on the page. 009B3108 is an empty function of the title which only the tables of its pages name (button +0x3C): all seven pages have given it to nobody. */
+void (*s_empty)(ppu_context*);
+void aura_button(ppu_context* ctx)
+{
+    const uint32_t page = (uint32_t)ctx->gpr[3];
+    if (vm_read32(page + 0x3Cu) == TRIANGLE && tm_honors_have()) {
+        Frame f(ctx); const uint32_t pad = pad_of(f, page); bool free; const uint32_t veh = car_of(page, pad, free);
+        if (!pad && veh && free && can_wear(f, veh)) { tm_honors_wear(veh, !tm_honors_wears(veh)); if (const uint32_t o = vm_read32(SOUND)) own_call(f, o, 0x10u); } }
+    if (s_empty) { s_empty(ctx); drain(ctx); }
+}
 /* The page of a match has no film. Its line over the car's name says the paint's instead of VEHICLE SELECT, if there is something to choose. */
 void match_line(Frame& f, uint32_t page, uint32_t pad, const std::u16string& says)
 {
@@ -201,7 +233,10 @@ void follow(ppu_context* ctx, uint32_t page)
     const bool other = s.page != page || s.car != veh; s.page = page; s.car = veh; s.beat = s_beat; if (other) { s.put_on = false; if (wears) show(f, pad, veh, false); }
     carry_out(ctx);
     std::u16string says, name; if (wears) { const Paint p = paint_of(f, pad, veh); says = name = name_of(f, veh, p); if (kind == VEHICLE) {} else if (free && !(beside(veh, p, 1) == p)) says = key(false, pad) + u"  " + says + u"  " + key(true, pad); else if (kind == MATCH) says.clear(); }
-    if (kind == VEHICLE) row(ctx, page, wears, says); else if (kind == MATCH) match_line(f, page, pad, says); else line(ctx, page, kind, pad, says, name);
+    if (kind == VEHICLE) row(ctx, page, wears, says); else if (kind != MATCH) line(ctx, page, kind, pad, says, name);
+    std::u16string aura; if (!pad && wears && free && tm_honors_have()) aura = aura_key(pad) + u"  GHOST AURA: " + (tm_honors_wears(veh) ? u"ON" : u"OFF");
+    if (kind != MATCH) aura_line(ctx, page, kind, pad, aura); else match_line(f, page, pad, says.empty() || aura.empty() ? says + aura : says + u"     " + aura);
+    tm_honors_page(ctx, page, pad, wears ? veh : 0u);
 }
 
 /* LOADING CUSTOM PAINT. The two pages with that text (the story's and challenge's, SELECT VEHICLE) show it while the car on the page has no paint yet, and also while the mixer works on any other
@@ -234,10 +269,11 @@ void story(ppu_context* ctx)
     follow(ctx, page);
 }
 template <int N> void after(ppu_context* ctx) { const uint32_t page = (uint32_t)ctx->gpr[3]; s_was[N](ctx); drain(ctx); follow(ctx, page); }
-void match_opens(ppu_context* ctx) { const uint32_t page = (uint32_t)ctx->gpr[3]; s_was[6](ctx); drain(ctx); vm_write32(page + 0x30u, R2); vm_write32(page + 0x34u, L2); }
+void match_opens(ppu_context* ctx) { const uint32_t page = (uint32_t)ctx->gpr[3]; s_was[6](ctx); drain(ctx); vm_write32(page + 0x30u, R2); vm_write32(page + 0x34u, L2); vm_write32(page + 0x3Cu, TRIANGLE); }
 void listen()
 {
     static const struct { uint32_t fn; void (*ours)(ppu_context*); } T[7] = { { 0x0049F6B8u, after<0> }, { 0x004BF6F0u, after<1> }, { 0x003FD50Cu, story }, { 0x003FF504u, after<3> }, { 0x00458A48u, after<4> }, { 0x0046D920u, after<5> }, { 0x0046D05Cu, match_opens } };
+    if (!s_empty) { s_empty = (void (*)(ppu_context*))ppu_lookup_function(0x009B3108u); ppu_register_function(0x009B3108u, aura_button); }
     for (int i = 0; i < 7; i++) if (!s_was[i] && (s_was[i] = (void (*)(ppu_context*))ppu_lookup_function(T[i].fn))) ppu_register_function(T[i].fn, T[i].ours);
 }
 
@@ -333,10 +369,10 @@ HOOK(009B30FC) { button(ctx, 0x30u); GAMES_OWN(009B30FC); }
 HOOK(009B3100) { button(ctx, 0x34u); GAMES_OWN(009B3100); }
 HOOK(009B3104) { button(ctx, 0x38u); GAMES_OWN(009B3104); }
 /* The pages that have not named the two yet (SELECT VEHICLE and the story's have) are made. The game room's third button is taken. */
-HOOK(0049E818) { const uint32_t page = (uint32_t)ctx->gpr[3]; GAMES_OWN(0049E818); vm_write32(page + 0x30u, R2); vm_write32(page + 0x34u, L2); listen(); }
-HOOK(004BD590) { const uint32_t page = (uint32_t)ctx->gpr[3]; GAMES_OWN(004BD590); vm_write32(page + 0x30u, R2); vm_write32(page + 0x34u, L2); listen(); }
-HOOK(003FE9F0) { const uint32_t page = (uint32_t)ctx->gpr[3]; GAMES_OWN(003FE9F0); vm_write32(page + 0x30u, R2); vm_write32(page + 0x34u, L2); listen(); }
-HOOK(004367B0) { const uint32_t page = (uint32_t)ctx->gpr[3]; GAMES_OWN(004367B0); vm_write32(page + 0x34u, L2); vm_write32(page + 0x38u, R2); listen(); }
+HOOK(0049E818) { const uint32_t page = (uint32_t)ctx->gpr[3]; GAMES_OWN(0049E818); vm_write32(page + 0x30u, R2); vm_write32(page + 0x34u, L2); vm_write32(page + 0x3Cu, TRIANGLE); listen(); }
+HOOK(004BD590) { const uint32_t page = (uint32_t)ctx->gpr[3]; GAMES_OWN(004BD590); vm_write32(page + 0x30u, R2); vm_write32(page + 0x34u, L2); vm_write32(page + 0x3Cu, TRIANGLE); listen(); }
+HOOK(003FE9F0) { const uint32_t page = (uint32_t)ctx->gpr[3]; GAMES_OWN(003FE9F0); vm_write32(page + 0x30u, R2); vm_write32(page + 0x34u, L2); vm_write32(page + 0x3Cu, TRIANGLE); listen(); }
+HOOK(004367B0) { const uint32_t page = (uint32_t)ctx->gpr[3]; GAMES_OWN(004367B0); vm_write32(page + 0x34u, L2); vm_write32(page + 0x38u, R2); vm_write32(page + 0x3Cu, TRIANGLE); listen(); }
 
 /* A SELECT VEHICLE is made, with the other pages of the menus: at the first of the four everything begins anew */
 HOOK(0049B628)

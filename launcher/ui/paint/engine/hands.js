@@ -7,7 +7,8 @@ export const turned = (v, n, a) => { const c = Math.cos(a), s = Math.sin(a); ret
 export const angle = (a, b, n) => Math.atan2(V.dot(V.cross(a, b), n), V.dot(a, b));
 
 // The body without the small things that stand off it (guns, mirrors, spikes): the hand goes on behind them instead of climbing over them. ray = {o, d} of the pointer
-export const body = e => { const P = e.panels; return t => P.list[P.of[t]].name !== 'details'; };
+// on(part) = only this part: a sticker that is small enough to lie ON a mirror or a spoiler stays there, a larger one goes on behind it
+export const body = e => { const P = e.panels, f = t => { const q = P.list[P.of[t]]; return q.name !== 'details' && !q.loose; }; f.on = q => t => P.list[P.of[t]] === q; return f; };
 export const touch = (e, ray) => e.car.ray(ray.o, ray.d, 1e9, body(e)) || e.car.ray(ray.o, ray.d);
 
 // The way a sticker of this size looks at this spot: the bodywork averaged over its area. Gaps, vents and rivets do not make it tremble, and it rolls evenly round a corner
@@ -31,7 +32,7 @@ export function upright(out, view, top) {
 // take it in the hand ... and move it to another spot. hit = car.ray(...) under the pointer (+ the distance pointer - middle of the sticker at the start). The turn the player gave it stays
 export function take(place, view) { const top = flatTop(place.out), out = V.norm(place.out); return { place, view, top, turn: angle(upright(out, view, top), V.norm(tangent(place.up, out)), out) }; }
 export function slide(car, hand, hit, o = {}) {
-  const p = hand.place, { out, at } = facing(car, hit.p, hit.n, p.size, o.want), top = flatTop(out, hand.now === undefined ? hand.top : hand.now); hand.now = top; let a = hand.turn; if (top !== hand.top) a -= Math.round(a / (Math.PI / 2)) * Math.PI / 2;          // from the hood to the door: a picture that lay straight stands straight again, a slanted one keeps its slant
+  const p = hand.place, L = hit.panel, want = L && L.loose && o.want && o.want.on && Math.max(...p.size) <= 1.25 * Math.max(...L.hi.map((v, i) => v - L.lo[i])) ? o.want.on(L) : o.want, { out, at } = facing(car, hit.p, hit.n, p.size, want), top = flatTop(out, hand.now === undefined ? hand.top : hand.now); hand.now = top; let a = hand.turn; if (top !== hand.top) a -= Math.round(a / (Math.PI / 2)) * Math.PI / 2;          // from the hood to the door: a picture that lay straight stands straight again, a slanted one keeps its slant
   let q = { ...p, at, out, up: turned(upright(out, hand.view, top), out, a) }; const lines = []; if (!o.free) { const s = snap(q, o); q = s.place; lines.push(...s.lines); } return { place: { ...q, at: r3(q.at), out: V.norm(r3(q.out)), up: V.norm(r3(q.up)) }, lines }; }
 
 // snaps: middle of the car, straight (0 / 90 degrees), height and length of others. tol in units (feet). lines = what to show for it

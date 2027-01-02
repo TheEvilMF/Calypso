@@ -1,11 +1,11 @@
 // Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // A paint job as a document: defaults, checks, limits - and the share file ".calypsopaint" (a plain zip).
 // Everything that comes from outside goes through open(): it never throws half a document at the editor, never trusts a size, a name, a number or a picture.
-import { KINDS, FINISH, picId, wordKey } from './engine.js';
+import { KINDS, FINISH, picId, wordKey, mapOf } from './engine.js';
 import { cutout, trimmed } from './cutout.js';
 import { recolour, raster } from './art.js';
 
-export const VERSION = 1;
+export const VERSION = 2;          // 1 = up to 1.1.12. 2 = with the field "map" (engine.js: how the design lies on the car). A design without it stays a version 1 and looks as it always did
 export const LIMIT = { file: 64 << 20, json: 16 << 20, picture: 24 << 20, side: 4096, decodeSide: 16384, decodePixels: 100e6, pixels: 80e6, pictures: 64, layers: 300, depth: 4, strokes: 4000, points: 400000, text: 300, name: 40 };
 export const LAYERS = ['fill', 'pattern', 'picture', 'text', 'shape', 'brush', 'wear', 'dirt', 'original', 'group'];
 const MIRROR = ['off', 'mirror', 'copy'], TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
@@ -64,10 +64,11 @@ export function clean(v) {
     return o; };
   const b = obj(v.base), k = obj(v.look), base = { ...b, colour: col(b.colour, '#c8c8c8'), finish: finish(b.finish, 'gloss') }; if (base.finish === 'keep') base.finish = 'gloss'; filmed(base, b.film);
   const { fill, material } = b.fill || b.material ? layer({ id: 'b', type: 'fill', colour: base.colour, fill: b.fill, material: b.material }, 0) || {} : {}; delete base.fill; delete base.material; if (fill) base.fill = fill; if (material) base.material = material; count = 0; ids.clear();
-  const d = { ...v, calypso: 'paint', version: Math.max(VERSION, num(v.version, 1, 1e6, VERSION) | 0), id: /^[0-9a-f]{32}$/.test(v.id) ? v.id : newDesign(), name: str(v.name, LIMIT.name).trim() || 'Untitled', author: str(v.author, LIMIT.name), car: str(v.car, 24).replace(/[^\w-]/g, ''), wheels: col(v.wheels, null), base,
+  const d = { ...v, calypso: 'paint', version: Math.max(mapOf(v), num(v.version, 1, 1e6, 1) | 0), id: /^[0-9a-f]{32}$/.test(v.id) ? v.id : newDesign(), name: str(v.name, LIMIT.name).trim() || 'Untitled', author: str(v.author, LIMIT.name), car: str(v.car, 24).replace(/[^\w-]/g, ''), wheels: col(v.wheels, null), base,
     look: { ...k, pearl: col(k.pearl, null), flakes: num(k.flakes, 100, 4000, 700), bump: num(k.bump, 0, 1, 1), dirt: num(k.dirt, 0, 1, .3), glow: num(k.glow, 0, .6, .18) },          // = the four rows of numbers render.md 5.1 hands to the game's shader
     frames: Object.fromEntries(Object.entries(obj(v.frames)).filter(([k, f]) => /^[a-z ]{1,30}$/.test(k) && f && vec(f.at, 3, -200, 200, null) && vec(f.size, 2, .01, 400, null) && unit(f.out) && unit(f.up)).slice(0, 40).map(([k, f]) => [k, { at: vec(f.at, 3, -200, 200), out: unit(f.out), up: unit(f.up), size: vec(f.size, 2, .01, 400) }])),          // where the panels of its own car lie: what move.js needs to put it on another car
     layers: list(v.layers, LIMIT.layers).map(l => layer(l, 0)).filter(Boolean) };
+  if (typeof v.map === 'number' && v.map >= 2) d.map = Math.floor(Math.min(v.map, 1e6)); else delete d.map;
   if (d.version > VERSION) note('made with a newer version of the Paint Shop: some things may be missing'); return { doc: d, problems }; }
 
 // all layers, also those in groups
@@ -120,7 +121,7 @@ export async function unzip(b, want) { const v = new DataView(b.buffer, b.byteOf
 // ---------------------------------------------------------------- the share file
 export const json = doc => JSON.stringify(doc, (k, v) => k[0] === '_' ? undefined : v instanceof Float32Array ? Array.from(v, (x, i) => keep(i, x)) : v);
 export async function save(doc, pictures, preview) { const ids = used(doc), files = [], info = {}; for (const id of ids) { const p = pictures.get(id); if (!p) continue; info[id] = { name: p.name || '', w: p.w, h: p.h, type: p.type }; files.push([`img/${id}.${TYPES[p.type]}`, p.bytes, false]); }
-  const d = { ...doc, calypso: 'paint', version: doc.version || VERSION, changed: new Date().toISOString(), pictures: info }; return zip([['design.json', new TextEncoder().encode(json(d)), true], ...(preview ? [['preview.jpg', preview, false]] : []), ...files]); }
+  const d = { ...doc, calypso: 'paint', version: Math.max(mapOf(doc), doc.version || 1), changed: new Date().toISOString(), pictures: info }; return zip([['design.json', new TextEncoder().encode(json(d)), true], ...(preview ? [['preview.jpg', preview, false]] : []), ...files]); }
 export async function open(bytes) {
   if (bytes.length > LIMIT.file) throw new Error('This file is too large.'); const png = uncard(bytes); if (png) bytes = png; let z; try { z = await unzip(bytes, n => n === 'design.json' ? LIMIT.json : n === 'preview.jpg' ? 4 << 20 : /^img\/[0-9a-f]{40}\.(png|jpg|webp)$/.test(n) ? LIMIT.picture : 0); } catch (e) { throw new Error('This is not a paint job, or it is damaged (' + e.message + ').'); }
   const J = z.get('design.json'); if (!J) throw new Error('This is not a paint job.'); let raw; try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(J), (k, v) => k === '__proto__' || k === 'constructor' || k === 'prototype' ? undefined : v); } catch { throw new Error('This paint job is damaged.'); } if (!raw || raw.calypso !== 'paint') throw new Error('This is not a paint job.');

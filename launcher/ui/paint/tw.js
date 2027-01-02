@@ -1,6 +1,6 @@
 // Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // What the pages Looks, Twist it, Paint card and "Same paint on another car" share: their stylesheet, a quiet moment, small pictures one after another, taking a ready design.
-import { el, icon, put } from './ui.js'; import { made } from './roll.js';
+import { el, icon, put } from './ui.js'; import { made } from './roll.js'; import { withLocked } from './stay.js';
 const wait = ms => new Promise(r => setTimeout(r, ms)); let css = null;
 export const dress = () => css ||= new Promise(r => { const l = Object.assign(document.createElement('link'), { id: 'tw-css', rel: 'stylesheet', href: new URL('./tw.css', import.meta.url).href }); l.onload = l.onerror = r; document.head.append(l); });
 // ---- a quiet moment: no key, no wheel, nothing held, the camera stands still. Whatever costs more than one picture waits for it, so the page never sticks to the mouse
@@ -15,7 +15,7 @@ export class Pictures {
   stop() { this.dead = true; this.Q.length = 0; } }
 // ---- a ready design on the car. What the player has named himself keeps its name, a name that came from here is replaced
 const own = n => { const k = (n || '').trim(); return !k || /^(untitled|new paint( \d+)?)$/i.test(k) || made(k) || made(k.replace(/ \d+$/, '')); };
-export function wearing(P, d) { const old = P.H.doc; let name = old.name; if (own(name)) { const had = new Set((P.page ? P.page.designs : []).filter(x => x.id !== old.id).map(x => x.name.toLowerCase())); name = d.name; for (let i = 2; had.has(name.toLowerCase()); i++) name = d.name.slice(0, 21) + ' ' + i; } return { ...old, name, base: d.base, look: d.look, wheels: d.wheels, layers: d.layers }; }
+export function wearing(P, d) { const old = P.H.doc; let name = old.name; if (own(name)) { const had = new Set((P.page ? P.page.designs : []).filter(x => x.id !== old.id).map(x => x.name.toLowerCase())); name = d.name; for (let i = 2; had.has(name.toLowerCase()); i++) name = d.name.slice(0, 21) + ' ' + i; } return { ...old, name, base: d.base, look: d.look, wheels: d.wheels, layers: withLocked(old, d.layers) }; }
 export async function take(P, d, label) { const e = P.e; for (const l of d.layers) await P.paints(l); return P.e === e ? P.set(wearing(P, d), label, null, '') : null; }      // one step of undo
 // ---- pieces
 export const legend = (...L) => put(el('span', 'tw-legend'), ...L.map(([keys, text]) => put(el('span'), ...keys.map(k => el('b', 'key', k)), text)));

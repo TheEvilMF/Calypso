@@ -5,7 +5,7 @@
  *
  *   in ps3recomp:  clang-cl /nologo /O2 /std:c17 /D_CRT_SECURE_NO_WARNINGS /I include libs/network/tests/test_np_vlan.c libs/network/np_path.c libs/network/np_pcid.c
  *   test_np_vlan.exe [-v]          everything, each test in a process of its own (np_vlan.c starts once per process); about 2 minutes
- *   test_np_vlan.exe [-v] name     one of them: basics forged name names door files reports ground rooms side twice gone odd wrong taken ban rubbish threads six only6 net6 frozen
+ *   test_np_vlan.exe [-v] name     one of them: basics forged name names door files reports honors ground rooms side twice gone odd wrong taken ban rubbish threads six only6 net6 frozen
  */
 #define _CRT_RAND_S
 #define WIN32_LEAN_AND_MEAN
@@ -59,7 +59,7 @@ static struct {
     int refuse, dumb, slow, deaf, no4, left /* E_BANNED: seconds */, pcs /* how many numbers of his PC came, -1: nonsense */; const char* wants; uint8_t in[32768]; int n;                       /* refuse: a code; dumb: takes connections and says nothing (2: hangs up, 3: talks about something else); slow: byte by byte; deaf: answers no probes; no4: nothing that comes over IPv4 */
     int conns, hellos, joins, selfs, meets, beats, probes, casts, proved[2], unproved[2], old; double at_conn[64]; char name[17], title[13], version[64];
     uint32_t user, token, old_user, old_token; uint8_t wish[4], ip[4], self[256]; int self_n;
-    int sets, looks, snap /* the connection breaks before the next list */, set_n; double set_at; uint8_t set[ROOM + 8], page[3][4096]; int page_n[3]; int names /* what HELLO_ACK says about them, -1: a server without */, asks, takes, doors_, door_n, files, files_n, wants_reports, reports, report_n, report_bad; char is[17]; uint8_t ask[17], door[300], say[300], kinds[4];      /* LOBBY_SET: how many, the last one; LOBBY_LIST: how many, and what it answers */ np_addr game, game6; uint16_t met[64];
+    int sets, looks, snap /* the connection breaks before the next list */, set_n; double set_at; uint8_t set[ROOM + 8], page[3][4096]; int page_n[3]; int names /* what HELLO_ACK says about them, -1: a server without */, asks, takes, doors_, door_n, files, files_n, wants_reports, reports, report_n, report_bad, honors /* 0: a server that knows none */, h_asks, h_len; uint8_t h_ask[17], h[4096]; char is[17]; uint8_t ask[17], door[300], say[300], kinds[4];      /* LOBBY_SET: how many, the last one; LOBBY_LIST: how many, and what it answers */ np_addr game, game6; uint16_t met[64];
 } V;
 typedef struct { np_net* n; SOCKET s, s6; uint16_t ip, port; double lose; int asks; uint16_t ask; uint32_t rnd, sent[4], got[4], twice[4], bad; uint8_t seen[4][8192]; double first, said, rest /* the longest time this program itself was silent */; uint32_t lost; } other_t;
 static other_t O[3];
@@ -98,6 +98,7 @@ static void frame_in(uint8_t t, const uint8_t* b, int n)
     if (t == NAME_ASK) { V.asks++; memcpy(V.ask, b, 17); uint8_t r[18]; r[0] = b[0] ? 1 : !memcmp(b + 1, "Taken", 6) ? 2 : 0; memcpy(r + 1, b, 17); if (n != 17) r[0] = 99; if (b[0]) { V.takes++; V.names = 1; memcpy(V.is, b + 1, 16); } frame_out(NAME_SAYS, 0, r, 18); }
     if (t == LOBBY_DOOR) { V.doors_++; V.door_n = n; memcpy(V.door, b, (size_t)(n < 300 ? n : 300)); }
     if (t == FILES_SAY) { V.files++; V.files_n = n; memcpy(V.say, b, (size_t)(n < 300 ? n : 300)); }
+    if (t == HONOR_ASK) { V.h_asks++; if (n == 17) memcpy(V.h_ask, b, 17); else V.h_ask[0] = 99; if (V.honors) frame_out(HONORS, 0, V.h, V.h_len); else { uint8_t f[11]; f[0] = REFUSED; p32(p32(p16(f + 1, 8), g32(b - 4)), 1); to_game(f, 11); } }
     if (t == MATCH_REPORT) { V.reports++; V.report_n = n; for (int i = 0; i < n; i++) V.report_bad += b[i] != (uint8_t)('a' + (i + n) % 26); }
     if (t == LOBBY_LIST) { V.looks++; if (V.snap) { V.snap = 0; hang_up(); return; } for (int i = 0; i < 3; i++) if (V.page_n[i]) frame_out(LOBBIES, 0, V.page[i], V.page_n[i]); }
     if (t == LAN_MEET) { const uint16_t ip = (uint16_t)g16(b + 2); if (V.meets < 64) V.met[V.meets] = ip; V.meets++; other_t* o = who(ip); if (o) meet(o, 1); else frame_out(LAN_NOBODY, 0, b, 4); }
@@ -371,6 +372,34 @@ static void t_names(void)
     say_to(2, 60); until(q(2).state == 2, 2000); check(np_vlan_name_of(ip_of(2), a) && !strcmp(a, "Player_2"), "the other one is %s", a); const char* const kept = np_own_name(); EnterCriticalSection(&L); hang_up(); LeaveCriticalSection(&L); until(V.joins == 3 && s_state == NP_VLAN_JOINED, 4000); check(np_vlan_name(a) == NP_NAME_HAS && !strcmp(a, "Axel_77") && kept == np_own_name() && np_vlan_name_of(ip_of(2), a), "after a break");
     EnterCriticalSection(&L); V.refuse = E_ELSEWHERE; hang_up(); LeaveCriticalSection(&L); np_vlan_stop(); until(s_state == NP_VLAN_ELSEWHERE, 4000); check(s_state == NP_VLAN_ELSEWHERE && !strcmp(V.name, "Axel") && np_vlan_name(a) == NP_NAME_HAS, "elsewhere: %d, \"%s\"", (int)s_state, V.name); const int h = V.hellos; Sleep(3000); check(V.hellos == h, "asked again at once"); V.refuse = 0; until(s_state == NP_VLAN_JOINED, 9000); check(s_state == NP_VLAN_JOINED, "and back: %d", (int)s_state); printf("  names: off, needed, taken, his, the other one's, elsewhere\n");
 }
+/* Who has an aura and a name in colors. A list of n, each `size` bytes; what goes wrong with it: cut = so many bytes less. */
+static void honors_make(int form, int n, int size, int cut)
+{
+    uint8_t* p = V.h; *p++ = (uint8_t)form; p = p32(p, 7); *p++ = (uint8_t)n; *p++ = (uint8_t)size;
+    for (int i = 0; i < n && p + size < V.h + sizeof V.h; i++) { memset(p, 0xEE, (size_t)size); memset(p, 0, 16); snprintf((char*)p, 16, i == 2 ? "No name" : i == 3 ? "A2" : "Player_%d", i); if (size >= 44) { p[16] = (uint8_t)(i & 1); p[17] = (uint8_t)i; p[18] = (uint8_t)(i % 7); memset(p + 19, i, 9); memset(p + 28, 0, 16); p[28 + i % 16] = 1; } p += size; }
+    V.h_len = (int)(p - V.h) - cut;
+}
+static void honors_out(int form, int n, int size, int cut) { EnterCriticalSection(&L); honors_make(form, n, size, cut); frame_out(HONORS, 0, V.h, V.h_len); LeaveCriticalSection(&L); }
+static int honors_come(uint32_t was) { until(np_vlan_honors_seq() != was, 400); return np_vlan_honors_seq() != was; }
+static void t_honors(void)
+{
+    np_honor_t h[NP_HONORS_MOST]; uint32_t seq = 9; uint8_t off[16] = { 0, 4 }; world(1, 1, 0); check(np_vlan_honors(h, 80, &seq) == -1 && !seq, "before there is a server"); np_vlan_aura_off(off); np_vlan_on();
+    until(V.h_asks, 3000); check(V.h_asks == 1 && V.h_ask[0] == 1 && !memcmp(V.h_ask + 1, off, 16), "asked %d times, form %d", V.h_asks, V.h_ask[0]); off[3] = 1; Sleep(100); np_vlan_aura_off(off); Sleep(300); check(V.h_asks == 1 && V.hellos == 1 && np_vlan_honors(h, 80, &seq) == -1 && !seq && np_vlan_state() == NP_VLAN_JOINED, "a server that knows none: asked %d times", V.h_asks);
+    /* it becomes a newer one */
+    EnterCriticalSection(&L); V.honors = 1; honors_make(1, 2, 44, 0); hang_up(); LeaveCriticalSection(&L); check(honors_come(0) || honors_come(0) || honors_come(0) || honors_come(0), "no list"); int n = np_vlan_honors(h, 80, &seq); check(n == 2 && seq == np_vlan_honors_seq() && !strcmp(h[1].name, "Player_1") && !h[0].aura && h[1].aura == 1 && !h[0].effect && h[1].effect == 1 && h[0].speed == 3 && h[1].speed == 1 && h[1].rgb[2][2] == 1 && h[1].off[1] == 1 && !h[1].off[0], "a list of %d", n);
+    check(V.h_asks == 2 && !memcmp(V.h_ask + 1, off, 16), "asked with what he said while nobody listened"); np_vlan_aura_off(off); Sleep(100); check(V.h_asks == 2, "said the same twice"); off[0] = 7; np_vlan_aura_off(off); until(V.h_asks == 3, 500); Sleep(50); check(V.h_asks == 3 && V.h_ask[1] == 7 && seq == np_vlan_honors_seq(), "the same list is no news");
+    /* what is not ours to read changes nothing */
+    honors_out(2, 5, 44, 0); honors_out(1, 5, 43, 0); honors_out(1, 5, 44, 1); honors_out(1, 81, 44, 0); honors_out(1, 5, 44, 5 * 44 + 1); { EnterCriticalSection(&L); uint8_t none = 1; frame_out(HONORS, 0, &none, 0); LeaveCriticalSection(&L); } Sleep(200); check(seq == np_vlan_honors_seq() && np_vlan_state() == NP_VLAN_JOINED && V.hellos == 2, "rubbish was believed");
+    /* longer entries of a later server, two that are no names, effects and speeds it does not know; the longest one of today */
+    honors_out(1, 16, 50, 0); check(honors_come(seq), "no longer entries"); n = np_vlan_honors(h, 80, &seq); check(n == 14 && !strcmp(h[2].name, "Player_4") && h[10].effect == 12 && h[11].effect == 1 && h[13].effect == 1 && h[3].speed == 5 && h[4].speed == 3 && h[5].speed == 3 && h[13].rgb[0][0] == 15, "%d of 16", n); check(np_vlan_honors(h, 3, NULL) == 3, "three are enough");
+    honors_out(1, 80, 44, 0); check(honors_come(seq), "not the longest"); n = np_vlan_honors(h, 80, &seq); check(n == 78 && !strcmp(h[77].name, "Player_79"), "%d of 80", n);
+    /* the line breaks: what it was stays, and is asked anew */
+    EnterCriticalSection(&L); hang_up(); LeaveCriticalSection(&L); Sleep(100); check(np_vlan_honors(h, 80, NULL) == 78, "gone with the line"); until(V.h_asks == 4, 4000); Sleep(100); check(V.h_asks == 4 && seq == np_vlan_honors_seq(), "back: asked %d times", V.h_asks);
+    honors_out(1, 0, 44, 0); check(honors_come(seq) && np_vlan_honors(h, 80, &seq) == 0, "nobody has one any more"); honors_out(1, 2, 44, 0); check(honors_come(seq), "no list"); np_vlan_honors(h, 80, &seq);
+    /* the server is an older one again; he is banned */
+    EnterCriticalSection(&L); V.honors = 0; hang_up(); LeaveCriticalSection(&L); until(V.h_asks == 5, 4000); check(honors_come(seq) && np_vlan_honors(h, 80, &seq) == 0, "an older server"); EnterCriticalSection(&L); V.honors = 1; honors_make(1, 2, 44, 0); hang_up(); LeaveCriticalSection(&L); until(V.h_asks == 6, 4000); check(honors_come(seq), "no list"); np_vlan_honors(h, 80, &seq);
+    EnterCriticalSection(&L); V.refuse = E_BANNED; V.wants = "cheats"; hang_up(); LeaveCriticalSection(&L); until(np_vlan_state() == NP_VLAN_BANNED, 4000); check(honors_come(seq) && np_vlan_honors(h, 80, NULL) == 0, "banned, and still dressed up");
+}
 /* The server asks for our files. */
 static volatile LONG looked; static void my_files(np_files_t* f) { InterlockedIncrement(&looked); for (int i = 0; i < 8; i++) f->state[i] = (uint8_t)(i & 3); for (int k = 0; k < 5; k++) memset(f->sum[k], 0x10 + k, 32); }
 static volatile LONG held; static DWORD WINAPI holds(LPVOID no) { (void)no; AcquireSRWLockExclusive(&s_lock); held = 1; Sleep(400); ReleaseSRWLockExclusive(&s_lock); return 0; }
@@ -511,7 +540,7 @@ static void t_frozen(void)
     check(k == 2, "%d threads found", k); for (int i = 0; i < k; i++) SuspendThread(h[i]); Sleep(12000); for (int i = 0; i < k; i++) ResumeThread(h[i]); const double t = ms(); const uint32_t got = T[1].got; while (T[1].got == got && ms() - t < 5000) { hear_from(1, 60); Sleep(5); } const double back = ms() - t; check(back < 1500, "hears again after %.0f ms", back); until(V.conns > n && V.joins > 1, 3000); check(V.conns == n + 1, "%d new connections to the server", V.conns - n); const uint32_t g0 = O[0].got[0]; talk_for(1500, 2, 16); Sleep(50); check(O[0].got[0] - g0 > 85, "%u packets", O[0].got[0] - g0); printf("  12 s frozen: he is heard again %.0f ms later, the server connected anew\n", back);
 }
 
-static const struct { const char* name; void (*f)(void); } TESTS[] = { { "basics", t_basics }, { "forged", t_forged }, { "name", t_name }, { "names", t_names }, { "door", t_door }, { "files", t_files }, { "reports", t_reports }, { "ground", t_ground }, { "rooms", t_rooms }, { "side", t_side }, { "twice", t_twice }, { "gone", t_gone }, { "odd", t_odd }, { "ban", t_ban }, { "wrong", t_wrong }, { "taken", t_taken }, { "rubbish", t_rubbish }, { "threads", t_threads }, { "six", t_six }, { "only6", t_only6 }, { "net6", t_net6 }, { "frozen", t_frozen } };
+static const struct { const char* name; void (*f)(void); } TESTS[] = { { "basics", t_basics }, { "forged", t_forged }, { "name", t_name }, { "names", t_names }, { "door", t_door }, { "files", t_files }, { "reports", t_reports }, { "honors", t_honors }, { "ground", t_ground }, { "rooms", t_rooms }, { "side", t_side }, { "twice", t_twice }, { "gone", t_gone }, { "odd", t_odd }, { "ban", t_ban }, { "wrong", t_wrong }, { "taken", t_taken }, { "rubbish", t_rubbish }, { "threads", t_threads }, { "six", t_six }, { "only6", t_only6 }, { "net6", t_net6 }, { "frozen", t_frozen } };
 int main(int argc, char** argv)
 {
     int i = 1; if (i < argc && !strcmp(argv[i], "-v")) { talk = 1; i++; } setvbuf(stdout, NULL, _IONBF, 0);

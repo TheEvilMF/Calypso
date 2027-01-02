@@ -148,6 +148,18 @@ void fans_turn()
     static Clock::time_point was; const auto now = Clock::now(); const float d = std::min(std::chrono::duration<float>(now - was).count(), .1f); was = now;
     for (uint32_t i = 0; i < s_n; i++) if (Place& p = s_p[i]; p.state == BUILT && p.fans.n && p.fans.there()) p.fans.rate = std::min(3.2f, .8f * TmFans::most(s_rate)), p.fans.go(d);
 }
+/* The title's own cars: every wheel has that minus, so all of them rolled BACKWARDS over the road of the vehicle pages (ticket 1586947769992482868: he had seen it right). Forward for them, too, and the same rule for the speed, at 15 things round a
+ * wheel: slower where the title's is too fast for the screen, never faster. A new world sets the title's speed again: seen by the number that is not ours. */
+void turn_the_titles(Frame& f)
+{
+    static float own[25][4], ours[25][4]; const float one = tm_float(0x00F52EF8u) * tm_float(0x00F52F00u), most = .4f * s_rate / 15 * one; if (!(one > 0) || !(s_rate > 0)) return;
+    for (uint32_t row = 0; row < 25u; row++) {
+        bool lent = false; for (uint32_t i = 0; i < s_n; i++) lent |= s_p[i].row == row; if (lent) continue;
+        for (uint32_t i = 0; i < 4; i++) {
+            const uint32_t w = CLIPS + 0xD0u * row + 0x14u * i; const float is = tm_float(w + 0xCu); if (!vm_read32(w + 4u) || !(std::fabs(is) < 1e6f)) continue;
+            if (is != ours[row][i]) own[row][i] = is; const float want = std::min(std::fabs(own[row][i]), most); if (std::fabs(want - is) <= 1e-6f * std::fabs(is)) { ours[row][i] = is; continue; }
+            f.c->fpr[1] = want / one; f.call(0x00678A98u, w); ours[row][i] = tm_float(w + 0xCu); } }
+}
 /* As 4CD9B0 does it for each car when the world is made: how he stands, and the clips of his four wheels, springs and steering. */
 void wheels(Frame& f, const Place& p, const TmNewCar& c, uint32_t object)
 {
@@ -266,7 +278,7 @@ void tm_show_frame(ppu_context* ctx)
     Frame f(ctx, 0x500u); const auto t = Clock::now();
     s_views = f.call(0x006C0754u); s_views = s_views < 1u ? 1u : s_views > 4u ? 4u : s_views;
     if (rate_changed()) for (uint32_t i = 0; i < s_n; i++) if (s_p[i].state == BUILT) turn_at(f, s_p[i]);
-    fans_turn();
+    turn_the_titles(f); fans_turn();
     for (uint32_t p = 0; p < s_views; p++) if (const uint32_t k = looked_at(p); k < tm_newcars_n) { tm_show_row(k); s_pad[k] = (uint8_t)p; }
     for (uint32_t i = 0; i < s_n; i++) {
         Place& p = s_p[i];

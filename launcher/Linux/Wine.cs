@@ -103,11 +103,51 @@ static class Wine
         catch (EntryPointNotFoundException) { return null; }
     }
 
+    /// <summary>"0x1E71/0x170E,...": what the kernel lists as hidraw and what neither is a joystick or gamepad (by its own description) nor comes from a maker of
+    /// controllers we read that way (Sony, Nintendo, Valve). A device of which one part is a controller is none of them.</summary>
+    internal static string NoPads(string root = "/sys/class/hidraw")
+    {
+        var no = new SortedSet<string>(StringComparer.Ordinal); var yes = new HashSet<string>();
+        try
+        {
+            foreach (var h in Directory.GetDirectories(root))
+            {
+                try
+                {
+                    var m = Regex.Match(File.ReadAllText(Path.Combine(h, "device", "uevent")), "HID_ID=[0-9A-Fa-f]+:0000([0-9A-Fa-f]{4}):0000([0-9A-Fa-f]{4})"); if (!m.Success) continue;
+                    var id = "0x" + m.Groups[1].Value.ToUpperInvariant() + "/0x" + m.Groups[2].Value.ToUpperInvariant();
+                    var d = File.ReadAllBytes(Path.Combine(h, "device", "report_descriptor"));
+                    (m.Groups[1].Value.ToUpperInvariant() is "054C" or "057E" or "28DE" || d.Length == 0 || IsPad(d) ? yes : (ICollection<string>)no).Add(id);
+                }
+                catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+        no.ExceptWith(yes); return string.Join(",", no.Take(40));
+    }
+    /// <summary>Does this HID description hold a joystick, a gamepad, a wheel or pedals (pages 1, 2 and 5; usages 4, 5 and 8 of page 1)?</summary>
+    static bool IsPad(byte[] d)
+    {
+        uint page = 0;
+        for (int i = 0; i < d.Length;)
+        {
+            if (d[i] == 0xFE) { i += 3 + (i + 1 < d.Length ? d[i + 1] : 0); continue; }
+            int n = (d[i] & 3) == 3 ? 4 : d[i] & 3; uint v = 0; for (int k = 0; k < n && i + 1 + k < d.Length; k++) v |= (uint)d[i + 1 + k] << (8 * k);
+            var tag = d[i] & 0xFC; i += 1 + n;
+            if (tag == 0x04) page = v;
+            else if (tag == 0x08) { var p = n == 4 ? v >> 16 : page; var u = v & 0xFFFF; if (p is 2 or 5 || p == 1 && u is 4 or 5 or 8) return true; }
+        }
+        return false;
+    }
+
     static void Vars(IDictionary<string, string?> e, bool game = false)
     {
         Tidy(e, game);
         void Set(string k, string v) { if (!e.TryGetValue(k, out var had) || string.IsNullOrEmpty(had)) e[k] = v; }      // (who sets one himself knows why)
         e["WINEPREFIX"] = making ? New : Prefix;
+        // Devices that are no controllers stay out of Wine's sight: with some of them (a water cooler whose driver lets every user open it) Wine's hidraw reader
+        // stops, and then no controller is there either (Proton issue 9468). Whoever sets the variable himself has his own on top.
+        if (NoPads() is { Length: > 0 } no) { var his = e.TryGetValue("PROTON_DISABLE_HIDRAW", out var h) ? h ?? "" : ""; if (his != "1") e["PROTON_DISABLE_HIDRAW"] = his.Length == 0 ? no : his.Contains(no) ? his : his + "," + no; }
         if (e.ContainsKey(StartTrouble.Mark))      // the careful way: what Wine and the graphics parts have to say goes into err.txt; waits as every Linux has them
         {
             e["WINEDEBUG"] = "err+all,fixme-all"; e["DXVK_LOG_LEVEL"] = "info"; e["VKD3D_DEBUG"] = "warn"; e["PROTON_NO_NTSYNC"] = "1";

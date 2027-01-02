@@ -11,12 +11,16 @@
 #include <cstring>
 #include <mutex>
 #include "tm_newcars.h"
+#include "tm_carsize.h"
 #include "tm_cage_page.h"
 #include "tm_sky_rows.h"
 #include "tm_newcars_art.h"
 #include "tm_newcars_hatch.h"
 #include "tm_newcars_show.h"
 #include "tm_watch.h"
+
+const char* tm_newcars_why(void);      /* tm_newcars.cpp */
+void tm_notice(const char* text);      /* tm_notice.cpp */
 
 #define LIFTED(X) void func_##X##_lifted(ppu_context*)
 #define ORIGINAL(X) do { func_##X##_lifted(ctx); drain(ctx); } while (0)
@@ -110,6 +114,7 @@ void func_005D2FBC(ppu_context* ctx)      /* (manager, places, .) -> list. Nothi
     ORIGINAL(005D2FBC); const uint32_t list = r(ctx, 3); if (!list) return;
     for (uint32_t& l : s_list) if (l == list) l = 0;
     if (cars) s_list[s_lists++ % 32u] = list;
+    static bool told; if (cars && !told) { told = true; if (const char* why = tm_newcars_why()) { fprintf(stderr, "[newcars] said on the vehicle page: %s\n", why); fflush(stderr); static const std::string stays = why; tm_notice(stays.c_str()); } }
 }
 /* The order: the page begins with Death Warrant, 10, goes on to Talon, 24, then from Darkside, 0, to Juggernaut, 9; ours come behind him in the order of the list, and then 10 again. Rows 7, 22, 23 and those without a car stand in no list. */
 static uint32_t ring(uint8_t to[TM_ROWS])
@@ -146,7 +151,7 @@ void func_0018306C(ppu_context* ctx)      /* at the start: single pictures. The 
 /* ---- the 3D world of the menus ---- */
 
 LIFTED(003D5BD0);
-void func_003D5BD0(ppu_context* ctx) { ORIGINAL(003D5BD0); tm_show_places(); }      /* fills the tables: where each car stands, where from it is seen */
+void func_003D5BD0(ppu_context* ctx) { ORIGINAL(003D5BD0); tm_show_places(); tm_carsize_stand(); }      /* fills the tables: where each car stands, where from it is seen */
 void tm_show_stand(uint32_t k, uint32_t row, bool he_is_there)
 {
     const TmNewCar& c = *tm_newcar(tm_newcar_type(k)); static const TmNewCarStand none = {}; const TmNewCarStand& s = c.entry ? c.entry->stand : none; const bool own = s.driver_size > 0; const uint32_t like = own ? s.like : c.lender - 900u;
@@ -212,7 +217,7 @@ void func_0020F198(ppu_context* ctx)
         const bool in = vm_read8(UI_WORLD + W_IN) != 0;
         if (in ? tm_show_begin(ctx) : s_wait && !tm_show_begun()) { if (in) { s_wait = true; vm_write8(UI_WORLD + W_IN, 0); } ctx->gpr[3] = 1; return; }      /* the waiting picture stands as long as W_IN is 0 */
         if (!in && s_wait) vm_write8(UI_WORLD + W_IN, 1);
-        s_wait = false; }
+        s_wait = false; if (in) tm_carsize_menu(UI_WORLD); }
     ORIGINAL(0020F198);
 }
 

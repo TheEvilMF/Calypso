@@ -1,6 +1,6 @@
 [package]
 name = "calypso-server"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 rust-version = "1.82"
 description = "Shows the players of Calypso's online matches to each other and brings them together"

@@ -231,6 +231,7 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
 
     file(GLOB TM_DESIGN_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_designs*.cpp")
     file(GLOB TM_WATCH_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_watch*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_files*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_report*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_sky*.cpp")
+    file(GLOB TM_HONOR_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_honors*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_aura*.cpp")
     file(GLOB TM_CAGE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_cage*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_lock.cpp")
     add_executable(twistedmetal
         "${CMAKE_CURRENT_SOURCE_DIR}/src/boot_main.cpp"
@@ -245,6 +246,8 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mash.cpp" # a tap out of the ice or a magnet counts the same at every frame rate
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_talon.cpp" # the helicopter's turbo is as fast at every frame rate
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_boxes.cpp"      # a body without a place does not break the physics
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_standstill.cpp" # a game that stands still says who holds it
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_solver.cpp"     # a broken list of the physics' solver does not stop the game
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_scene_sound.cpp" # a story scene never waits for a voice that is gone
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_start_screen.cpp"  # the picture until the game's own first one
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_look.cpp"       # the mouse turns the view around the car
@@ -262,6 +265,7 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_bots.cpp"       # computer drivers in online matches, and their rows in the match's settings
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_bots_director.cpp"   # .. who of them attacks whom, as offline
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_bots_head.cpp"       # .. and how well: flight, health, aim, driving, bots against bots
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_bots_eyes.cpp"       # .. and that he shoots only at what he sees
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_quit_row.cpp"   # QUIT GAME in the main menu, and its question
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_eighteen_net.cpp"   # 18 people in the session: its longer messages
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_eighteen_cars.cpp"   # 18 cars: what a longer count cannot do
@@ -274,6 +278,7 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_ask.cpp"        # a text field with letters for a controller, and a question
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_name.cpp"       # a player's name, the same for good
         ${TM_WATCH_SOURCES}                                 # who only watches; what the program's files are
+        ${TM_HONOR_SOURCES}                                 # what the server gave somebody: the aura, a name that glows
         ${TM_CAGE_SOURCES}                                  # ELECTRIC CAGE online
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_send_rate.cpp"  # online: how often the cars' data goes out
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_mods.cpp"       # mods: files, textures, balance
@@ -296,6 +301,7 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_beat.cpp"   # the beat of Thumper's Sound Wave
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_crew.cpp"   # the people in them
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_paint.cpp"  # their paint
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_carsize.cpp"       # Darkside a tenth smaller, made on the player's PC
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_fullcars.cpp"       # the cars of all others as their owners see them
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_floor.cpp"      # the physics' time at frame rates the console never had
         "${CMAKE_CURRENT_SOURCE_DIR}/src/calypso_utf8.manifest" # paths with foreign letters work

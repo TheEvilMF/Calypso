@@ -40,6 +40,7 @@
 #include "tm_eighteen.h"
 #include "tm_sky.h"
 #include "tm_lock.h"
+#include "tm_edge_give.h"
 
 /* 1: the lift comes from BCUS98106 and this file's by-address hooks apply.
  * CMakeLists.txt sets it from TM_TITLE; without it, the original behaviour is
@@ -850,7 +851,7 @@ void tm_perf_start(void);               /* tm_perf.cpp */
 void tm_music_start(void);              /* tm_music.cpp */
 void tm_online_register();
 void tm_mods_install(void);
-void tm_polish_install(void); void tm_polish_frame(void); void tm_scene_sound_install(void); void tm_mash_install(void); void tm_boxes_install(void);
+void tm_polish_install(void); void tm_polish_frame(void); void tm_scene_sound_install(void); void tm_mash_install(void); void tm_boxes_install(void); void tm_solver_install(void);
 void tm_talon_install(void);   /* tm_polish.cpp */
 /* After an update Calypso keeps the old version until this one has been at its title once (launcher\Services\UpdateStep.cs): 20 seconds of pictures after the title's
  * first screen to read. A picture that takes longer than half a second counts for nothing, so a game that stands still is never taken for one that works. */
@@ -916,11 +917,12 @@ extern "C" int tm_ab_phase(void);
 
 /* Crazy 8, Yellow Jacket and Twister (tm_newcars.cpp). Their part of each frame runs right before the title's own beginning of it: behind tm_frame_begin, which is hooked in front of it further down. */
 void tm_newcars_install(void); void tm_newcars_pictures(unsigned (*add)(const char* dir)); extern "C" unsigned rsx_live_draw_add_textures(const char* dir); void tm_newcars_frame(void); void tm_watch_frame(ppu_context* ctx); void tm_cage_frame(ppu_context* ctx), tm_cage_updated(void) /* tm_cage.cpp */; void tm_report_frame(ppu_context* ctx); void tm_report_world(const char* next) /* tm_report.cpp */; void tm_name_key(void); extern float (*tm_newcar_balance)(const char* name, float own, bool whole); float tm_balance_own(const char* name, float own, bool whole);      /* tm_balance.cpp */
+void tm_carsize_install(void);       /* tm_carsize.cpp: Darkside a tenth smaller */
 void tm_fullcars_install(void);      /* tm_fullcars.cpp: the others' cars as their owners see them */
 static tm_ppu_fn s_newcars_frame_orig;
 static void tm_newcars_start(void)
 {
-    tm_newcar_balance = tm_balance_own; tm_fullcars_install(); tm_newcars_install();
+    tm_newcar_balance = tm_balance_own; tm_carsize_install(); tm_fullcars_install(); tm_newcars_install();
 #ifdef TM_ADDR_FRAME_BEGIN
     s_newcars_frame_orig = ppu_lookup_function(TM_ADDR_FRAME_BEGIN);
     if (s_newcars_frame_orig) ppu_register_function(TM_ADDR_FRAME_BEGIN, [](ppu_context* ctx) { tm_cage_frame(ctx); tm_newcars_frame(); tm_watch_frame(ctx); tm_report_frame(ctx); s_newcars_frame_orig(ctx); });
@@ -956,7 +958,7 @@ extern "C" void tm_hle_register_extra(void)
     tm_hud_start(); tm_perf_start(); tm_music_start();
     tm_frame_begin_install();
     tm_sky_install();         /* time of day and weather */
-    tm_sound_install(); tm_scene_sound_install(); tm_mash_install(); tm_talon_install(); tm_boxes_install();
+    tm_sound_install(); tm_scene_sound_install(); tm_mash_install(); tm_talon_install(); tm_boxes_install(); tm_solver_install();
     tm_clock_hook_install();
     /* TM_POKE32=<addr hex>:<value hex>[,...]: overwrite 32-bit words of the loaded
      * image before any guest code runs (experiments on its constants). */
@@ -1360,7 +1362,8 @@ void func_001134E8(ppu_context* ctx)
 /* The game's Havok step, hkpWorld::stepMultithreaded(world, jobQueue, threadPool, dt in f1) (1.00 0x00B2D138, whose
  * wrapper is in the 1.00 Rust crate): dt and cost per step (tm_step_note/tm_step_post above). */
 void func_00B408A8_lifted(ppu_context* ctx);
-void func_00B408A8(ppu_context* ctx) { tm_step_note(ctx); func_00B408A8_lifted(ctx); tm_step_post(ctx); }
+extern "C" void tm_solver_step(int begins);      /* tm_solver.cpp: a step that never ends is ended */
+void func_00B408A8(ppu_context* ctx) { tm_step_note(ctx); tm_solver_step(1); func_00B408A8_lifted(ctx); tm_solver_step(0); tm_step_post(ctx); }
 
 /* FIOS memory (2026-12-21, the 1.06 crash: abort() in free() from FIOS's Deallocate, twice in 30 min on Times Square,
  * each right after the same voice-over stream was opened twice). FIOS allocates through 0x00768B44 (size, align,
@@ -2184,11 +2187,13 @@ static void tm_flush_frame_wait(ppu_context* ctx, uint32_t lr)
     if (!tm_flush_in_seg(cellGcm_fifo_walker_offset(), next)) return;
     const TmRsxWait ft_span(ctx, 2);
     static unsigned long long n_wait, n_late, total_us;
-    const auto t0 = std::chrono::steady_clock::now();
+    const auto t0 = std::chrono::steady_clock::now(); auto last = t0; std::chrono::steady_clock::duration ran{};
     bool late = false;
     while (tm_flush_in_seg(cellGcm_fifo_walker_offset(), next)) {
-        const auto el = std::chrono::steady_clock::now() - t0;
-        if (el >= std::chrono::milliseconds(ms)) { late = true; break; }
+        const auto now = std::chrono::steady_clock::now(); const auto el = now - t0;
+        /* The bound counts what this thread was awake for: a PC that slept in the middle of a match has not kept anybody waiting. */
+        ran += std::min<std::chrono::steady_clock::duration>(now - last, std::chrono::milliseconds(100)); last = now;
+        if (ran >= std::chrono::milliseconds(ms)) { late = true; break; }
         /* The walker is usually a fraction of a millisecond from leaving. sleep_for(100 us) is
          * a 1-2 ms sleep on Windows (measured here: 1.9 ms a wait, every frame the walker was
          * behind), so the first 3 ms are spent yielding instead. */
@@ -3465,7 +3470,7 @@ void tm_seg_probe(ppu_context* ctx)
 extern "C" void spurs_job_lean(uint32_t ea_binary, uint32_t data_start);
 extern "C" int spu_workload_dispatch_job(const uint8_t* image, uint32_t image_size,
                                          uint32_t job_ea, uint32_t job_desc_size);
-struct TmJqItem { uint32_t jq, job, size, tag, bin, bin_size; bool sync; uint64_t t_push; bool any_core; /* an Edge job a worker beyond the six can run (tm_edge_private) */ };
+struct TmJqItem { uint32_t jq, job, size, tag, bin, bin_size; bool sync; uint64_t t_push; bool any_core; /* an Edge job a worker beyond the six can run (tm_edge_private) */ uint64_t number; /* the how manyth job pushed: tm_edge_give.h */ };
 /* TM_JQ_SYNCLOG: the last jobs' life (pushed, started, ended, by which worker), for the sync log. */
 struct TmJqRec { uint32_t jq, tag, bin, worker; uint64_t t_push, t_start, t_end; };
 static TmJqRec s_jq_rec[128]; static std::atomic<uint32_t> s_jq_rec_n{0};
@@ -3498,10 +3503,20 @@ static volatile uint32_t s_jq_cur[32];             /* binary each worker is runn
 static std::atomic<int> s_jq_outstanding{0};
 static int s_jq_keep_base_free = 0;   /* set once the workers exist (tm_jq_push) */
 
+/* The ring each worker's Edge job writes into (tm_edge_give.h): the address of its state block, 0 between jobs, and the last segment in use when
+ * the job began. By ring, 0-5 the SPUs' own and 6-13 the private ones: the state block once it was used, and the highest number of a job that wrote
+ * into it (only the one worker that has the ring touches that); by worker: the same before the job it runs now. */
+static std::atomic<uint32_t> s_jq_run_state[32], s_jq_run_seg[32], s_edge_ring_seen[14];
+static uint64_t s_edge_ring_newest[14], s_jq_number /* under s_jq_mx */; static std::atomic<uint64_t> s_jq_run_newest[32];
+static unsigned tm_edge_free_lost(uint32_t hole, uint64_t least, bool* filler);
+extern "C" uint32_t cellGcm_walk_state(FILE* f);
 extern "C" int (*g_gcm_park_hold_hook)(uint32_t park_io, uint32_t put);
+/* The walker has stood at one hole for 50 ms and asks whether to go on waiting (cellGcmSys.c): never in a picture that is on time. */
 static int tm_jq_park_hold(uint32_t, uint32_t)
 {
-    return s_jq_outstanding.load(std::memory_order_relaxed) > 0;
+    if (s_jq_outstanding.load(std::memory_order_relaxed) <= 0) return 0;
+    if (const uint32_t at = cellGcm_walk_state(nullptr)) { bool filler = true; tm_edge_free_lost(at, 0, &filler); return filler; }
+    return 1;
 }
 
 /* Which jobs write the image the RSX is about to copy back from main memory
@@ -3627,6 +3642,11 @@ extern "C" void tm_cpu_spu_thread(int kind);
 static void tm_edge_note(const TmJqItem& it, uint64_t ns);
 static uint32_t tm_edge_private(uint32_t job, int ew, uint32_t spu);
 static int tm_edge_ring_for(const TmJqItem& it, uint32_t spu);
+static uint32_t tm_ring_free(uint32_t state);
+static bool tm_ring_log_on(void);
+static const bool s_edge_give = [] { const char* e = getenv("TM_EDGE_GIVE"); return !e || atoi(e) != 0; }();      /* TM_EDGE_GIVE=0: as before 2026-12-30 */
+static uint32_t tm_ring_state(const TmJqItem& it, int ring, uint32_t wid);
+static void tm_ring_log(const TmJqItem& it, int ring, uint32_t wid, uint32_t used, uint32_t before, uint32_t after, uint64_t ns);
 static std::atomic<int> s_edge_open{0};        /* Edge jobs pushed and not finished */
 /* The four jobs of the occlusion chain (Graphics/Occlusion.cpp), which the game thread waits for one after the other: occluders drawn, their
  * pictures joined, lights asked, boxes asked. They come through the Edge queue but write no ring and no label, so an extra worker may take
@@ -3757,7 +3777,16 @@ TM_JQ_WORKER_FN tm_jq_worker(void* arg)
           bool lrj = false; { std::lock_guard<std::mutex> lk(s_jq_mx); lrj = s_lrlog_jobs.count(it.job) != 0; }
           if (lrj) fprintf(stderr, "[jq-lr] %.3f start job=%08X bin=%08X tag=%u worker=%u\n", tm_lr_ms(), it.job, it.bin, it.tag, (unsigned)wid);
           const int ring = ew >= 0 ? ew : wid < 6 && it.any_core ? tm_edge_ring_for(it, wid) : -1;      /* a spare output ring when the SPU's own is nearly full */
+          const uint32_t rlog = tm_ring_log_on() && it.bin == TM_SPU_BIN_EDGE && it.any_core ? tm_ring_state(it, ring, wid) : 0u;
+          const uint32_t seg0 = rlog ? vm_read32(rlog + 4) : 0u, free0 = rlog ? tm_ring_free(rlog) : 0u;
+          if (it.bin == TM_SPU_BIN_EDGE && s_edge_give) {      /* for tm_edge_free_lost */
+              const int own = ring >= 0 ? 6 + ring : (int)(wid % 6); const uint64_t before = s_edge_ring_newest[own]; if (it.number > before) s_edge_ring_newest[own] = it.number;
+              if (it.any_core) if (const uint32_t st = tm_ring_state(it, ring, wid)) {
+                  s_jq_run_seg[wid % 32].store(vm_read32(st + 4), std::memory_order_relaxed); s_jq_run_newest[wid % 32].store(before, std::memory_order_relaxed);
+                  s_edge_ring_seen[own].store(st, std::memory_order_relaxed); s_jq_run_state[wid % 32].store(st, std::memory_order_release); } }
           if (!sk) ran = spu_workload_dispatch_job(vm_base + it.bin, it.bin_size, ring >= 0 ? tm_edge_private(it.job, ring, wid % 6) : it.job, it.size);
+          s_jq_run_state[wid % 32].store(0, std::memory_order_release);
+          if (rlog) tm_ring_log(it, ring, wid, (vm_read32(rlog + 4) + 42u - seg0) % 42u, free0, tm_ring_free(rlog), tm_now_ns() - j0);
           if (lrj) fprintf(stderr, "[jq-lr] %.3f end   job=%08X bin=%08X tag=%u worker=%u\n", tm_lr_ms(), it.job, it.bin, it.tag, (unsigned)wid); }
         const uint64_t jd = tm_now_ns() - j0;
         s_st_job_ns.fetch_add(jd, std::memory_order_relaxed);
@@ -3868,6 +3897,7 @@ static void tm_jq_enqueue_n(TmJqItem* it, uint32_t n);
  * 12 threads had 166 a frame, two frames under way), then all six stood waiting for a segment, the title waited for a job behind them
  * and put never moved: a match that stands still for good (six of eight reports of 2026-12-23). So a job is cut only while half of all
  * segments stay free for the title's own jobs. (TM_EDGE_ROOM=<segments kept>, default 126; 0 = as before.) */
+static bool s_ew_live = false;                     /* the number of extra Edge workers may change in a running game (tests: tm_edge_extra_setup) */
 static uint32_t s_edge_rings = 0;                  /* the title's array of ring states, one per SPU (tm_edge_split) */
 static uint32_t tm_ring_free(uint32_t state)       /* {base, segment, label index, label address}: a job waits while the label is segment + 1 */
 {
@@ -3891,7 +3921,7 @@ static bool tm_edge_split(const TmJqItem& it)
     { static const char* f = (const char*)-1; static int live = 1; static uint32_t last = 0; if (f == (const char*)-1) f = getenv("LD_EVIL_HD_SWITCH");
       if (f) { const uint32_t fl = cellGcm_flip_request_count();
           if (fl - last >= 30u) { last = fl; char b[256] = {0}; if (FILE* fp = fopen(f, "rb")) { fread(b, 1, sizeof b - 1, fp); fclose(fp); }
-              { const char* x = strstr(b, "ew="); if (x) { const int nx = atoi(x + 3); if (nx != s_ew_active.load() && nx >= 0 && nx <= 8) { s_ew_active.store(nx); fprintf(stderr, "[edge-extra] %d at flip %u\n", nx, fl); } } }
+              { const char* x = s_ew_live ? strstr(b, "ew=") : nullptr; if (x) { const int nx = atoi(x + 3); if (nx != s_ew_active.load() && nx >= 0 && nx <= 8) { s_ew_active.store(nx); fprintf(stderr, "[edge-extra] %d at flip %u\n", nx, fl); } } }
               const char* q = strstr(b, "edge="); const int v = q ? q[5] != '0' : live; if (v != live) { live = v; fprintf(stderr, "[edge-split] switched %s at flip %u\n", v ? "ON" : "OFF", fl); } }
           if (!live) return false; } }
     if (s_es_mode == 0 || (s_es_mode == 2 && !tm_ab_phase())) return false;
@@ -3977,6 +4007,7 @@ extern "C" void tm_jq_stuck_dump(void)
     for (auto& kv : s_jq_running) if (kv.second > 0) fprintf(stderr, "[stuck] running on jq=%08X: %d\n", kv.first, kv.second);
     fprintf(stderr, "[stuck] ring labels:"); for (uint32_t i = 0; i < 14; i++) fprintf(stderr, " %08X", vm_read32(0x20000800u + 16u * i));
     if (s_edge_rings) { fprintf(stderr, "; free segments:"); for (uint32_t i = 0; i < 6; i++) fprintf(stderr, " %u", tm_ring_free(s_edge_rings + 16u * i)); }
+    if (s_edge_rings) { fprintf(stderr, "; private:"); for (uint32_t i = 0; i < EW_MAX; i++) fprintf(stderr, " %u", tm_ring_free(EW_EA + EW_STEP * i + EW_PRIV + 0x800u)); }
     fprintf(stderr, "; %d Edge jobs open\n", s_edge_open.load()); fflush(stderr);
 }
 /* The private rings that no extra worker has are the six SPU workers' spares: a worker whose own ring has fewer than three free segments
@@ -3991,6 +4022,57 @@ static int tm_edge_ring_for(const TmJqItem& it, uint32_t spu)
     const unsigned long long k = s_es_spare.fetch_add(1, std::memory_order_relaxed) + 1; if (!(k & (k - 1))) fprintf(stderr, "[edge-split] %llu jobs on a spare output ring (worker %u)\n", k, spu);
     return slot;
 }
+/* TM_EDGE_RING_LOG=1 (tests): how full the output rings get, a line every 600 pictures. */
+static bool tm_ring_log_on(void) { static const bool on = [] { const char* e = getenv("TM_EDGE_RING_LOG"); return e && atoi(e) != 0; }(); return on; }
+static uint32_t tm_ring_state(const TmJqItem& it, int ring, uint32_t wid)
+{
+    if (ring >= 0) return EW_EA + EW_STEP * (uint32_t)ring + EW_PRIV + 0x800u;
+    const uint32_t rings = vm_read32(vm_read32(it.job + 60) + 0x24C); return rings < 0x10000u || (rings & 15u) ? 0u : rings + 16u * (wid % 6u);
+}
+/* Rings that hold only what nobody can read any more are given back (tm_edge_give.h), so that a lost picture stays one lost picture.
+ *   hole != 0: the walker stands there. *filler = false when nothing will ever fill it: it lies inside a ring no job is running on.
+ *   hole == 0: the walker has read everything and the title has waited for its jobs for `least`.
+ * Under no lock; the walker's thread and the title's main thread, both only after a wait. */
+static unsigned tm_edge_free_lost(uint32_t hole, uint64_t least, bool* filler)
+{
+    if (!s_edge_give) return 0;
+    static const uint32_t hold = [] { const char* e = getenv("TM_EDGE_TEST_HOLD"); const int h = e ? atoi(e) : 0; return h > 0 && h <= 39 ? (uint32_t)h : 0u; }();      /* tests: the walker's labels stand that much lower (rsx_commands.c) */
+    struct { static bool label(uint32_t a) { return hold && a >= tm_edge_give::LABELS && a < tm_edge_give::LABELS_END; }
+             static uint32_t r32(uint32_t a) { return label(a) ? (vm_read32(a) + hold) % 42u : vm_read32(a); }
+             static void w32(uint32_t a, uint32_t v) { vm_write32(a, label(a) ? (v + 42u - hold) % 42u : v); } } m;
+    std::lock_guard<std::mutex> lk(s_jq_mx);
+    tm_edge_give::Running run[32]; const tm_edge_give::Running* in = nullptr; uint64_t number = 0; unsigned open = 0, k = 0, inner = 0; const uint64_t now = tm_now_ns();
+    auto hole_of = [](const TmJqItem& q) { uint32_t w, n, h; return q.bin == TM_SPU_BIN_EDGE && tm_edge_fields(q.job, w, n, h) ? vm_read32(w + 12) : 0u; };
+    for (int w = 0; w < 32; w++) {
+        run[w] = { s_jq_run_bin[w] == TM_SPU_BIN_EDGE ? s_jq_run_state[w].load(std::memory_order_acquire) : 0u, s_jq_run_seg[w].load(std::memory_order_relaxed), s_jq_run_it[w].number, s_jq_run_newest[w].load(std::memory_order_relaxed), s_jq_run_t[w] };
+        if (run[w].state) { open++; if (hole && hole_of(s_jq_run_it[w]) == hole) number = run[w].number; }
+    }
+    if (hole && !number) for (const TmJqItem& q : s_jq_q) if (hole_of(q) == hole) { number = q.number; break; }
+    if (hole && !number) {
+        for (auto& s : s_edge_ring_seen) { const uint32_t st = s.load(std::memory_order_relaxed); if (!tm_edge_give::inside(m, st, hole)) continue;
+            /* The end of a segment: only the job that writes into this ring puts the way on there. Another one by now: nobody will. */
+            const tm_edge_give::Running* j = nullptr; for (const auto& r : run) if (r.state == st) j = &r;
+            static uint32_t at = 0; static uint64_t by = 0;
+            if (!j || (filler && at == hole && by != j->number)) { if (filler) { *filler = false; at = 0; } return 0; }
+            if (filler) { at = hole; by = j->number; }
+            inner = tm_edge_give::in_ring(m, *j, hole); number = j->number; in = j; break; }
+        if (!number && !least) return 0;           /* a hole whose job is not pushed yet: the title does that next, unless it waits (least) */
+    }
+    k = number ? tm_edge_give::at_hole(m, run, 32, number, in) + inner : tm_edge_give::nothing_left(m, run, 32, now, least);
+    if (k) { static unsigned long long n = 0; const unsigned long long was = n; n += k;
+        if (was < 16 || (was ^ n) > was) fprintf(stderr, "[edge-ring] %u of the %u rings in use held only what the walker had passed: given back (%s %08X, put %08X; %llu so far)\n", k, open,
+                in ? "it stands inside a ring" : number ? "it waits at the hole" : "it has read everything, last hole", hole, vm_read32(GCM_CONTROL_EA + 0), n); }
+    return k;
+}
+static void tm_ring_log(const TmJqItem& it, int ring, uint32_t wid, uint32_t used, uint32_t before, uint32_t after, uint64_t ns)
+{
+    static std::mutex mx; static unsigned jobs = 0, most = 0, low_own = 42, low_priv = 42, spare = 0, slow = 0, open = 0; static uint32_t at = 0; std::lock_guard<std::mutex> lk(mx);
+    jobs++; if (used > most) most = used; const unsigned low = before < after ? before : after; unsigned& l = ring >= 0 ? low_priv : low_own; if (low < l) l = low;
+    if (ring >= 0 && wid < 6) spare++; if (ns > 50000000u) slow++; const int o = s_edge_open.load(std::memory_order_relaxed); if (o > (int)open) open = (unsigned)o; (void)it;
+    const uint32_t f = cellGcm_flip_request_count(); if (f - at < 600u) return; at = f;
+    fprintf(stderr, "[edge-ring] flip %u: %u jobs, most segments in one %u, lowest free: SPU rings %u, private rings %u; %u jobs on spares, %u longer than 50 ms, %u open at most\n", f, jobs, most, low_own, low_priv, spare, slow, open);
+    jobs = most = spare = slow = open = 0; low_own = low_priv = 42;
+}
 /* Under no lock, before the workers start. */
 static int tm_edge_extra_setup(void)
 {
@@ -3998,7 +4080,10 @@ static int tm_edge_extra_setup(void)
     int n = e ? atoi(e) : hc >= 20 ? 4 : hc >= 16 ? 2 : 0;
     if (n < 0) n = 0; if (n > (int)EW_MAX) n = (int)EW_MAX;
     s_ew_active.store(n, std::memory_order_relaxed);
-    const bool tool = getenv("LD_EVIL_HD_SWITCH") != nullptr;             /* the test tool changes the number in a running game */
+    /* The test tool changes the number in a running game, if its file says ew= from the start. Any other test copy has the rings a player has. */
+    const bool tool = [] { const char* f = getenv("LD_EVIL_HD_SWITCH"); char b[256] = {0}; if (!f) return false;
+        if (FILE* fp = fopen(f, "rb")) { fread(b, 1, sizeof b - 1, fp); fclose(fp); } return strstr(b, "ew=") != nullptr; }();
+    s_ew_live = tool;
     const char* sp = getenv("TM_EDGE_SPARE"); const int made = tool || !(sp && sp[0] == '0') ? (int)EW_MAX : n;      /* the rings beyond n: spares (tm_edge_ring_for) */
     if (!made) return 0;
     if (cellGcmMapEaIoAddress(EW_EA, EW_IO, (EW_STEP * (uint32_t)made + 0xFFFFFu) & ~0xFFFFFu) != 0) { s_ew_active.store(0); fprintf(stderr, "[edge-extra] no IO mapping: off\n"); return 0; }
@@ -4021,7 +4106,7 @@ static void tm_jq_enqueue_n(TmJqItem* it, uint32_t n)
       s_jq_pending[((uint64_t)it[0].jq << 32) | it[0].tag] += (int)n;
       if (it[0].bin == TM_SPU_BIN_EDGE) s_edge_open.fetch_add((int)n, std::memory_order_relaxed);
       const uint64_t t = tm_now_ns(); const bool edge = it[0].bin == TM_SPU_BIN_EDGE, any = edge && tm_edge_any_core(it[0].job);
-      for (uint32_t i = 0; i < n; i++) { it[i].t_push = t; it[i].any_core = any; if (it[i].jq == TM_JQ_PAINT_BESIDE) s_jq_q.push_front(it[i]); else s_jq_q.push_back(it[i]); }      /* paint before what waits: one job of 1 ms, in a queue of its own; behind the others a car goes about in the wrong colours for so much longer */
+      for (uint32_t i = 0; i < n; i++) { it[i].t_push = t; it[i].any_core = any; it[i].number = ++s_jq_number; if (it[i].jq == TM_JQ_PAINT_BESIDE) s_jq_q.push_front(it[i]); else s_jq_q.push_back(it[i]); }      /* paint before what waits: one job of 1 ms, in a queue of its own; behind the others a car goes about in the wrong colours for so much longer */
       if (n == 1 || !s_jq_one_wake) tm_jq_wake_for((TM_JQ_EDGE && it[0].jq == TM_JQ_EDGE) || edge);
       else for (int k = 0; k < (int)n && k < s_jq_idle; k++) s_jq_cv.notify_one();
       if (any && s_jq_idle_e > 0 && s_ew_active.load(std::memory_order_relaxed) > 0 && (n > 1 || s_jq_idle == 0)) {
@@ -4440,6 +4525,14 @@ static void tm_jq_port_try_sync(ppu_context* ctx)
                 if (tm_now_ns() >= deadline) break;
                 _mm_pause();
             }
+            /* Half a second without one job ending and with the walker where it was: at the end of what it was given, or at a hole. Then no segment
+             * comes free any more, and the title waits here for good. */
+            static thread_local uint64_t t0, seq0; static thread_local uint32_t at0;
+            const uint64_t t = tm_now_ns(), q = s_jq_done_seq.load(std::memory_order_acquire); const uint32_t at = cellGcm_fifo_walker_offset();
+            if (!t0 || q != seq0 || at != at0) { t0 = t; seq0 = q; at0 = at; }
+            else if (t - t0 >= 500000000ull) { const uint32_t hole = cellGcm_walk_state(nullptr);
+                if (hole || at == vm_read32(GCM_CONTROL_EA + 0)) tm_edge_free_lost(hole, 500000000ull, nullptr);
+                t0 = t; }
         }
         return;
     }

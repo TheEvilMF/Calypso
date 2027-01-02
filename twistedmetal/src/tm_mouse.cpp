@@ -136,6 +136,7 @@ int port_drives(u32 port)
     const Seat& s = s_seat[port & 3]; return PAD_DRIVE_CAR | (s.flies ? PAD_DRIVE_FLIES : 0) | (s.rides ? PAD_DRIVE_RIDES : 0) | (s.aims ? PAD_DRIVE_AIMS : 0);      /* what the sticks are for then (cellPad.c, pad_sticks_free) */
 }
 int a_view(u32 port) { return (s_views >> port) & 1; }
+int a_seat(u32 port) { return port < 4 && (s_seat[port].here || s_seat[port].turret); }
 
 /* Reaper steers while his chainsaw is on the road. The title lights it by a wheelie: the left stick at least .86 of its way back (0.8 behind the dead zone of .289), and it steers with what the same stick has
  * to the side, dead zone off and squared twice. A round stick has .51 left to the side then, which is 1 % of the steering: he could drag the saw or steer (measured: our notes; the
@@ -355,6 +356,6 @@ void tm_mouse_install(void)
 {
     const char* e = getenv("TM_KEYS"); if (e && e[0] == '0') return;      /* 0 = the plain keyboard map of before, Esc ends the program */
     cellPad_driving_hook = driving; cellPad_skip_hook = skips; cellPad_action_hook = action; cellPad_rear_hook = rear; rsx_d3d12_msg_hook = on_msg;
-    cellPad_port_drives_hook = port_drives; cellPad_match_hook = a_match; cellPad_view_hook = a_view; cellPad_lost_hook = a_lost;
+    cellPad_port_drives_hook = port_drives; cellPad_match_hook = a_match; cellPad_view_hook = a_view; cellPad_seat_hook = a_seat; cellPad_lost_hook = a_lost;
     if (const char* s = tm_test_env("TM_SAW_STICK")) g_tm_saw_stick = atoi(s); cellPad_left_stick_hook = a_left_stick;
 }

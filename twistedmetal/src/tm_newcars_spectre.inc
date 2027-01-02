@@ -21,15 +21,15 @@ constexpr V3 SPE_ICE{ .32f, .74f, 1.7f };      /* the light of all of it */
 constexpr float SPE_FROZEN = 1.5f /* so long frost lies on a car */, SPE_DARK = 1 /* and his lamps are out */, SPE_RIP = .9f /* a ghost that is torn out of somebody goes along so long */, SPE_PILLAR = 1.35f /* the column of cold light where a ghost comes down */, SPE_TALL = 115 /* its height */,
                 SPE_WATCH_IN = .5f, SPE_WATCH_FROM = -.1f /* the view goes to him who is hit: so long after the ghost has left his roof .. */, SPE_WATCH_TO = .9f /* .. until then: the ghost comes down at .7 */, SPE_WATCH_OUT = .5f /* 1.5 s in all */;
 
-/* Frost, snow, a burning lamp, shards of ice: rows of the program's particle tables that nobody uses (74 to 77: wishes_ground.md). */
-constexpr uint32_t SPE_FROST = 0x74, SPE_SNOW = 0x75, SPE_GLINT = 0x76, SPE_SHARDS = 0x77;
+/* Frost, snow, a burning lamp, shards of ice: particles of our own (LOOK_OURS). */
+constexpr uint32_t SPE_FROST = LOOK_OURS + 12, SPE_SNOW = LOOK_OURS + 13, SPE_GLINT = LOOK_OURS + 14, SPE_SHARDS = LOOK_OURS + 15;
 constexpr Look SPE_LOOKS[] = {
     { SPE_FROST,  0x51, 0, { 18, 40 }, 1.5f, {  0, 160 }, { .02f, .12f }, .2f,  { .3f, 1.8f }, { 1.5f, 3.2f }, .02f, .055f, .003f, 60, { 0x88C0FF00, 0x88C0FF60, 0x80B8FF54, 0x78B0FF44, 0x70A8FF34, 0x68A0FF24, 0x6098FF14, 0x5890FF00 } },
     { SPE_SNOW,   0x8E, 0, { 10, 24 }, 4,    {  0, 360 }, { .15f, .7f },  .55f, { 1, 4 },      { .06f, .12f }, -1, -1, -1,   255,  { 0xC0E4FFFF, 0xA0D4FFFF, 0x80C0FFFF, 0x68ACFFE0, 0x5498FFC0, 0x4488FF98, 0x3878FF60, 0x2C68FF20 } },
     { SPE_GLINT,  0x0D, 0, {  3,  4 }, .8f,  {  0,   0 }, { 0, 0 },       1,    { 0, .08f },   { 1.1f, 1.5f }, -1, .02f, -1,  255,  { 0xD8F0FFFF, 0xB8E0FFFF, 0x98D0FFFF, 0x80C0FFFF, 0x68B0FFE0, 0x54A0FFB0, 0x4490FF70, 0x3480FF20 } },
     { SPE_SHARDS, 0x8E, 2, { 12, 30 }, 32,   {  0, 360 }, { .7f, 2.6f },  .2f,  { 3, 9 },      { .10f, .28f }, -1, -1, -1,   36 /* they all begin at once: more of it is one white picture */,  { 0xD8F0FFFF, 0xB0DCFFFF, 0x88C4FFFF, 0x6CB0FFF0, 0x549CFFD0, 0x4488FFA0, 0x3478FF60, 0x2868FF20 } } };
 void look_row(const Look& k);
-void spe_looks() { constexpr uint32_t mark = 0xF7CD78u + 0x58u * SPE_GLINT + 8; if (rf(mark) == SPE_LOOKS[2].life[0] && rf(mark + 8) == SPE_LOOKS[2].rate) return; for (const Look& k : SPE_LOOKS) look_row(k); }
+void spe_looks() { constexpr uint32_t mark = look_em(SPE_GLINT) + 8; if (rf(mark) == SPE_LOOKS[2].life[0] && rf(mark + 8) == SPE_LOOKS[2].rate) return; for (const Look& k : SPE_LOOKS) look_row(k); }
 
 enum { SPE_NONE, SPE_HUNTS, SPE_SITS, SPE_FALLS, SPE_THROWN /* a shield does not let it in */, SPE_FADES };
 struct SpeGhost {      /* a ghost of his car */

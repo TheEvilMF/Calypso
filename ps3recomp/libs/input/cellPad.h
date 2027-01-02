@@ -252,6 +252,8 @@ extern int (*cellPad_match_hook)(void);
 /* 1 = the right stick of this port turns a view now (flying, a turret): input.cfg's invert_right_y counts. In a car the stick back is
  * reverse. Without the hook it always counts. */
 extern int (*cellPad_view_hook)(u32 port);
+/* 1 = this port plays in the match (it has a car, or sits in somebody's). */
+extern int (*cellPad_seat_hook)(u32 port);
 /* The title's own last word on the left stick of this port, as it goes to the title (0 to 255, 128 = the middle, 255 = right, back): for a controller, the keys and the mouse alike. Not while a page of
  * the program has the pad. Called with every report, on whatever thread asks for it: no more than a few numbers. */
 extern void (*cellPad_left_stick_hook)(u32 port, u8* x, u8* y);

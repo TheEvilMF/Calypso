@@ -77,38 +77,38 @@ constexpr TmNewCarRows ROWS[] = {
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 906 Mr. Slam, lender 910 */
-    /* health, recharge, size of the people */ 240, 36, 0.8f,   /* size when ramming, turbo use, hack time */ 4, 0.8f, 1.3f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 240, 36, 0.919f,   /* size when ramming, turbo use, hack time */ 4, 0.8f, 1.3f,   /* explosion: size, strength, reach */
      { 5, 4, 14, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
      { 6500, 112, 1.4f, 0.0045f, 2, O, O, 0.014f,
        70, O, O, 0, 140, 1.8f, 0.02f, 1.9f },
     /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
-     { -4.2f, 5.375f, -0.129f, 2.8f, -4.2f, -5.375f, -0.129f, 2.8f, 4.2f, 5.375f, -0.129f, 2.8f,
-       4.2f, -5.375f, -0.129f, 2.8f, 0.8f, 0.8f, 0.8f, 0.8f, 0, 0, 0, 0,
+     { -4.823f, 6.173f, 0.371f, 3.216f, -4.823f, -6.173f, 0.371f, 3.216f, 4.823f, 6.173f, 0.371f, 3.216f,
+       4.823f, -6.173f, 0.371f, 3.216f, 0.919f, 0.919f, 0.919f, 0.919f, 0, 0, 0, 0,
        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
     /* corners the car feels walls with */
-     { -3.2f, 12.4f, 0, 0, -3.2f, -8.7f, 0, 0,
-       3.2f, 12.4f, 0, 0, 3.2f, -8.7f, 0, 0 },
+     { -3.675f, 14.241f, 0, 0, -3.675f, -9.991f, 0, 0,
+       3.675f, 14.241f, 0, 0, 3.675f, -9.991f, 0, 0 },
     /* views: what it looks at | where it stands; the first = the driver's eyes */
-     { -0.8f, 1.42f, 6.38f, -1.1f, -0.98f, 6.58f, 0, 0, 6, 0, -24, 13.5f,
-       0, 0, 6, 0, -36, 15.5f, 0, 3, 1, 0, -78, 22.8f,
+     { -0.919f, 1.631f, 7.847f, -1.263f, -1.125f, 8.076f, 0, 0, 7.41f, 0, -27.562f, 16.023f,
+       0, 0, 7.41f, 0, -41.344f, 18.32f, 0, 3.445f, 1.668f, 0, -89.578f, 26.704f,
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },
   { /* 928 Minion, lender 910 */
-    /* health, recharge, size of the people */ 310, 32, 1.25f,   /* size when ramming, turbo use, hack time */ 4, 0.7f, 1.4f,   /* explosion: size, strength, reach */
+    /* health, recharge, size of the people */ 310, 32, 1.123f,   /* size when ramming, turbo use, hack time */ 4, 0.7f, 1.4f,   /* explosion: size, strength, reach */
      { 5, 4, 14, 0, 0, 0, 0, 0 },
     /* mass, top speed, turbo x, pull | start, brake, grip, steering | jump, side, roll, height of the picture | springs, weight when ramming, smash, handbrake */
      { 7000, 110, 1.3f, 0.0035f, 2, O, O, 0.0119f,
        70, O, O, 0, 140, 1.9f, 0.02f, 1.67f },
     /* wheels: x, y, z, radius (front left, rear left, front right, rear right); length of the springs */
-     { -6.7f, 12.387f, 2.178f, 5.106f, -6.7f, -12.387f, 2.178f, 5.106f, 6.7f, 12.387f, 2.178f, 5.106f,
-       6.7f, -12.387f, 2.178f, 5.106f, 0.8f, 0.8f, 0.8f, 0.8f, 0, 0, 0, 0,
+     { -6.02f, 11.129f, 1.601f, 4.587f, -6.02f, -11.129f, 1.601f, 4.587f, 6.02f, 11.129f, 1.601f, 4.587f,
+       6.02f, -11.129f, 1.601f, 4.587f, 0.719f, 0.719f, 0.719f, 0.719f, 0, 0, 0, 0,
        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
     /* corners the car feels walls with */
-     { -5.2f, 22.8f, 0, 0, -5.2f, -19.7f, 0, 0,
-       5.2f, 22.8f, 0, 0, 5.2f, -19.7f, 0, 0 },
+     { -4.672f, 20.484f, 0, 0, -4.672f, -17.699f, 0, 0,
+       4.672f, 20.484f, 0, 0, 4.672f, -17.699f, 0, 0 },
     /* views: what it looks at | where it stands; the first = the driver's eyes */
-     { -2.16f, 22, 8.7f, -2.16f, 15.8f, 9.1f, 0, 0, 13.9f, 0, -48, 28.5f,
+     { -1.941f, 19.766f, 7.461f, -1.941f, 14.195f, 7.82f, 0, 0, 13.9f, 0, -48, 28.5f,
        0, 0, 13.9f, 0, -72, 33.5f, 0, 3, 4, 0, -125, 30,
        O, O, O, O, O, O, O, O, O, O, O, O,
        O, O, O, O, O, O, O, O, O, O, O, O } },

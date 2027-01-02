@@ -24,15 +24,15 @@ constexpr float WWD_FAR = 220, WWD_CONE = .3f, WWD_LEAVES = .38f, WWD_HITS = .45
 constexpr int WWD_USES = 8;      /* so many strands, and so many broods, at the same time: 18 cars */
 /* how long the egg flies */ constexpr float wwd_flies(float l) { const float t = .4f + l / 210; return t < .65f ? .65f : t > 1.35f ? 1.35f : t; }
 constexpr uint32_t WWD_REAR = 0xFFF; constexpr float WWD_HOMES = 80 /* feet a second that the egg goes after him while it flies */, WWD_LOBS = .4f, WWD_EGG_FAR = 160, WWD_EGG_AHEAD = 105, WWD_LIES = .5f, WWD_TWITCHES = .15f /* so long it lies there at least */, WWD_RUNS = 4, WWD_RUN = 75, WWD_SEEK = 45, WWD_CLIMB = 1.1f, WWD_GNAW = 6 /* seconds on him */, WWD_BITE = 2 /* all 24, every half second */, WWD_BURST = WWD_BITE * (1.5f / WWD_CLIMB + 10) /* the last blow of all 24: as much as all the bites before it */, WWD_BLOWS = 1.2f /* seconds that it is to be seen */, WWD_HOP = 40;
-/* Silk in the air, bits of thread, the light in one of her eyes: rows of the program's particle tables that nobody uses (81 to 83: wishes_ground.md); 7F24C000..7F24C3FF: the eight lights of each of her, words as in HAND. */
-constexpr uint32_t WWD_SILK = 0x81, WWD_THREADS = 0x82, WWD_GLINT = 0x83, WWD_MEM = 0x7F24C000u; static_assert(SLOTS * 32 <= 0x400);
+/* Silk in the air, bits of thread, the light in one of her eyes: particles of our own (LOOK_OURS); 7F24C000..7F24C3FF: the eight lights of each of her, words as in HAND. */
+constexpr uint32_t WWD_SILK = LOOK_OURS + 16, WWD_THREADS = LOOK_OURS + 17, WWD_GLINT = LOOK_OURS + 18, WWD_MEM = 0x7F24C000u; static_assert(SLOTS * 32 <= 0x400);
 constexpr uint32_t WWD_POINTS = WWD_MEM + 0x600u;      /* ..7F24C6FF: a place for each strand and each brood, their noises follow it (+400..51F: the arms, 18 cars) */ static_assert(2 * WWD_USES * 0x10 <= 0x100);
 constexpr Look WWD_LOOKS[] = {
     { WWD_SILK,    0x51, 2, {  9, 20 }, 6,    { 0, 360 }, { .06f, .42f }, .3f, { .2f, 1.4f }, { 1.1f, 2.4f },  .05f, .06f, .002f, 30, { 0xD8D6D000, 0xD8D6D0A8, 0xD4D2CC96, 0xD0CEC87A, 0xCCCAC45C, 0xC8C6C03E, 0xC4C2BC20, 0xC0BEB800 } },
     { WWD_THREADS, 0x8E, 2, { 12, 34 }, 12,   { 0, 360 }, { .25f, 1.3f }, .3f, { .3f, 2 },    { .05f, .11f },  -1, -1, -1,           90, { 0xF0EEE8FF, 0xE8E6E0F8, 0xE0DED8E8, 0xD8D6D0D0, 0xD0CEC8B0, 0xC8C6C088, 0xC0BEB858, 0xB8B6B020 } },
     { WWD_GLINT,   0x0D, 0, {  3,  4 }, .8f,  { 0,   0 }, { 0, 0 },       1,   { 0, .02f },   { .75f, 1 },     -1, .01f, -1,         255, { 0xF4F8FFFF, 0xE8F2FFFF, 0xDCECFFFF, 0xD0E6FFFF, 0xC4E0FFE0, 0xB8DAFFB0, 0xACD4FF70, 0xA0CEFF20 } } };
 void look_row(const Look& k);
-void wwd_looks() { constexpr uint32_t mark = 0xF7CD78u + 0x58u * WWD_GLINT + 8; if (rf(mark) == WWD_LOOKS[2].life[0] && rf(mark + 8) == WWD_LOOKS[2].rate) return; for (const Look& k : WWD_LOOKS) look_row(k); }
+void wwd_looks() { constexpr uint32_t mark = look_em(WWD_GLINT) + 8; if (rf(mark) == WWD_LOOKS[2].life[0] && rf(mark + 8) == WWD_LOOKS[2].rate) return; for (const Look& k : WWD_LOOKS) look_row(k); }
 constexpr uint32_t WWD_WINCH = 0x1928224u /* heli_mag_raise */, WWD_TEARS = 0x19281D4u /* heli_mag_detach */, WWD_GRABS = 0x19281ACu /* heli_mag_attach */;
 
 struct Wwd { uint32_t v; int said, lit /* of her eyes */; float yaw, turns, up, kick, look, alone; uint32_t prey; float seen, aside, roof; /* the driver's view: how long it has been turned, how far, the ceiling over her */ float watch, swing, room, close, nigh, looks; bool sees; /* the one who is torn into the road: 0..1 it is with him, radians to the right, so far it may turn before a wall is in the way, so much of its distance is free there, the distance now, until it looks again; is he to be seen at all */ } s_wwd[SLOTS];

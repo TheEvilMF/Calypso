@@ -4,6 +4,7 @@
 
 use crate::banned::{Banned, Pc};
 use crate::files::{self, Files, Say};
+use crate::honors::Honors;
 use crate::log::log;
 use crate::names::{self, Names, Print};
 use crate::reports::{Reports, Sender};
@@ -132,6 +133,8 @@ pub struct Player {
     room: Option<Room>,
     paper: Paper,
     waits: bool,                                    // for the list, until he may have it
+    honors: Option<[u8; 16]>,                       // he has asked who has an aura; on which vehicles he wears none
+    honors_at: Option<Instant>,                     // when that counted last
 }
 
 #[derive(Default)]
@@ -142,6 +145,7 @@ pub struct Players {
     pub count: Count,
     pub banned: Banned,
     pub names: Names,
+    pub honors: Honors,
     pub files: Files,
     pub reports: Reports,
     /// For the log, and anybody could cause them as often as he likes.
@@ -204,7 +208,7 @@ impl Player {
 impl Players {
     pub fn new(now: Instant) -> std::io::Result<Self> {
         Ok(Self {
-            out: vec![], count: Count::default(), banned: Banned::default(), names: Names::default(), files: Files::default(), reports: Reports::default(), grumbles: vec![], shut: HashMap::new(), random: Random::open()?, players: HashMap::new(), at: HashMap::new(), kept: HashMap::new(), homes: HashMap::new(),
+            out: vec![], count: Count::default(), banned: Banned::default(), names: Names::default(), honors: Honors::default(), files: Files::default(), reports: Reports::default(), grumbles: vec![], shut: HashMap::new(), random: Random::open()?, players: HashMap::new(), at: HashMap::new(), kept: HashMap::new(), homes: HashMap::new(),
             pipe: Bucket::new(now, PIPE.0, PIPE.1), words: RandomState::new(),
         })
     }
@@ -268,7 +272,7 @@ impl Players {
         let more = if speaks && self.reports.on() { more.u8(1) } else { more };
         self.players.insert(id, Player {
             name, named: who.is_some(), speaks, prints, game, token, from, pcs, came: self.banned.wall(now), lan: None, seen4: None, seen6: None, says: vec![], news: None, met: vec![], vain: vec![],
-            asks: b(160.0, 20.0), asked: b(ASKED.0, ASKED.1), probes: b(16.0, 5.0), looks: b(4.0, 1.0), words: b(5.0, 5.0), room: None, paper, waits: false,
+            asks: b(160.0, 20.0), asked: b(ASKED.0, ASKED.1), probes: b(16.0, 5.0), looks: b(4.0, 1.0), words: b(5.0, 5.0), room: None, paper, waits: false, honors: None, honors_at: None,
         });
         self.count.most = self.count.most.max(self.players.len());
         let four = match from { IpAddr::V4(a) => a, _ => Ipv4Addr::UNSPECIFIED };
@@ -317,6 +321,12 @@ impl Players {
             NAME_ASK => { let (take, name) = (some(b.u8())?, some(b.array())?); self.name(now, me, take == 1, name); Ok(None) }
             FILES_SAY => { let (form, say, proof) = (some(b.u8())?, some(b.array())?, some(b.array())?); if form != 1 { return Err(E_BAD_REQUEST); } self.answer(now, me, &say, &proof)?; Ok(None) }
             LOBBY_LIST => { self.rooms(now, me); Ok(None) }
+            HONOR_ASK => {
+                let (form, off) = (some(b.u8())?, some(b.array())?);
+                let p = self.players.get_mut(&me).filter(|p| p.lan.is_some() && form == 1 && b.0.is_empty()).ok_or(E_BAD_REQUEST)?;
+                if p.honors.replace(off).is_none() { self.out.push(Do::Tell(me, self.honors.list())); }
+                Ok(None)
+            }
             MATCH_REPORT => { self.report(now, me, b.0); Ok(None) }
             #[cfg(test)]
             0x7E => panic!("asked for by a test"),
@@ -354,7 +364,9 @@ impl Players {
         let people = |r: &Room| if r.what.len() == 300 { r.what[298].clamp(1, 18) } else { 1 };
         let mut l: Vec<String> = self.players.values().filter(|p| p.lan.is_some()).map(|p| format!("here {} {} {}\n", p.name, p.came, p.room.as_ref().map_or("-".into(), |r| people(r).to_string()))).collect();
         l.sort();
-        l.concat()
+        let mut w: Vec<String> = self.players.values().filter(|p| p.lan.is_some() && p.named && self.honors.wears(&p.name)).map(|p| format!("wears {}\n", p.name)).collect();
+        w.sort();
+        l.concat() + &w.concat()
     }
 
     /// Who of those that are here is kept out by now. It may find a house or a PC whose others it has passed already: then `Banned::look` asks for another round.
@@ -571,11 +583,12 @@ impl Players {
         // the names that are to change must be there, and nobody gets away from a ban by it
         let find = |s: &Self, n: &str| if s.banned.listed(n) { Err(format!("{n} is banned")) } else { s.names.find(n).map(|i| (i, s.names.name(i).to_string())).ok_or(format!("nobody is called {n}")) };
         match w[..] {
-            ["free", n] => { let (i, n) = find(self, n)?; self.names.free(i); Ok((format!("{n} is free, and his PC a stranger"), vec![n])) }
+            ["free", n] => { let (i, n) = find(self, n)?; self.names.free(i); self.honors.freed(&n); Ok((format!("{n} is free, and his PC a stranger"), vec![n])) }
             ["move", to, from] => {
                 let ((i, to), (k, from)) = (find(self, to)?, find(self, from)?);
                 if i == k { return Err("that is one and the same".into()); }
                 self.names.hand_over(i, k);
+                self.honors.moved(&to, &from);
                 Ok((format!("the PC of {from} is {to} from now on, and {from} is free"), vec![to, from]))
             }
             ["board", n] => { let (i, n) = find(self, n)?; self.names.board(i); Ok((format!("the number of {n}'s board does not count any more"), vec![n])) }
@@ -587,6 +600,17 @@ impl Players {
             }
             _ => Err("not understood".into()),
         }
+    }
+
+    /// Who has an aura and a name in colors: what was ordered by hand, what the wearers say of their vehicles, and the news for all who have asked.
+    fn honors(&mut self, now: Instant) {
+        let (wall, on) = (self.banned.wall(now), self.names.on());
+        let (names, banned) = (&self.names, &self.banned);
+        let find = |n: &str| names.called(n).map(str::to_string);
+        self.honors.look(wall, on, &find, &|n| banned.listed(n));
+        if self.honors.len() > 0 { for p in self.players.values_mut().filter(|p| p.named) { if let Some(off) = p.honors { self.honors.off(now, &p.name, &off, &mut p.honors_at); } } }
+        self.honors.store(now, wall);
+        if let Some(f) = self.honors.news(now, on, &find) { self.out.extend(self.players.iter().filter(|(_, p)| p.honors.is_some()).map(|(id, _)| Do::Tell(*id, f.clone()))); }
     }
 
     /// What his game saw in the match that is over.
@@ -732,6 +756,7 @@ impl Players {
         self.homes.retain(|_, h| { h.vain.fill(now); h.crowd.fill(now); h.vain.left < VAIN.0 || h.crowd.left < CROWD.0 });
         self.shut.retain(|_, s| since(now, s.when) < SHUT);
         self.names(now);
+        self.honors(now);
         self.papers(now);
         let wall = self.banned.wall(now);
         self.reports.tick(now, wall, &self.names);

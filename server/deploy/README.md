@@ -162,6 +162,29 @@ that somebody has.
 by his PC), also when somebody else becomes the host, and forgets it a minute after the room is gone or when it is started
 anew. It is in no file and no log.
 
+
+## Auras and names in colors
+
+A champion can wear a ghost aura on his car, and a name can burn, freeze or drip in everybody's lobby. Both belong to a name
+of the register and so to a PC: names have to be on, and only what the server says counts. The page AURA AND NAMES of
+Calypso Bans does it, or by hand:
+
+    sh honors.sh show                      who has what, who has his aura on now, who is here, who has a name
+    sh honors.sh aura NAME on              and off
+    sh honors.sh name NAME fire            or plain two-colors rainbow ice gold toxic electric ghost blood pulse chrome, and off
+    sh honors.sh name NAME fire 4 FFF0A0 FF8A10 D01800      with a speed (1 to 5, usual 3) and colors of his own
+    sh honors.sh save                      the file, for a copy off the box
+
+The script answers when the server has done it (half a second), and the games of all who are on know it within two seconds,
+also in the middle of a match; they need version 1.1.13. An older game never asks, so it is never told, and plays as
+before. At most 80 names can have one. Somebody who is banned gets none, but one can take away from him. `names.sh free`
+takes them away with the name; with `names.sh move NAME FROM` NAME keeps what he has, or gets what FROM had.
+
+It is in `keep/honors`, text, written like the register: `honors.1` is the one before, `honors.dayN` a copy for each day it
+changed on (30 of them), `honors.broken` one that could not be read. Is none of them there or whole, nobody has an honor,
+the server runs, and the last 200 orders (`etc/honors_orders`) are carried out again. A server before 0.6.0 does not look
+at it: then `show` begins with `honors none`.
+
 ## The right files
 
 `etc/files` says which sums the files of a version have: our program, the game's program, the new cars, the data. The
@@ -242,7 +265,7 @@ could not write into it):
     docker compose up -d --build
 
 The gap is about a second, and the players come back by themselves. The version file is not touched. The first line of
-the log says which server it is (`calypso-server 0.5.0 is listening on port 36100, for version 1.1.0 of the game`).
+the log says which server it is (`calypso-server 0.6.0 is listening on port 36100, for version 1.1.13 of the game`).
 
 An older server does not know all the options in `command` of compose.yml and stops at once: going back means its program
 **and** its compose.yml. So keep both before an update (`cp compose.yml compose.yml.v040`, `docker tag calypso-server:local
@@ -278,6 +301,8 @@ at once it is one a second, and `(... lines left out)` says how many more there 
 | `NAME is a new name (113 names)` | he has just taken it |
 | `the board of NAME has the number of another PC, too` | both are on at once; the one who came later is asked for a name |
 | `names: ...` | what came of an order of names.sh |
+| `honors: ...` | what came of an order of honors.sh, or what had to go with a name |
+| `THE HONORS CANNOT BE WRITTEN` | the disk is full, or `keep` is not 65534's; they count all the same, and it tries again every 10 s |
 | `NAMES ARE OFF, THE REGISTER CANNOT BE USED: ...` | see "Names"; nobody loses his name by it, but look at it now |
 | `THE REGISTER OF NAMES CANNOT BE WRITTEN, SO NOBODY GETS A NEW ONE: ...` | is the disk full, or does `keep` not belong to 65534? |
 | `NAME is not let in: changed exe 3f9a12c4` | his files are changed; the first digits of the sum he has |

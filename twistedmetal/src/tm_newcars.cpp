@@ -27,6 +27,8 @@
 #include <vector>
 #include "tm_eighteen.h"
 #include "tm_newcars.h"
+#include "tm_carsize.h"
+#include "tm_aura.h"
 #include "tm_fullcars.h"
 #include "tm_test_env.h"
 #include "tm_newcars_rows.inc"
@@ -220,6 +222,14 @@ void find_files(bool test)
 }
 
 }   // namespace
+const char* tm_newcars_why(void)      /* for the vehicle page: why some of ours, or all, are not in it; nullptr: all are there */
+{
+    static std::string text; text.clear(); uint32_t all = 0, here = 0; std::string names;
+    for (uint32_t k = 0; k < tm_newcars_n; k++) { const TmNewCar& c = s_cars[k]; if (!c.entry || c.entry->out) continue; all++; if (c.files) { here++; continue; } char name[32] = {}; for (uint32_t i = 0; i < 31u && c.name[i]; i++) name[i] = (char)c.name[i]; names += (names.empty() ? "" : ", ") + std::string(name); }
+    if (here == all) return nullptr;
+    text = here ? "These added vehicles are missing, their files are not whole:\n" + names + "." : std::string("The added vehicles are missing, their files were not found or belong to another version.");
+    text += "\n\nClose Calypso and start the newest Calypso-Setup.exe once more: it puts them back. Your saves, designs and music stay."; return text.c_str();
+}
 bool tm_newcar_file(const std::string& key) { return s_files.count(key) != 0; }      /* the list is made once at the start */
 fs::path tm_newcars_folder(void) { return folder(false); }      /* tm_files.cpp */
 namespace {
@@ -289,6 +299,7 @@ void tm_newcars_frame(void)
     for (uint32_t row = 0; row < 25u; row++) if (tm_newcar_there(900u + row) && vm_read8(0x01220AE0u + row)) vm_write8(0x01220AE0u + row, 0);
     if (s_me || s_bots) test_note();
     tm_newcar_special_frame();
+    tm_aura_frame();      /* tm_aura.cpp: the aura of a tournament's winner */
 }
 
 /* ---- a car is made ---- */
@@ -299,7 +310,7 @@ void func_001DAD9C(ppu_context* ctx)
 {
     const uint32_t mgr = r(ctx, 3), n = r(ctx, 5) & 0xFFu;
     if (n >= TM_DRIVERS) { static int said; if (said++ < 8) { fprintf(stderr, "[newcars] a car for place %u of 0..%u: refused\n", n, TM_DRIVERS - 1); fflush(stderr); } ctx->gpr[3] = 0; return; }      /* it would be built over other memory */
-    tm_fullcars_room();
+    tm_carsize_rows(); tm_fullcars_room();
     const uint32_t want = test_choice(n, r(ctx, 4)), v = vehicle_at(vm_read8(player_at(n) + 0x168u)); const TmNewCar *is = tm_newcar(want), *has = tm_newcar_of(v);
     if (has && vm_read32(v + V_NUMBER) == has->type) vm_write32(v + V_NUMBER, has->lender);      /* 4E9098, 59178 below */
     const uint32_t type = is ? is->lender : want;

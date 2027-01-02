@@ -6,17 +6,25 @@
  * WHO DECIDES. The PC of Mr. Slam's driver: whom the bucket takes, high or under a roof, each new blow, when he lets go, where the crack begins and which way it goes. Every PC works out the rest by its own clock from the
  * message on: where boom and bucket are (tm_newcars_slam_moves.inc, the same table as his clips), so where the car in it hangs, blows, throws, the front of the crack. The PC of the victim takes his points.
  * A copy goes on from blow to blow by itself; a blow it has not reached when the next one is told is made up for, so no points are lost with a message.
+ * HE DRIVES ON (the owner's order of 2027-01-01; until 1.1.12 he rolled at 25 mph at most and stood before every wall and every ramp): gas, brake, turbo and wheels are his driver's the whole time, a computer's too. hold_drive() only takes
+ * back what the lunge has lent him, and lets the two no nearer to a wall than the one in the bucket is long: he slides along it. Everything that is measured between the two grows with his speed, for what comes over the line is late.
  * THE HELD CAR. Its body gets the speed that takes it to its place in the bucket (every PC moves its own copy), so walls, ground and other cars still count. What is SEEN is put exactly into the bucket after the physics and taken
  * back before the next frame's work, so nothing shakes, at any number of pictures and any latency. It is worked out in Mr. Slam's own space: from where it was when it was caught into the bucket within SCOOP.
  * Who is not taken: team mates, wrecks, whoever has his shield up (the teeth slip off; put up later it frees him), who is held already (a skull, a storm, a magnet, another bucket: the lower player number wins),
  * Twister in her own storm, whoever lay in a bucket less than SLAM_LET_BE ago. He is free at once when Mr. Slam dies, freezes, is moved away by the program or is himself taken. */
 #include "tm_newcars_slam_moves.inc"
-constexpr float LUNGE_TIME = .8f, LUNGE_KICK = 66 /* so much faster than he was, feet a second */, LUNGE_HARD = 380, LUNGE_TOP = 250, LUNGE_CATCH = .11f /* the bucket is down */, SCOOP = .22f, HOLD_TOP = 36.7f /* 25 mph with somebody in the bucket */, HOLD_BRAKE = 130,
+constexpr float LUNGE_TIME = .8f, LUNGE_KICK = 66 /* so much faster than he was, feet a second */, LUNGE_HARD = 380, LUNGE_TOP = 250, LUNGE_CATCH = .11f /* the bucket is down */, SCOOP = .22f, SHED = 130 /* so fast goes what the lunge has lent him, when it has caught somebody */, SHED_TO = 36.7f /* never below that */, LAG = .6f /* seconds: what the line and two PCs take, for a distance at his speed */, WALL_OFF = 30 /* out of a wall, feet a second */, ON_ROOF = .35f,
                 SLAM_DMG = 15, FLING_DMG = 25, FLING_FAST = 74, FLING_UP = 24, BY_DMG = 8, BY_REACH = 14 /* 10 ft, and half a car */, MISS_DMG = 10, MISS_REACH = 12, KICKED_BACK = 26, SLAM_LET_BE = 3, SLAM_LOST = 45, NEAR = 80 /* whose view shakes */,
                 CRACK_STEP = 7.5f, CRACK_WIDE = 12, CRACK_DMG[2] = { 45, 30 } /* near, far */, CRACK_HIGH[2] = { 13, 19 } /* they fly so high */, CRACK_STAYS = 17;
+constexpr uint32_t WALL_N = 0x50;      /* in the ray's result, beside the place: which way the wall looks */
 constexpr float BEAT_DMG[3] = { 17, 17, 16 };
 constexpr uint32_t SLAM_START = 0x1928AE4u /* tank_car_slam_launch_start */, HYDRAULICS = 0x1928A94u /* tank_car_slam_power_up_lp */, WIND_UP = 0x1928A6Cu /* tank_car_crush_power_up */, CRUSH_BANG = 0x1928B0Cu /* tank_car_crush_explo */, CAR_HARD = 0x1927B40u /* v_impact_car_h */;
-constexpr V3 BOOM_PIN{ 0, 4, 2.95f }, BUCKET_PIN{ 0, 9.2f, -1.35f }, TEETH{ 0, 13, -3.33f }; constexpr float SLAM_ROAD = -3.5f /* under his own middle */, BACK_WALL = 10.35f, PLATE = -2.95f, LIP = 14.2f, HALF_BUCKET = 4.95f;
+/* HIS SIZE (the owner, 2027-01-01: "Mr slam can be 15% bigger"): 1 = the loader of 1.1.12. Places on him in feet as they were drawn once go through sl_big, as Minion's through mn_big; his files went through tests/carsize with the same number, his rows
+ * through our notes. What he reaches BEYOND his teeth, how long, how hard: as before. LONGEST, WIDEST, who is too heavy: the cars he can lift are the same ones. */
+constexpr float SLAM_BIG = 147 / 128.f /* 1.148 */, SLAM_ROAD = -3.5f /* under his own middle */;
+constexpr float sl_height(float z) { return (z - SLAM_ROAD) * SLAM_BIG + SLAM_ROAD; }
+constexpr V3 sl_big(float x, float y, float z) { return { x * SLAM_BIG, y * SLAM_BIG, sl_height(z) }; }
+constexpr V3 BOOM_PIN = sl_big(0, 4, 2.95f), BUCKET_PIN = sl_big(0, 9.2f, -1.35f), TEETH = sl_big(0, 13, -3.33f); constexpr float BACK_WALL = 10.35f * SLAM_BIG, PLATE = sl_height(-2.95f), LIP = 14.2f * SLAM_BIG, HALF_BUCKET = 4.95f * SLAM_BIG;
 constexpr uint32_t HELD_HIGH = 0, HELD_LOW = 1u << 7, HELD_HEAVY = 1u << 8, HELD_MARK = 1u << 9;      /* the word of HOLD: player | blow << 5 | these */
 
 struct Pose { V3 x{ 1, 0, 0 }, y{ 0, 1, 0 }, z{ 0, 0, 1 }, p; };      /* a car: its side, front, up and place */
@@ -75,8 +83,9 @@ bool too_heavy(uint32_t v) { const uint32_t t = rd(v + V_TYPE); return !on_wheel
 struct Grip {      /* what one Mr. Slam does with boom and bucket, and who lies in it */
     int part; float at; bool struck; int blows;                /* the piece of the movement and the time in it; its blow has fallen; so many blows are done */
     uint32_t prey; bool heavy, gone; float since, x; int quarter; float skew; V3 from; Quat turn; Hull hull;      /* gone: he is let go. since the catch; how he lies: off the middle, by which quarter turned, and a little; where he was, in Mr. Slam's space */
-    float road, look, room, flash; V3 was; V3 flash_at; bool shown; uint32_t straight[16], wrote[16];      /* the road before the bucket, against his own; until the next look; how much too near a wall is; the light of a blow; his own place in the last frame; the held car is drawn in the bucket, and where it really is */
+    float road, look, flash; V3 was; V3 flash_at; bool shown; uint32_t straight[16], wrote[16];      /* the road before the bucket, against his own; until the next look; the light of a blow; his own place in the last frame; the held car is drawn in the bucket, and where it really is */
     V3 had, spun; float lost = 0, fly = -1; Pose from_; V3 out;      /* Mr. Slam's own speed and turning a tick ago; how long he has been far from the bucket; since he was thrown (another PC's car, < 0: no), from where and how fast: his picture flies on from the bucket until his own PC's word is here */
+    float want /* the road before the bucket as last looked at; road follows it */, tipped /* so long on his roof */, bang /* until the next knock against a wall is heard */; bool shed /* the lunge's speed is gone */, hung /* one too heavy to lift goes as fast as he does: from then on the hook alone holds the two together, and they do not push each other */;
     float start; uint32_t slipped; int crack; };      /* how fast he was; whose shield has turned the teeth away, by player; the crack of this use */
 int s_grips; Grip s_grip[SLOTS]; double s_slam_had[32];
 rsx_blow s_blows[12]; int s_nblows; bool s_quake /* the renderer draws them */;
@@ -106,7 +115,8 @@ bool on_road(Game& f, uint32_t v) { Ground g; return ground(f, place(v), 9, g) &
 Special* special_of(int slot) { Special& s = s_all[slot]; return s.veh && s.car == SLAM ? &s : nullptr; }
 Pose engine_pose(uint32_t v) { const uint32_t b = rigid(v); return b ? Pose{ rv(b + 0xF0), rv(b + 0x100), rv(b + 0x110), rv(b + 0x120) } : pose_of(v); }      /* where the physics has him NOW: what is drawn is a step older, and a pull measured there swings for ever */
 /* The program has put him somewhere else (a teleporter, a new start): asked of the body, for the picture always hangs in the bucket. He is not dragged back over the map (2026-12-25: 300 ft at 280 ft/s). */
-bool astray(const Special& s) { const Grip& g = grip(s); return g.prey && !g.heavy && g.since > .5f && len(engine_pose(g.prey).p - outof(pose_of(s.veh), lies(g, g.at)).p) > SLAM_LOST; }
+float far_off(const Special& s) { return SLAM_LOST + LAG * len(speed(s.veh)); }      /* farther than that is no lag */
+bool astray(const Special& s) { const Grip& g = grip(s); return g.prey && !g.heavy && g.since > .5f && len(engine_pose(g.prey).p - outof(pose_of(s.veh), lies(g, g.at)).p) > far_off(s); }
 /* Two Mr. Slams on two PCs take each other before they know of it: the higher player number lets go. Without this both did, and both specials were gone. */
 bool outbid(const Special& s) { const Grip& g = grip(s); const Special* q = g.prey ? find(g.prey) : nullptr; return q && q->car == SLAM && q->st == S_HOLD && !q->over && player(q->veh) < player(s.veh) && grip(*q).prey == s.veh && !grip(*q).gone && !grip(*q).heavy && alive(q->veh); }
 bool grips(const Special& s) { const Grip& g = grip(s); return s.car == SLAM && s.st == S_HOLD && !s.over && g.prey && !g.gone && !g.heavy && alive(s.veh) && alive(g.prey) && rf(g.prey + V_SHIELD) <= 0 && !outbid(s) && !astray(s); }
@@ -136,7 +146,7 @@ void quake(Game& f, V3 at, V3 up_, V3 way, float how, uint32_t seed)
 }
 /* Where a blow falls: the road under the teeth. */
 bool under_teeth(Game& f, const Special& s, V3& at, V3& up_)
-{ const Pose me = pose_of(s.veh); Pose l; l.p = V3{ 0, 14.2f, 0 }; const V3 p = outof(me, l).p; Ground q; up_ = { 0, 0, 1 }; if (!ground(f, p, 14, q)) { at = p + V3{ 0, 0, SLAM_ROAD }; return false; } at = { p.x, p.y, q.z }; const V3 n = up(s.veh); if (n.z > .7f) up_ = n; return true; }
+{ const Pose me = pose_of(s.veh); Pose l; l.p = V3{ 0, LIP, 0 }; const V3 p = outof(me, l).p; Ground q; up_ = { 0, 0, 1 }; if (!ground(f, p, 14, q)) { at = p + V3{ 0, 0, SLAM_ROAD }; return false; } at = { p.x, p.y, q.z }; const V3 n = up(s.veh); if (n.z > .7f) up_ = n; return true; }
 void hop(Game& f, uint32_t v, float up_, float nose) { if (own(v)) speeds(f, v, speed(v) + V3{ 0, 0, up_ }, turning(v) + side(v) * nose); }      /* nose < 0: his rear wheels leave the road */
 bool open_way(Game& f, uint32_t a, uint32_t b) { return free_line(f, place(a) + V3{ 0, 0, 4 }, place(b) + V3{ 0, 0, 2.5f }) || free_line(f, place(a) + V3{ 0, 0, 7 }, place(b) + V3{ 0, 0, 5 }); }      /* no wall between them; a kerb or a parked car does not count */
 /* Everybody else near a blow. */
@@ -161,7 +171,7 @@ void strike(Game& f, Special& s, int n, bool late)      /* late: made up for, it
         if (!there) return; const V3 at = outof(pose_of(s.veh), { {}, {}, {}, on_bucket(g, PART[g.part].hit, TEETH) }).p; hurt(f, s.veh, v, T_WIND, BEAT_DMG[n], at); if (late) return;
         if (V3 a, b; under_teeth(f, s, a, b)) quake(f, a, b, front(s.veh), .45f + .1f * (float)n, seed_of(s, n));      /* what stands on the road presses it in */
         puff(f, 0x14, at, 2.2f); puff(f, 0x12, at, 1.2f); puff(f, 0x15, at, 1.5f); puff(f, 0x51, at - V3{ 0, 0, 3 }, 1); flash(g, at, .8f); blow_sounds(f, s, n, at); near_shake(f, at, .7f); hop(f, s.veh, 5, -.7f); rumble(f, v); shake(f, v, .9f);
-        if (rf(v + V_SHIELD) <= 0 && on_wheels(v)) { const V3 u = speed(v); move(f, v, V3{ u.x * .45f, u.y * .45f, u.z - 6 }, turning(v) * .5f); } return; }
+        if (rf(v + V_SHIELD) <= 0 && on_wheels(v)) { const V3 u = speed(v), w = speed(s.veh); move(f, v, V3{ w.x + (u.x - w.x) * .45f, w.y + (u.y - w.y) * .45f, u.z - 6 }, turning(v) * .5f); } return; }
     if (late) { if (v && alive(v)) hurt(f, s.veh, v, T_WIND, SLAM_DMG, place(s.veh)); return; }
     V3 at, up_; const bool road = under_teeth(f, s, at, up_), has = v && grips(s) && slam_of(v) == &s;
     if (road) { quake(f, at, up_, front(s.veh), has ? .75f + .125f * (float)n : .35f, seed_of(s, n)); if (has) blow_sounds(f, s, n, at); else noise_at(f, s.veh, storm_sound(ERUPTS), at, .5f, .3f); flash(g, at, has ? 1.f : .4f); }
@@ -169,13 +179,20 @@ void strike(Game& f, Special& s, int n, bool late)      /* late: made up for, it
     near_shake(f, at, has ? .8f + .15f * (float)n : .3f); hop(f, s.veh, has ? 9.f + 1.5f * (float)n : 4.f, has ? -1.5f - .2f * (float)n : -.6f); if (!has) return;
     hurt(f, s.veh, v, T_WIND, SLAM_DMG, at); shake(f, v, 1.1f); rumble(f, v); puff(f, 0x7E, place(v) + V3{ 0, 0, 1.5f }, 1.3f); puff(f, 0x15, place(v) + V3{ 0, 0, 1 }, 1.4f); if (alive(v) && road) bystanders(f, s, at, v, BY_DMG, BY_REACH);
 }
+/* What he gives the other when he lets go: his speed, but not a knock he got in this very tick (hold_drive() takes such a leap back, later in the tick: one who was freed just then flew off with 1,890 ft/s, 2027-01-01). */
+V3 his_speed(const Special& s, const Grip& g)
+{
+    V3 u = speed(s.veh); const float is = std::hypot(u.x, u.y), most = std::min(own(s.veh) ? std::hypot(g.had.x, g.had.y) + 50 : 300.f, 300.f); if (is > most) { const float k = most / is; u.x *= k; u.y *= k; } return u;
+}
 void let_fall(Game& f, Special& s, const char* why, bool fall = true)      /* he is free: what the body really does is seen again from the next frame on */
-{ Grip& g = grip(s); if (!g.prey || g.gone) return; const bool outbid_ = outbid(s); g.gone = true; s_slam_had[player(g.prey) & 31u] = now(); if (fall && !g.heavy && !outbid_ && g.lost <= 0 && alive(g.prey) && g.since < 90) { const V3 u = speed(s.veh), w = speed(g.prey); speeds(f, g.prey, { u.x * .8f, u.y * .8f, lim(w.z, -30, 8) }, turning(g.prey) * .3f); } tell("the bucket of player %u lets player %u go: %s", player(s.veh), player(g.prey), why); }
+{ Grip& g = grip(s); if (!g.prey || g.gone) return; const bool outbid_ = outbid(s); g.gone = true; s_slam_had[player(g.prey) & 31u] = now(); if (fall && !g.heavy && !outbid_ && g.lost <= 0 && alive(g.prey) && g.since < 90) { const V3 u = his_speed(s, g), w = speed(g.prey); speeds(f, g.prey, { u.x * .8f, u.y * .8f, lim(w.z, -30, 8) }, turning(g.prey) * .3f);
+  if (!own(g.prey) && g.fly < 0) { g.fly = 0; g.from_ = held_at(s, g, pose_of(s.veh), g.at, g.since, .25f); g.out = { u.x * .8f, u.y * .8f, lim(w.z, -8, 8) }; } }      /* his PC has him elsewhere by a way of the line: he glides there */
+  tell("the bucket of player %u lets player %u go: %s", player(s.veh), player(g.prey), why); }
 void fling(Game& f, Special& s)
 {
     Grip& g = grip(s); const uint32_t v = g.prey; if (!v || !grips(s) || slam_of(v) != &s) { let_fall(f, s, "nobody there to throw"); return; }
-    V3 y = front(s.veh); y.z = 0; y = unit(y); const V3 a = place(v) + V3{ 0, 0, 1 }, b = a + y * 70 - V3{ 0, 0, 3 }; float fast = FLING_FAST; if (!free_line(f, a, b)) fast = lim((dot(rv(f.local(0) + 0x40u) - a, y) - 13) * 1.35f, 6, FLING_FAST);      /* not into the wall before him */
-    const V3 u = speed(s.veh); const V3 out = V3{ u.x, u.y, 0 } + y * fast + V3{ 0, 0, FLING_UP }; if (!own(v)) { g.fly = 0; g.from_ = held_at(s, g, pose_of(s.veh), g.at, g.since, .25f); g.out = out; } hurt(f, s.veh, v, T_WIND, FLING_DMG, place(s.veh)); let_fall(f, s, "thrown", false);
+    V3 y = front(s.veh); y.z = 0; y = unit(y); const V3 u = his_speed(s, g); const float on = std::max(dot(u, y), 0.f); const V3 a = place(v) + V3{ 0, 0, 1 }, b = a + y * (70 + .6f * on) - V3{ 0, 0, 3 }; float fast = FLING_FAST; if (!free_line(f, a, b)) fast = lim((dot(rv(f.local(0) + 0x40u) - a, y) - 13) * 1.35f - on, 6, FLING_FAST);      /* not into the wall before him; his own speed comes on top */
+    const V3 out = V3{ u.x, u.y, 0 } + y * fast + V3{ 0, 0, FLING_UP }; if (!own(v)) { g.fly = 0; g.from_ = held_at(s, g, pose_of(s.veh), g.at, g.since, .25f); g.out = out; } hurt(f, s.veh, v, T_WIND, FLING_DMG, place(s.veh)); let_fall(f, s, "thrown", false);
     speeds(f, v, out, side(s.veh) * -5.5f + V3{ 0, 0, 1.6f }); burn(f, v, s.veh, 0); lasting(f, s, 3, 0x2C, body(v) + 0x10, { 0, 0, 1 }, .9f); puff(f, 0x14, place(v), 1.8f); puff(f, 0x12, place(v), 1.2f);
     noise(f, s.veh, TOSS, body(v) + 0x40, true); sound(f, s, SLAM_START, true); sound(f, s, SALVO, true); noise(f, s.veh, storm_sound(CLASHES), body(v) + 0x40, true); shake(f, s.veh, .5f); shake(f, v, 1); rumble(f, v); rumble(f, s.veh); hop(f, s.veh, 4, -.8f);
     tell("player %u throws player %u: %.0f %.0f %.0f ft/s", player(s.veh), player(v), out.x, out.y, out.z);
@@ -196,7 +213,7 @@ uint32_t in_the_bucket(Game& f, Special& s)      /* whoever has a good part of h
         if (!enemy(s.veh, v)) return; const Pose l = into(me, pose_of(v)); if (l.p.y < 2 || l.p.y > 60 || std::fabs(l.p.x) > 24) return; const Hull h = hull(v);
         const float ex = std::fabs(l.x.x) * h.half.x + std::fabs(l.y.x) * h.half.y + std::fabs(l.z.x) * h.half.z, ey = std::fabs(l.x.y) * h.half.x + std::fabs(l.y.y) * h.half.y + std::fabs(l.z.y) * h.half.z, ez = std::fabs(l.x.z) * h.half.x + std::fabs(l.y.z) * h.half.y + std::fabs(l.z.z) * h.half.z;
         const V3 c = l.p + l.x * h.mid.x + l.y * h.mid.y + l.z * h.mid.z; const float closing = dot(speed(s.veh) - speed(v), me.y), reach = LIP + 1.2f + lim(closing * .045f, 0, 9);
-        if (std::fabs(c.x) > HALF_BUCKET + ex - 2.4f || c.y - ey > reach || c.y + ey < 7.5f || c.z - ez > 2.2f || c.z + ez < SLAM_ROAD) return;
+        if (std::fabs(c.x) > HALF_BUCKET + ex - 2.4f || c.y - ey > reach || c.y + ey < 7.5f * SLAM_BIG || c.z - ez > sl_height(2.2f) || c.z + ez < SLAM_ROAD) return;
         const float far_ = std::fabs(c.x) + .3f * std::fabs(c.y - ey - LIP); if (far_ < least && !slips(f, s, v)) least = far_, best = v; });
     return best;
 }
@@ -204,13 +221,17 @@ int quarter_of(const Pose& l) { return (int)std::lround(std::atan2(l.y.x, l.y.y)
 void grab_him(Game& f, Special& s, uint32_t v, bool heavy)
 {
     Grip& g = grip(s); g.prey = v; g.heavy = heavy; g.gone = false; g.since = 0; g.had = speed(s.veh); g.spun = turning(s.veh); g.hull = hull(v); const Pose l = into(pose_of(s.veh), pose_of(v)); g.from = l.p; g.turn = quat(l);
-    const float a = std::atan2(l.y.x, l.y.y); g.quarter = quarter_of(l); g.skew = lim(a - 1.570796f * (float)g.quarter, -.16f, .16f); const bool across = g.quarter & 1; g.x = lim(l.p.x, across ? -1.6f : -1.f, across ? 1.6f : 1.f); g.road = 0; g.look = 0;
+    const float a = std::atan2(l.y.x, l.y.y); g.quarter = quarter_of(l); g.skew = lim(a - 1.570796f * (float)g.quarter, -.16f, .16f); const bool across = g.quarter & 1; g.x = lim(l.p.x, across ? -1.6f : -1.f, across ? 1.6f : 1.f); g.road = g.want = 0; g.look = 0; g.shed = g.hung = false; g.tipped = g.bang = 0;
     tell("the bucket of player %u has player %u%s: %.1f %.1f %.1f before him, quarter %d", player(s.veh), player(v), heavy ? " (too heavy to lift)" : "", l.p.x, l.p.y, l.p.z, g.quarter); if (!heavy) pass_by(f);      /* at once: two ticks later the two had touched already, and he got the first push */
 }
 void go_part(Special& s, int part, float at = 0) { Grip& g = grip(s); g.part = part; g.at = at; g.struck = false; }
-bool low_roof(Game& f, const Special& s, const Grip& g)      /* no room to lift him */
+bool low_roof(Game& f, const Special& s, const Grip& g)      /* no room to lift him: here, or where he drives during this blow */
 {
-    const Pose me = pose_of(s.veh); const float need = (g.quarter & 1 ? 23.f : 23.f + 1.1f * (g.hull.half.y - 4)) + 2 * (g.hull.half.z - 1.65f); for (float y : { 7.f, 13.f }) { Pose l; l.p = { 0, y, 4 }; const V3 a = outof(me, l).p; V3 b = a; b.z = me.p.z + SLAM_ROAD + need; if (!free_line(f, a, b)) return true; } return false;
+    const Pose me = pose_of(s.veh); const V3 u = flat(speed(s.veh)); const float need = (g.quarter & 1 ? 23.f : 23.f + 1.1f * (g.hull.half.y - 4)) + 2 * (g.hull.half.z - 1.65f) + 13.3f * (SLAM_BIG - 1);      /* the last: his longer arms, worked out from MOVES */
+    for (int i = 0; i < (len(u) > 8 ? 4 : 1); i++) {
+        const V3 on = u * (.3f * (float)i); float road = me.p.z + SLAM_ROAD; Ground q; if (i && ground(f, me.p + on, 20, q)) road = q.z;
+        for (float y : { 7 * SLAM_BIG, 13 * SLAM_BIG }) { Pose l; l.p = { 0, y, 4 }; V3 a = outof(me, l).p + on; if (i) a.z = road - SLAM_ROAD + 4; V3 b = a; b.z = road + need; if (!free_line(f, a, b)) return true; } }
+    return false;
 }
 void slam_loop(Game& f, Special& s, uint32_t rec) { quiet(f, s); if (rec) { s.loop = noise(f, s.veh, rec, body(s.veh) + 0x40, false); s.humming = true; } }
 /* A blow of HOLD begins: blow 0..2, 3 = the throw. */
@@ -266,24 +287,27 @@ void slams_on(Game& f, float d)
 void unlift(uint32_t v)
 { if (s_grips) for (int i = 0; i < SLOTS; i++) if (Grip& g = s_grip[i]; g.shown && g.prey == v) { g.shown = false; if (const uint32_t o = body(v)) for (uint32_t k = 0; k < 16; k++) wr(o + 0x10 + 4 * k, g.straight[k]); if (g.part < 0) g.prey = 0; } }
 bool in_grip(uint32_t a, uint32_t b)      /* these two bodies: Mr. Slam and the car in his bucket? */
-{ for (int i = 0; i < SLOTS; i++) if (const Grip& g = s_grip[i]; g.prey && !g.heavy && !g.gone && g.part >= 0) if (const Special* s = special_of(i); s && s->st == S_HOLD) { const uint32_t x = rigid(s->veh), y = rigid(g.prey); if ((x == a && y == b) || (x == b && y == a)) return true; } return false; }
+{ for (int i = 0; i < SLOTS; i++) if (const Grip& g = s_grip[i]; g.prey && !g.gone && g.part >= 0 && (!g.heavy || (g.hung && g.part <= P_BEAT_3 && !(g.part == P_BEAT_3 && g.struck)))) if (const Special* s = special_of(i); s && s->st == S_HOLD) { const uint32_t x = rigid(s->veh), y = rigid(g.prey); if ((x == a && y == b) || (x == b && y == a)) return true; } return false; }
 void lift(Game& f, uint32_t v, float d)
 {
     Special* s = slam_of(v); if (!s || d <= 0) return; Grip& g = grip(*s); Pose me = engine_pose(s->veh); me.p = me.p + speed(s->veh) * d;
-    const Pose to = held_at(*s, g, me, g.at + d, g.since + d, 1.1f), is = engine_pose(v); V3 u = (to.p - is.p) * (1 / d), w = spin_to(is, to) * (1 / d); if (const float l = len(u); l > 280) u = u * (280 / l); if (const float l = len(w); l > 25) w = w * (25 / l);
+    const Pose to = held_at(*s, g, me, g.at + d, g.since + d, 1.1f), is = engine_pose(v); V3 u = (to.p - is.p) * (1 / d), w = spin_to(is, to) * (1 / d); if (const V3 with = speed(s->veh), r = u - with; len(r) > 280) u = with + r * (280 / len(r)); if (const float l = len(w); l > 25) w = w * (25 / l);
     if (own(v) && bot(v)) if (const uint32_t pad = rd(v + V_PAD)) { wf(pad + 0x5C, 0); wf(pad + 0x60, 0); wf(pad + 0x68, 1); }
     speeds(f, v, u, w);
 }
 /* One too heavy to lift hangs in the teeth until the third blow: he pulls, and gets away slowly (seen in the game 2026-12-25: a Warthog drove off after the first blow, 17 of 50). Every frame, for whoever's PC moves him. */
-constexpr float HOOKED = 5, HOOK_PULL = 220;      /* ft/s he gets away with while he stands where he belongs, less for every foot he has won; ft/s in a second */
+constexpr float HOOKED = 5, HOOK_PULL = 220, HUNG_PULL = 420, HUNG_REACH = 16, TORN = 45;      /* ft/s he gets away with while he stands where he belongs, less for every foot he has won; ft/s in a second until he goes with him, and then; so far from the teeth he is still pulled; so much slower or faster than he should be: something holds him, the two touch again */
 void hooked(Game& f, uint32_t v, float d)
 {
-    for (int i = 0; i < SLOTS; i++) if (const Grip& g = s_grip[i]; g.prey == v && g.heavy && !g.gone && g.part >= P_BEAT_1 && g.part <= P_BEAT_3 && !(g.part == P_BEAT_3 && g.struck)) if (const Special* s = special_of(i); s && s->st == S_HOLD && !s->over && alive(s->veh) && !shocked(s->veh) && rf(v + V_SHIELD) <= 0 && on_wheels(v)) {
+    for (int i = 0; i < SLOTS; i++) if (Grip& g = s_grip[i]; g.prey == v && g.heavy && !g.gone && g.part >= P_BEAT_1 && g.part <= P_BEAT_3 && !(g.part == P_BEAT_3 && g.struck)) if (const Special* s = special_of(i); s && s->st == S_HOLD && !s->over && alive(s->veh) && !shocked(s->veh) && rf(v + V_SHIELD) <= 0 && on_wheels(v)) {
         const Pose l = into(engine_pose(s->veh), engine_pose(v)); const float ex = std::fabs(l.x.x) * g.hull.half.x + std::fabs(l.y.x) * g.hull.half.y, ey = std::fabs(l.x.y) * g.hull.half.x + std::fabs(l.y.y) * g.hull.half.y;
-        if (l.p.y < 0 || l.p.y > std::max(34.f, 25 + ey) || std::fabs(l.p.x) > std::max(16.f, ex + 4) || std::fabs(l.p.z) > 10) continue; const float aside = l.p.x - lim(l.p.x, std::min(0.f, 9 - ex), std::max(0.f, ex - 9));      /* a long truck may lie off his middle: he is not dragged along his whole length */
-        const Pose me = engine_pose(s->veh); const float gap = l.p.y - ey - 10.5f, by = HOOK_PULL * d; V3 y = me.y, x = me.x; y.z = x.z = 0; y = unit(y); x = unit(x);
-        const V3 u = speed(v), w = speed(s->veh); const float ry = dot(u - w, y), rx = dot(u - w, x), wy = lim(ry, lim(-HOOKED - 3 * gap, -20, 14), lim(HOOKED - 3 * gap, -14, 20)), wx = lim(rx, lim(-HOOKED - 2 * aside, -10, 10), lim(HOOKED - 2 * aside, -10, 10));
-        if (wy == ry && wx == rx) continue; speeds(f, v, u + y * lim(wy - ry, -by, by) + x * lim(wx - rx, -by, by), turning(v)); return; }
+        if (l.p.y < 0 || l.p.y > ey + TEETH.y + HUNG_REACH || std::fabs(l.p.x) > std::max(16.f, ex + 4) || std::fabs(l.p.z) > 10) continue; const float aside = l.p.x - lim(l.p.x, std::min(0.f, 9 - ex), std::max(0.f, ex - 9));      /* a long truck may lie off his middle: he is not dragged along his whole length */
+        /* The teeth stand a foot in him. He may be a little faster than Mr. Slam, never slower where he touches: pressed on the bucket he was a brake (a Darkside from the front, 2 to 15 mph with full gas, 2027-01-01). */
+        const Pose me = engine_pose(s->veh); const float gap = l.p.y - ey - TEETH.y, by = (g.hung ? HUNG_PULL : HOOK_PULL) * d; V3 y = me.y, x = me.x; y.z = x.z = 0; y = unit(y); x = unit(x);
+        const V3 u = speed(v), w = speed(s->veh); const float ry = dot(u - w, y), rx = dot(u - w, x), lo = lim(-6 * gap, -20, 14), wy = lim(ry, lo, std::max(lo, lim(HOOKED - 3 * gap, -14, 20))), wx = lim(rx, lim(-HOOKED - 2 * aside, -10, 10), lim(HOOKED - 2 * aside, -10, 10));
+        if (const float off = std::hypot(wy - ry, wx - rx); g.hung ? off > TORN : off < 8 && gap > -4 && gap < 5) g.hung = !g.hung;
+        V3 turn = turning(v); if (g.hung) turn.z += lim(turning(s->veh).z - turn.z, -9 * d, 9 * d); else if (wy == ry && wx == rx) continue;
+        speeds(f, v, u + y * lim(wy - ry, -by, by) + x * lim(wx - rx, -by, by), turn); return; }
 }
 void lay(Grip& g, const Pose& w, bool take)      /* his picture at this place; take: what stands there now is his body's own */
 {
@@ -296,7 +320,7 @@ void lift_drawn(uint32_t v)
 {
     if (!s_grips) return; Special* s = slam_of(v); const bool him = s;
     if (!s) for (int i = 0; i < SLOTS; i++) if (Grip& g = s_grip[i]; g.prey == v && g.gone && g.fly >= 0 && g.fly < FLY_ON && special_of(i) && alive(v)) {      /* thrown, and driven on another PC: there he is still in the bucket for the time of the way, here he would jump back 7 ft */
-        const Pose is = pose_of(v); const float t = g.fly, q = t / FLY_ON, k = q * q * (3 - 2 * q); const V3 p = g.from_.p + g.out * t - V3{ 0, 0, 64 * t * t }; if (len(p - is.p) > SLAM_LOST) return; lay(g, turned_by(mix(quat(g.from_), quat(is), k), p + (is.p - p) * k), true); return; }
+        const Pose is = pose_of(v); const float t = g.fly, q = t / FLY_ON, k = q * q * (3 - 2 * q); const V3 p = g.from_.p + g.out * t - V3{ 0, 0, std::min(64 * t * t, std::max(g.from_.p.z - is.p.z, 0.f) + .5f * t) }; if (len(p - is.p) > far_off(*special_of(i))) return; lay(g, turned_by(mix(quat(g.from_), quat(is), k), p + (is.p - p) * k), true); return; }
     if (!s) { s = find(v); if (!s || s->car != SLAM || !grips(*s) || slam_of(grip(*s).prey) != s) return; } Grip& g = grip(*s); lay(g, held_at(*s, g, pose_of(s->veh), g.at, g.since, .25f), him);
 }
 /* ---- states ---- */
@@ -332,25 +356,30 @@ bool still_held(Game& f, Special& s)
 {
     Grip& g = grip(s); const uint32_t v = g.prey; if (g.gone) return true; const char* why = nullptr;
     if (!v || !alive(v)) why = "there is nobody any more"; else if (g.lost > .15f) why = "he is somewhere else"; else if (rf(v + V_SHIELD) > 0 && !g.heavy) why = "his shield"; else if (shocked(s.veh)) why = "Mr. Slam is frozen"; else if (lifted(s.veh) || (s_holding && holds(s.veh))) why = "somebody has Mr. Slam"; else if (!g.heavy && g.lost <= 0 && slam_of(v) != &s) why = "another bucket has him";
-    else if (len(place(s.veh) - g.was) > SLAM_LOST) why = "Mr. Slam is somewhere else";
+    else if (g.tipped > ON_ROOF) why = "Mr. Slam lies on his roof"; else if (len(place(s.veh) - g.was) > SLAM_LOST) why = "Mr. Slam is somewhere else";
     if (!why) return true; slam_drops(f, s, why); return false;
 }
-void hold_drive(Game& f, Special& s, float d)      /* he rolls and steers, no faster than 25 mph, and the car before him stays out of walls */
+void hold_drive(Game& f, Special& s, float d)      /* his driver drives; what is looked at is the lunge's speed, a leap, and a wall before the car in the bucket */
 {
-    const uint32_t v = s.veh; Grip& g = grip(s); V3 u = speed(v); bool new_ = false;
+    const uint32_t v = s.veh; Grip& g = grip(s); V3 u = speed(v); bool new_ = false; g.tipped = up(v).z < -.2f ? g.tipped + d : 0; g.bang -= d;
     /* Where the two touch in the very tick of the catch, that contact lives on and counts once more, with the whole pull behind it: he was shot away with 75 to 260 ft/s (4 of 140 holds, 2026-12-25). Such a leap is taken back; a jump upwards is none. */
-    if (const float is = std::hypot(u.x, u.y), had = std::hypot(g.had.x, g.had.y); is > had + (g.since < .3f ? 15 : 50)) { tell("player %u, Mr. Slam: %.0f ft/s at one blow from %.0f, taken back", player(v), is, had); u = g.had; speeds(f, v, u, g.spun); } else g.spun = turning(v);
-    const float fast = std::hypot(u.x, u.y); V3 y = front(v); y.z = 0; y = unit(y);
-    if (g.heavy) {      /* he stays before the one he beats, whoever rolls */
-        if (!g.prey || !alive(g.prey)) return; const Pose l = into(pose_of(v), pose_of(g.prey)); const float gap = l.p.y - std::fabs(l.x.y) * g.hull.half.x - std::fabs(l.y.y) * g.hull.half.y - 10.5f, want = lim(dot(speed(g.prey), y) + lim(gap * 3, -14, 14), -20, HOLD_TOP), have = dot(u, y);
-        u = u + y * lim(want - have, -HOLD_BRAKE * d, HOLD_BRAKE * d); speeds(f, v, u, g.spun); g.had = u; return; }
-    if (fast > HOLD_TOP) { const float k = std::max(HOLD_TOP, std::min(fast, std::hypot(g.had.x, g.had.y)) - HOLD_BRAKE * d) / fast; /* nor does anything push him faster */ u.x *= k; u.y *= k; new_ = true; }
-    if (g.room > 0 && dot(u, y) > -g.room * 3) { const float l = dot(u, y); u = u + y * (lim(-g.room * 3, -14, 0) - l); new_ = true; } if (new_) speeds(f, v, u, g.spun); g.had = u;
+    if (const float is = std::hypot(u.x, u.y), had = std::hypot(g.had.x, g.had.y); is > had + (g.since < .3f ? 15 : 50)) { tell("player %u, Mr. Slam: %.0f ft/s at one blow from %.0f, taken back", player(v), is, had); u = g.had; new_ = true; } else g.spun = turning(v);
+    if (!g.shed) { const float fast = std::hypot(u.x, u.y), to = std::max(SHED_TO, g.start); if (fast <= to) g.shed = true; else { const float k = std::max(to, fast - SHED * d) / fast; u.x *= k; u.y *= k; new_ = true; } }      /* as fast as he was before the lunge */
+    if (g.prey && alive(g.prey) && (!g.heavy || g.hung)) {
+        /* Three lines from before his cab to the far end of the one in the bucket, each tick, as far on as he comes in it. A slope is no wall, nor is what moves. */
+        const Pose me = engine_pose(v); const bool across = g.quarter & 1; float deep = BACK_WALL + 2 * (across ? g.hull.half.x : g.hull.half.y), wide = .8f * (across ? g.hull.half.y : g.hull.half.x), knock = 0; V3 where;
+        if (g.heavy) { const Pose l = into(me, engine_pose(g.prey)); deep = l.p.y + std::fabs(l.x.y) * g.hull.half.x + std::fabs(l.y.y) * g.hull.half.y; wide = .8f * (std::fabs(l.x.x) * g.hull.half.x + std::fabs(l.y.x) * g.hull.half.y); if (deep < BACK_WALL) deep = BACK_WALL; }      /* as he hangs there */
+        for (float x : { 0.f, -wide, wide }) {
+            const float high = BOOM_PIN.z + 1; const V3 a = outof(me, { {}, {}, {}, { 0, BOOM_PIN.y - 1, high } }).p, e = outof(me, { {}, {}, {}, { x, deep, high } }).p, way = e - a; const float l = len(way), on = l + 3 + len(u) * d; if (free_line(f, a, a + way * (on / l)) || vm_read16(f.local(0) + 0x2Au)) continue;
+            V3 n = rv(f.local(0) + WALL_N); const V3 p = rv(f.local(0) + 0x40u); if (dot(n, way) > 0) n = n * -1; if (std::fabs(n.z) > .55f || !std::isfinite(dot(n, n))) continue; n.z = 0; n = unit(n); const float gap = dot(e - p, n), in = -dot(u, n), may = gap > 0 ? gap / d : -lim(-gap * 6, 0, WALL_OFF);
+            if (in <= may) continue; if (in - may > knock) knock = in - std::max(may, 0.f), where = p; u = u + n * (in - may); new_ = true; }
+        if (knock > 22 && g.bang <= 0) { g.bang = .5f; tell("player %u, Mr. Slam, drives the one in his bucket against a wall: %.0f ft/s are gone", player(v), knock); noise_at(f, v, CAR_HARD, where, lim(knock * .012f, .3f, 1), 0); puff(f, 0x15, where, 1.2f); rumble(f, v); rumble(f, g.prey); shake(f, v, lim(knock * .008f, .2f, .8f)); } }
+    if (new_) speeds(f, v, u, g.spun); g.had = u;
 }
 void sl_looks(Game& f, Special& s, float d)
 {
     Grip& g = grip(s); if (g.flash > 0) { lamp(f, s, g.flash_at + V3{ 0, 0, 5 }, V3{ 2.6f, 1.9f, 1.1f } * (g.flash * g.flash), 60); if ((g.flash -= d * 7) <= 0) dark(f, s, 0); }
-    if (s.st == S_LUNGE && g.at > .11f && (s.spark -= d) <= 0) { s.spark = .055f; const float x = (chance() - .5f) * 9; Pose l; l.p = { x, 13.8f, -3.2f }; puff(f, 0x15, outof(pose_of(s.veh), l).p, 1.3f); }
+    if (s.st == S_LUNGE && g.at > .11f && (s.spark -= d) <= 0) { s.spark = .055f; const float x = (chance() - .5f) * 9; Pose l; l.p = sl_big(x, 13.8f, -3.2f); puff(f, 0x15, outof(pose_of(s.veh), l).p, 1.3f); }
 }
 void sl_tick(Game& f, Special& s, float d)
 {
@@ -366,9 +395,9 @@ void sl_tick(Game& f, Special& s, float d)
         g.was = here; return; }
     const Part& p = PART[g.part]; g.at += d; if ((s.wait_ -= d) <= 0 && s.st == S_HOLD && !g.gone) { s.wait_ = .13f; if (!g.struck) rumble(f, v); if (g.prey && !g.struck) rumble(f, g.prey); }
     if (s.st == S_HOLD) {
-        if ((g.look -= d) <= 0 && g.prey && !g.heavy && !g.gone) {      /* the road under the blow, and a wall before the car in the bucket: sixteen times a second */
-            g.look = .06f; const Pose me = pose_of(v); Pose l; l.p = { 0, 14.5f, SLAM_ROAD }; const V3 at = outof(me, l).p; Ground q; const float want = ground(f, at + V3{ 0, 0, 3.5f }, 12, q) ? lim(q.z - at.z, -1, 4) : 0; g.road += (want - g.road) * .5f;
-            const float deep = BACK_WALL + 2 * (g.quarter & 1 ? g.hull.half.x : g.hull.half.y) + 1.5f; l.p = { 0, 3, 4 }; const V3 a = outof(me, l).p; l.p.y = deep; const V3 b = outof(me, l).p; g.room = free_line(f, a, b) || vm_read16(f.local(0) + 0x2Au) ? 0 : lim(len(b - rv(f.local(0) + 0x40u)), 0, 12); }
+        if ((g.look -= d) <= 0 && g.prey && !g.heavy && !g.gone) {      /* the road under the blow, sixteen times a second */
+            g.look = .06f; Pose l; l.p = { 0, LIP + .3f, SLAM_ROAD }; const V3 at = outof(pose_of(v), l).p; Ground q; g.want = ground(f, at + V3{ 0, 0, 3.5f }, 12, q) ? lim(q.z - at.z, -1, 4) : 0; }
+        g.road += (g.want - g.road) * (1 - std::exp(-11 * d));
         if (mine_) { if (!still_held(f, s)) return; if (!g.gone) hold_drive(f, s, d); }
         if (!g.struck && p.hit >= 0 && g.at >= p.hit) { g.struck = true; strike(f, s, g.blows, false); g.blows++; quiet(f, s); if (s.st != S_HOLD) return; }
         if (!g.struck && p.let >= 0 && g.at >= p.let) { g.struck = true; fling(f, s); quiet(f, s); }

@@ -1,6 +1,6 @@
 // Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
 // What the pages Paint, Brush, Wear and Flat share, on top of ui.js: palettes, a palette out of a picture, words for parts, candy with a depth, a new layer at once. Styles: bw.css
-import * as ui from './ui.js'; import { io } from './io.js'; import { pick as indices } from './engine/panels.js'; import { clean, newId } from './engine/doc.js';
+import * as ui from './ui.js'; import { io } from './io.js'; import { pick as indices } from './engine/panels.js'; import { clean, newId } from './engine/doc.js'; import { shares } from './engine/extras.js';
 const { el, put } = ui; if (!document.querySelector('link[data-bw]')) { const l = Object.assign(el('link'), { rel: 'stylesheet', href: new URL('./bw.css', import.meta.url).href }); l.dataset.bw = 1; document.head.append(l); }
 export const svg = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };                    // only for texts of our own
 export const settled = n => n.dispatchEvent(new CustomEvent('settled', { bubbles: true }));
@@ -15,7 +15,9 @@ export function colours(img, n = 6) { const w = 96, k = Math.min(1, w / Math.max
   return M.sort((a, b) => .3 * a[0] + .59 * a[1] + .11 * a[2] - .3 * b[0] - .59 * b[1] - .11 * b[2]).map(hex); }
 // ---- parts of a car in words: ['door'] -> 'Doors', ['front fender:left'] -> 'Left front fender'
 const ONE = { 'side frame': 'window frame', details: 'small parts' }, SAME = new Set(['small parts', 'underside', 'Axel']), big = s => s[0].toUpperCase() + s.slice(1);
-export const sided = (P, name) => P.e.panels.list.filter(p => p.name === name && p.side).length > 1;
+// two sides that can be painted apart. Where the car's sheet has one picture for both (Mr. Slam's wheel centers), they are one thing
+const ONCE = { classic: ['side frame'] };      // Roadkill: seen in the picture, a part of the left one shows the right one's paint
+export const sided = (P, name) => { if (P.e.panels.list.filter(p => p.name === name && p.side).length < 2 || (ONCE[P.e.car.name] || []).includes(name)) return false; const s = shares(P.e), of = (a, b) => (s.get(name + ':' + a) || s).get(name + ':' + b) || 0; return !(of('left', 'right') > .25 || of('right', 'left') > .25); };
 export function partName(P, keys) { const L = P.e.panels.list, I = indices(L, keys), N = [...new Set(I.map(i => L[i].name))]; if (!N.length) return ''; const one = q => { const s = I.filter(i => L[i].name === q).map(i => L[i].side), w = ONE[q] || q; return SAME.has(w) || !s[0] ? w : s.length > 1 ? w + 's' : s[0] + ' ' + w; }; return N.length > 3 ? N.length + ' parts' : big(N.map(one).join(', ')); }
 export const sameParts = (P, a, b) => { const L = P.e.panels.list, x = indices(L, a || []).sort((p, q) => p - q).join(), y = indices(L, b || []).sort((p, q) => p - q).join(); return !!x && x === y; };
 // ---- candy with a depth: .64 is the ball itself; less = paler and softer, more = deeper and sharper.  The layer remembers it as `depth`

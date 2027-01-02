@@ -8,6 +8,8 @@
 //   --uses <uses.txt>: what each texture is for (evilhd_from_files.py), --originals <dir>: where the originals of their normal maps lie
 //   --x4 <dir>: keep the upscaler's pictures there and use them again (for tests of the recipe)
 //   --quiet 1: beside other work: half of the processor's threads, the graphics card's lowest priority
+//   --part 40: so many textures in one go, then the next ones: what is made stays when it is ended in the middle
+//   EVILHD_WAY=own: Direct3D instead of Real-ESRGAN's program (dxup.h); EVILHD_WARP=1: on the processor
 //   Ends with 0 = all made, 1 = some not (or files are there but none could be looked at), 3 = the upscaler made nothing at all.
 //   evilhd try <realesrgan-ncnn-vulkan.exe> <work dir>: does the upscaler run on this PC? 0 = yes, 3 = no
 //   evilhd check <dump dir> <pack dir>: how far each pack picture is from its original (one line each)
@@ -307,13 +309,14 @@ static int check(const std::string& dumps, const std::string& pack)
 
 // The 4x picture brought back to the original's size is the original, a little tinted (13 of 255 at most). A graphics card without
 // memory gives black or torn pictures and no error: those are not taken.
+static thread_local double g_off;      // how far the last one was off, of 255
 static bool same_picture(const Image& o, const Image& x4)
 {
     double off = 0;
     for (uint32_t y = 0; y < o.h; y++) for (uint32_t x = 0; x < o.w; x++) for (int c = 0; c < 3; c++) {
         int s = 0; for (int k = 0; k < 16; k++) s += x4.px[((size_t)(y * 4 + k / 4) * x4.w + x * 4 + k % 4) * 4 + c];
         off += std::abs(s / 16.0 - o.px[((size_t)y * o.w + x) * 4 + c]); }
-    return off / ((double)o.w * o.h * 3) < 40;
+    g_off = off / ((double)o.w * o.h * 3); return g_off < 40;
 }
 
 // ---- the upscaler ------------------------------------------------------------------------------------------------
@@ -337,30 +340,70 @@ static std::string plain(const std::string& where)
     if (!ok) RemoveDirectoryW(at.c_str());
     return ok ? narrow(at.c_str()) : dir;
 }
-static int upscale(const std::string& esrgan, const std::string& in, const std::string& out4, int tile, int quiet)
+#include "dxup.h"
+// How far it is: the launcher reads the last "evilhd: at 12 of 34" (GameLauncher.cs, BakeProgressNow). All in textures; a part is what is made in one go.
+static struct { size_t total = 0, before = 0, part = 0; int said = -1; void at(double of_part) { const int n = (int)(before + part * std::max(0., std::min(1., of_part))); if (total && n > said) { said = n; printf("evilhd: at %d of %zu\n", n, total); fflush(stdout); } }
+    std::mutex one; void at_made(int n) { std::lock_guard<std::mutex> l(one); at(.85 + .15 * n / std::max<size_t>(1, part)); } } g_far;
+static std::vector<std::string> missing(const std::string& in, const std::string& out4) { std::vector<std::string> m; for (const auto& f : list(in, "*.png")) if (!exists(out4 + "\\" + f)) m.push_back(f); return m; }
+// The program from Real-ESRGAN over the folder. How it ended; 0xFFFFFFFF: it could not be started, 0xFFFFFFFE: nothing came out of it any more.
+static DWORD esrgan_over(const std::string& esrgan, const std::string& in, const std::string& out4, int tile, int quiet)
 {
-    const std::string link = plain(out4);
+    const std::string link = plain(out4); const size_t all = std::max<size_t>(1, list(in, "*.png").size());
     std::wstring cmd = widen("\"" + full(esrgan) + "\" -i \"" + in + "\" -o \"" + link + "\" -n realesrgan-x4plus -s 4 -t " + std::to_string(tile) + " -f png");
     STARTUPINFOW si = {sizeof si}; PROCESS_INFORMATION pi = {};
-    si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
-    if (!CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-        fprintf(stderr, "evilhd: could not start %s (%lu)\n", esrgan.c_str(), GetLastError()); return 3; }
+    si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE; const UINT had = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);      // (the child has it from us: no window of Windows' about a crash)
+    const BOOL runs = CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi); const DWORD err = GetLastError(); SetErrorMode(had);
+    if (!runs) { fprintf(stderr, "evilhd: could not start %s (%lu)\n", esrgan.c_str(), err); return 0xFFFFFFFF; }
     if (quiet) {                                                                    // the desktop and other programs draw first
         typedef LONG (WINAPI *Priority)(HANDLE, int);
         if (auto f = (Priority)GetProcAddress(GetModuleHandleW(L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass")) f(pi.hProcess, 0 /* idle */); }
-    WaitForSingleObject(pi.hProcess, INFINITE); DWORD ended = 1; GetExitCodeProcess(pi.hProcess, &ended); CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    DWORD ended = 1; size_t was = 0; ULONGLONG since = GetTickCount64();
+    while (WaitForSingleObject(pi.hProcess, 1000) == WAIT_TIMEOUT) {
+        const size_t n = list(out4, "*.png").size(); if (n != was) { was = n; since = GetTickCount64(); g_far.at(.85 * n / all); }
+        if (GetTickCount64() - since > 30 * 60000ull) { TerminateProcess(pi.hProcess, 0xFFFFFFFE); WaitForSingleObject(pi.hProcess, 10000); ended = 0xFFFFFFFE; break; } }      // (the biggest picture takes a slow card some minutes)
+    if (ended == 1) GetExitCodeProcess(pi.hProcess, &ended); CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     if (link != full(out4)) RemoveDirectoryW(widen(link).c_str());                    // the link, never what is behind it
-    if (list(out4, "*.png").empty()) { fprintf(stderr, "evilhd: the upscaler made nothing (%lu)\n", ended); return 3; }
+    return ended;
+}
+// The same network over Direct3D, for the pictures that are named. How many of them it made.
+static size_t own_over(const std::string& esrgan, const std::string& in, const std::string& out4, const std::vector<std::string>& which, int quiet)
+{
+    const std::string exe = full(esrgan), bin = exe.substr(0, exe.find_last_of("\\/") + 1) + "models\\realesrgan-x4plus.bin"; size_t done = 0;
+    if (quiet) { typedef LONG (WINAPI *Priority)(HANDLE, int); if (auto f = (Priority)GetProcAddress(GetModuleHandleW(L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass")) f(GetCurrentProcess(), 0 /* idle */); }
+    const char* e = getenv("EVILHD_WARP");
+    for (int soft = e && *e == '1'; soft < 2 && done < which.size(); soft++) {          // the card, then the processor
+        static DxUp* ready[2]; static bool no[2]; if (no[soft]) continue;
+        if (!ready[soft]) { auto* d = new DxUp; if (!d->open(bin, soft != 0)) { printf("evilhd: Direct3D on %s cannot enlarge: %s\n", d->card.c_str(), d->why.c_str()); no[soft] = true; continue; } ready[soft] = d; printf("evilhd: enlarging with Direct3D on %s\n", d->card.c_str()); fflush(stdout); }
+        for (; done < which.size(); done++) { Image im, x4; if (!read_png(in + "\\" + which[done], im)) { printf("evilhd: cannot read %s\n", which[done].c_str()); continue; }
+            if (!ready[soft]->picture(im, x4, quiet)) { printf("evilhd: Direct3D on %s stopped: %s\n", ready[soft]->card.c_str(), ready[soft]->why.c_str()); no[soft] = true; break; }
+            if (!write_png(out4 + "\\" + which[done], x4)) { printf("evilhd: cannot write %s (%lu)\n", which[done].c_str(), GetLastError()); return done; }
+            g_far.at(.85 * (done + 1) / which.size()); } }
+    return done;
+}
+// Every picture of the folder four times as wide. First Real-ESRGAN's program; what it leaves over (it dies in some drivers) the same network over
+// Direct3D. way.txt in the work folder remembers a program that died at once: it is not asked again for every part. 0 = all there, 3 = not one.
+static int upscale(const std::string& esrgan, const std::string& in, const std::string& out4, const std::string& work, int tile, int quiet)
+{
+    const std::string note = work + "\\way.txt"; const char* e = getenv("EVILHD_WAY"); const bool own = e ? !strcmp(e, "own") : exists(note);
+    if (!own) { const DWORD ended = esrgan_over(esrgan, in, out4, tile, quiet); const auto m = missing(in, out4); if (m.empty()) return 0;
+        const size_t all = list(in, "*.png").size(); printf("evilhd: realesrgan-ncnn-vulkan.exe ended with 0x%08lX%s, %zu of %zu pictures are missing\n", ended, ended == 0xC0000005 ? " (a crash, usually in the driver of the graphics card)" : ended == 0xFFFFFFFE ? " (it stood still)" : "", m.size(), all); fflush(stdout);
+        if (m.size() == all && ended) write_file(note, "own\n", 4); }
+    const auto m = missing(in, out4); own_over(esrgan, in, out4, m, quiet);
+    if (list(out4, "*.png").empty()) { fprintf(stderr, "evilhd: the upscaler made nothing\n"); return 3; }
     return 0;
 }
 
+static size_t g_most = 0, g_left = 0;      // --part: so many textures in one go; what waits after them
 static int run(int argc, char** argv);
 int wmain(int argc, wchar_t** argv)
 {
     std::vector<std::string> a; for (int i = 0; i < argc; i++) a.push_back(narrow(argv[i]));
     std::vector<char*> p; for (auto& s : a) p.push_back(&s[0]);
-    return run(argc, p.data());
+    for (int i = 4; i + 1 < argc; i += 2) if (a[i] == "--part") g_most = atoi(a[i + 1].c_str());
+    int rc = run(argc, p.data()); while (g_left && rc != 3 && rc != 2) { const int r = run(argc, p.data()); rc = r > 1 ? r : rc | r; }      // what is made is in the pack, whatever comes then
+    return rc;
 }
+static std::string g_tried;      // what this run could not make: not once more
 static int run(int argc, char** argv)
 {
     if (argc == 4 && !strcmp(argv[1], "try")) {                      // does the upscaler run on this PC? One small picture through it.
@@ -369,7 +412,7 @@ static int run(int argc, char** argv)
         for (const auto& d : {in, out4}) for (const auto& f : list(d, "*.png")) remove_file(d + "\\" + f);
         Image o, x4; o.w = o.h = 32; for (int i = 0; i < 32 * 32; i++) o.px.insert(o.px.end(), {144, 80, 48, 255});
         if (!write_png(in + "\\try.png", o)) { fprintf(stderr, "evilhd: cannot write in %s\n", work.c_str()); return 1; }
-        if (upscale(argv[2], in, out4, 64, 1)) return 3;
+        remove_file(work + "\\way.txt"); if (upscale(argv[2], in, out4, work, 64, 1)) return 3;
         const bool ok = read_png(out4 + "\\try.png", x4) && x4.w == 128 && x4.h == 128 && same_picture(o, x4);
         remove_file(in + "\\try.png"); remove_file(out4 + "\\try.png"); return ok ? 0 : 3; }
     if (argc == 4 && !strcmp(argv[1], "check")) return check(argv[2], argv[3]);
@@ -408,11 +451,12 @@ static int run(int argc, char** argv)
         if (w.size() > 1 && w[0].size() >= 2) { Use& u = use[w[1]]; u.kind = w[0][0]; u.thing = w[0].size() > 2; u.k = w[0][1] == '4' ? 4 : 2; u.with.assign(w.begin() + 2, w.end()); } } }
     struct Todo { std::string key; char kind; int k; Edge e; bool alpha, ask; int x = 3; bool own = false; };       // ask: a normal map strong enough for the upscaler; x, own: write_bc5's x_in, and as BC7
     std::string skipped = [&] { auto d = read_file(pack + "\\skip.txt"); return std::string(d.begin(), d.end()); }();
-    std::vector<Todo> todo; int flat = 0, bad = 0; const std::string got4 = keep4.empty() ? out4 : keep4;
+    std::vector<Todo> todo; int flat = 0, bad = 0; g_left = 0; const std::string got4 = keep4.empty() ? out4 : keep4;
     for (const auto& f : list(dump, "*.dds")) {
         const std::string key = f.substr(0, f.size() - 4);
-        if (exists(pack + "\\" + f) || skipped.find(key) != std::string::npos) continue;
-        Image im; if (!decode_dds(read_file(dump + "\\" + f), im)) { bad++; if (getenv("EVILHD_VERBOSE")) printf("  unreadable %s\n", f.c_str()); continue; }
+        if (exists(pack + "\\" + f) || skipped.find(key) != std::string::npos || g_tried.find(key) != std::string::npos) continue;
+        if (g_most && todo.size() >= g_most) { g_left++; continue; }
+        Image im; if (!decode_dds(read_file(dump + "\\" + f), im)) { bad++; g_tried += key + "\n"; printf("  unreadable %s\n", f.c_str()); continue; }
         const auto u = use.find(key); const bool paint = u == use.end() && std::min(im.w, im.h) >= 512; Todo t{key, u == use.end() ? (char)(is_normal_map(im) ? 'N' : paint ? 'C' : 'U') : u->second.kind, u == use.end() ? paint && std::max(im.w, im.h) <= 1024 ? 4 : 2 : u->second.k, edges(im), false, false}; if (const int f = (int)num("four", 0)) t.k = std::max(im.w, im.h) <= (uint32_t)f ? 4 : 2;
         // Most normal maps are white in red and have x in alpha: BC5. The others (black in red; x in red; one that a material reads as a colour) keep their numbers where they are, in BC7.
         const bool read = t.kind == 'N' || t.kind == 'M', usual = is_normal_map(im); const int x = normal_x(im); if (read || x >= 0) { t.kind = x >= 0 ? 'N' : 'M'; if (x >= 0) { t.x = x; t.own = !(usual && x == 3 && read); if (x == 0) for (size_t i = 0; i < im.px.size(); i += 4) im.px[i + 3] = im.px[i]; } }
@@ -421,40 +465,50 @@ static int run(int argc, char** argv)
         if (t.kind == 'N') { Slopes s = slopes(im); t.ask = trusted(trust(s, t.e)); const float g = slope_range(s); for (Pl* p : {&s.x, &s.y}) for (float& v : p->v) v = 128 + g * v; if (t.ask) { give("_x", rim(grey(s.x), t.e)); give("_y", rim(grey(s.y), t.e)); } }
         else if (t.kind == 'C') { Image c = im; for (size_t i = 3; i < c.px.size(); i += 4) c.px[i] = 255; give("", rim(c, t.e)); t.alpha = cut_out(im); if (t.alpha) give("_a", rim(grey(channel(im, 3)), t.e)); }
         else give("", im);
-        if (ok) todo.push_back(t); else { bad++; if (getenv("EVILHD_VERBOSE")) printf("  png write failed %s\n", f.c_str()); }
+        if (ok) todo.push_back(t); else { bad++; g_tried += key + "\n"; printf("  cannot write the picture of %s (%lu)\n", f.c_str(), GetLastError()); }
     }
     if (flat) write_file(pack + "\\skip.txt", skipped.data(), skipped.size());
     printf("evilhd: %zu to make, %d even ones left out, %d unreadable\n", todo.size(), flat, bad); fflush(stdout);
+    if (!g_far.total) g_far.total = todo.size() + g_left; else g_far.before += g_far.part; g_far.part = todo.size(); g_far.at(0);
     if (todo.empty()) { clean_dumps(skipped); return bad ? 1 : 0; }
 
     // 2. Real-ESRGAN over the folder
-    if (!list(in, "*.png").empty()) if (const int rc = upscale(esrgan, in, got4, tile, quiet)) return rc;
+    if (!list(in, "*.png").empty()) if (const int rc = upscale(esrgan, in, got4, work, tile, quiet)) return rc;
 
     std::stable_sort(todo.begin(), todo.end(), [](const Todo& a, const Todo& b) { return (a.kind == 'N') < (b.kind == 'N'); }); std::atomic<int> before{0}; for (const auto& t : todo) before += t.kind != 'N';      // a normal map waits for the colours
 
     // 3+4. finish, and BC7 or BC5, on every core, as many at once as the memory allows (about 90 bytes for each new texel)
-    std::atomic<size_t> next{0}; std::atomic<int> made{0}, failed{0}; std::mutex gate; std::condition_variable free_again; MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms); int64_t room = (int64_t)(ms.ullAvailPhys / 5 * 2); int working = 0;
-    std::vector<std::thread> t;
+    std::atomic<size_t> next{0}; std::atomic<int> made{0}, failed{0}; std::vector<std::string> why(todo.size()); std::vector<size_t> now(todo.size()); for (size_t i = 0; i < now.size(); i++) now[i] = i; std::mutex gate; std::condition_variable free_again; MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms); int64_t room = (int64_t)(ms.ullAvailPhys / 5 * 2); int working = 0;
+    // Round 1 takes the enlarged pictures as they are. One that is not like its original (a card that makes mistakes) is enlarged once more over Direct3D for round 2;
+    // one the network itself makes into something else (a mask of single dots) is enlarged plainly for round 3. So every one that can be read and written is made.
+    for (int round = 1; round <= 3 && !now.empty(); round++) {
+    next = 0; std::vector<std::thread> t;
     for (unsigned k = 0; k < std::max(1u, std::thread::hardware_concurrency() / (quiet ? 2 : 1)); k++) t.emplace_back([&] {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        for (size_t i; (i = next++) < todo.size();) {
-            const Todo& t = todo[i]; Image o, x4, x4b; const std::string to = pack + "\\" + t.key + ".dds"; bool ok = decode_dds(read_file(dump + "\\" + t.key + ".dds"), o); const Image was = t.kind == 'N' && t.own ? o : Image(); if (t.kind == 'N' && t.x == 0) for (size_t p = 0; p < o.px.size(); p += 4) o.px[p + 3] = o.px[p]; const int64_t need = 90ll * o.w * o.h * t.k * t.k;
+        for (size_t j; (j = next++) < now.size();) {
+            const size_t i = now[j]; const Todo& t = todo[i]; bool unlike = false; auto like = [&](const Image& o, const Image& x4) { if (same_picture(o, x4)) return true; unlike = true; char w[96]; snprintf(w, sizeof w, "the enlarged picture is not like it (%.0f of 255 off)", g_off); why[i] = w; return false; }; why[i].clear(); Image o, x4, x4b; const std::string to = pack + "\\" + t.key + ".dds"; bool ok = decode_dds(read_file(dump + "\\" + t.key + ".dds"), o); const Image was = t.kind == 'N' && t.own ? o : Image(); if (t.kind == 'N' && t.x == 0) for (size_t p = 0; p < o.px.size(); p += 4) o.px[p + 3] = o.px[p]; const int64_t need = 90ll * o.w * o.h * t.k * t.k;
             { std::unique_lock<std::mutex> l(gate); free_again.wait(l, [&] { return (t.kind != 'N' || !before) && (!working || room >= need); }); room -= need; working++; }
-            auto from4 = [&](const char* tail, Image& im) { Image p; if (!read_png(got4 + "\\" + t.key + tail + ".png", p)) return false; im = t.kind == 'C' || t.kind == 'N' ? unrim(p, o.w, o.h) : std::move(p); return im.w == o.w * 4 && im.h == o.h * 4; };
+            auto from4 = [&](const char* tail, Image& im) { Image p; if (!read_png(got4 + "\\" + t.key + tail + ".png", p)) { unlike = true; why[i] = "the upscaler gave no picture"; return false; } im = t.kind == 'C' || t.kind == 'N' ? unrim(p, o.w, o.h) : std::move(p); return im.w == o.w * 4 && im.h == o.h * 4; };
             if (t.kind == 'N') {
-                if (t.ask) { ok = ok && from4("_x", x4) && from4("_y", x4b); Slopes s = slopes(o); const float g = slope_range(s); for (Pl* p : {&s.x, &s.y}) for (float& v : p->v) v = 128 + g * v; ok = ok && same_picture(grey(s.x), x4) && same_picture(grey(s.y), x4b); }
+                if (t.ask) { ok = ok && from4("_x", x4) && from4("_y", x4b); Slopes s = slopes(o); const float g = slope_range(s); for (Pl* p : {&s.x, &s.y}) for (float& v : p->v) v = 128 + g * v; ok = ok && like(grey(s.x), x4) && like(grey(s.y), x4b); }
                 if (ok) { std::vector<Pic> pics; const auto u = use.find(t.key); if (u != use.end()) for (const auto& c : u->second.with) { if (pics.size() == 4) break; Image p; const auto b = read_file(pack + "\\" + c + ".dds"); uint32_t W; if (b.size() < 148) continue; memcpy(&W, &b[16], 4); uint32_t lv = 0; while (W >> lv > o.w * t.k) lv++; if (!read_bc7(b, lv, p)) continue; pics.push_back(pic(p)); }
                     float how; const Slopes s = normal3(o, t.ask ? &x4 : nullptr, &x4b, pics, t.k, t.e, u != use.end() && u->second.thing, &how, t.own ? std::max(1.f, std::min(4.f, 112.f / slope_range(slopes(o)))) : 1.f); if (getenv("EVILHD_VERBOSE")) printf("  %s relief %s %.2f (%zu)\n", t.key.c_str(), how > 0 ? "new" : "follows its picture", std::fabs(how), pics.size()); ok = write_bc5(to, s, t.k, t.own ? &was : nullptr, t.x); }
             } else if (t.kind == 'C') {
-                ok = ok && from4("", x4) && same_picture(o, x4) && (!t.alpha || from4("_a", x4b)); Image nm; bool has = false;
+                ok = ok && from4("", x4) && like(o, x4) && (!t.alpha || from4("_a", x4b)); Image nm; bool has = false;
                 if (ok) { for (const auto& c : use[t.key].with) if ((decode_dds(read_file(originals + "\\" + c + ".dds"), nm) || decode_dds(read_file(dump + "\\" + c + ".dds"), nm)) && nm.w * o.h == nm.h * o.w && follows(slopes(nm), [&] { Pl l = fit(lum(o), nm.w, nm.h, t.e); if (l.v.empty()) l = Pl(nm.w, nm.h); return l; }(), t.e) < -.12f) { has = true; break; }
                     const Image hd = colour3(o, x4, t.alpha ? &x4b : nullptr, has ? &nm : nullptr, t.k); if (getenv("EVILHD_KEEP")) write_png(work + "\\" + t.key + "_hd.png", hd); ok = write_bc7(to, hd, &o, num("farcolour", .8f)); }
             } else {
-                ok = ok && from4("", x4) && same_picture(o, x4); if (ok) { Image hd = t.kind == 'M' ? numbers(o, x4, 2) : finish(o, x4, grain); if (t.kind == 'U') { Pl f[3]; for (int c = 0; c < 3; c++) f[c] = channel(hd, c); tame(f, 3, lum(o), 2, t.e, num("tamehud", 5.f)); for (size_t p = 0; p < f[0].v.size(); p++) for (int c = 0; c < 3; c++) hd.px[p * 4 + c] = (uint8_t)std::lround(std::max(0.f, std::min(255.f, f[c].v[p]))); } if (getenv("EVILHD_KEEP")) write_png(work + "\\" + t.key + "_hd.png", hd); ok = write_bc7(to, hd); } }
-            if (ok) made++; else { failed++; if (getenv("EVILHD_VERBOSE")) printf("  failed %s\n", t.key.c_str()); }
+                ok = ok && from4("", x4) && like(o, x4); if (ok) { Image hd = t.kind == 'M' ? numbers(o, x4, 2) : finish(o, x4, grain); if (t.kind == 'U') { Pl f[3]; for (int c = 0; c < 3; c++) f[c] = channel(hd, c); tame(f, 3, lum(o), 2, t.e, num("tamehud", 5.f)); for (size_t p = 0; p < f[0].v.size(); p++) for (int c = 0; c < 3; c++) hd.px[p * 4 + c] = (uint8_t)std::lround(std::max(0.f, std::min(255.f, f[c].v[p]))); } if (getenv("EVILHD_KEEP")) write_png(work + "\\" + t.key + "_hd.png", hd); ok = write_bc7(to, hd); } }
+            if (ok) { g_far.at_made(++made); why[i].clear(); } else if (why[i].empty()) why[i] = "its file could not be written"; if (!ok && unlike) why[i] += round < 3 ? " ..." : "";
             { std::lock_guard<std::mutex> l(gate); room += need; working--; before -= t.kind != 'N'; } free_again.notify_all();
         } });
     for (auto& x : t) x.join();
+    std::vector<size_t> again; std::vector<std::string> pics; for (size_t i : now) if (why[i].size() > 4 && why[i].compare(why[i].size() - 4, 4, " ...") == 0) { again.push_back(i); why[i].resize(why[i].size() - 4); printf("  %s: %s; once more, %s\n", todo[i].key.c_str(), why[i].c_str(), round == 1 ? "over Direct3D" : "enlarged plainly"); before += todo[i].kind != 'N'; for (const char* tail : {"", "_a", "_x", "_y"}) if (exists(in + "\\" + todo[i].key + tail + ".png")) { pics.push_back(todo[i].key + tail + ".png"); remove_file(got4 + "\\" + pics.back()); } }
+    fflush(stdout); now = again;
+    if (round == 1 && !now.empty()) own_over(esrgan, in, got4, pics, quiet);
+    if (round == 2) for (const auto& f : pics) { Image i, o; if (!read_png(in + "\\" + f, i)) continue; o.w = i.w * 4; o.h = i.h * 4; o.px.resize((size_t)o.w * o.h * 4); for (int c = 0; c < 4; c++) { const Pl p = up(channel(i, c), 4, Edge{false, false}); for (size_t k = 0; k < p.v.size(); k++) o.px[k * 4 + c] = (uint8_t)std::lround(std::max(0.f, std::min(255.f, p.v[k]))); } write_png(got4 + "\\" + f, o); }
+    }
+    for (size_t i = 0; i < todo.size(); i++) if (!why[i].empty()) { failed++; g_tried += todo[i].key + "\n"; printf("  failed %s: %s\n", todo[i].key.c_str(), why[i].c_str()); }
     printf("evilhd: %d made, %d failed\n", made.load(), failed.load());
     clean_dumps(skipped);
     for (const auto& f : list(in, "*.png")) remove_file(in + "\\" + f);

@@ -22,6 +22,10 @@
  *   7. A flip requested outside the stream completes on the next beat, once.
  *   8. A flip in the stream puts ZSTENCIL_CLEAR_VALUE back to its reset value
  *      for every consumer of the methods, after the methods ahead of it.
+ *   9. A flip that went down with a lost picture (the title wrote over it before
+ *      the walker came by) counts as done once the title has asked for it a
+ *      quarter of a second with the walker at put; one that is only written and
+ *      not handed over never does.
  *
  * gcc -std=gnu17 -I include -I libs/video libs/video/tests/test_gcm_flip_stream.c
  *   -ffunction-sections -fdata-sections -Wl,--gc-sections -pthread
@@ -254,6 +258,28 @@ int main(void)
     check(g_n_zs_engine >= 1 && g_zs_engine[g_n_zs_engine - 1] == 0xFFFFFF00u,
           "the draw engine gets the flip's 0xFFFFFF00 too");
     g_engine_on = 0;
+
+    /* 9 */
+    cellGcm_request_tick(); (void)GCM_PENDING_TAKE();
+    const u32 cur6 = vm_read32(ctx + 8);
+    cellGcmResetFlipStatus();
+    (void)_cellGcmSetFlipCommandWithWaitLabel((void*)(uintptr_t)ctx, 1, LABEL, VALUE);
+    for (int i = 0; i < 40; i++) { gcm_walk_flip_poll(CELL_GCM_FLIP_STATUS_WAITING); Sleep(10); }
+    cellGcm_request_tick();
+    p = GCM_PENDING_TAKE();
+    check(!(p & 2), "a flip not handed over does not count as lost, however long the title asks");
+    vm_write32(cur6 + 16, 0);                          /* written over: a NOP where the flip was */
+    vm_write32(GCM_CONTROL_GUEST_ADDR + 0, gcm_ea2io(cur6) + 20);
+    cellGcm_rsx_process_fifo();
+    check(s_fifo_getoff == gcm_ea2io(cur6) + 20 && s_fifo_flips_reached != s_fifo_flips_queued, "the walker is at put and has met no flip");
+    for (int i = 0; i < 10; i++) { gcm_walk_flip_poll(CELL_GCM_FLIP_STATUS_WAITING); Sleep(10); }
+    cellGcm_request_tick();
+    p = GCM_PENDING_TAKE();
+    check(!(p & 2), "after a tenth of a second it is still waited for");
+    for (int i = 0; i < 30; i++) { gcm_walk_flip_poll(CELL_GCM_FLIP_STATUS_WAITING); Sleep(10); }
+    cellGcm_request_tick();
+    p = GCM_PENDING_TAKE();
+    check((p & 1) && (p & 2), "after a quarter of a second the lost flip counts as done");
 
     printf("[gcm_flip_stream] %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     free(vm_base);

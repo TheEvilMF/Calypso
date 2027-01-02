@@ -7,7 +7,7 @@
  * kept and its two routines (001809A0, 00180308) are not used online: what they do is done here, the same way on every PC.
  *
  *   WHERE   comes out of the room's number and a clock (tm_cage_clock.h). The host says every two seconds how long the ring has run ('C', np_vlan.h); a lost word is no matter.
- *   WHO     each PC counts for the people who play at it. 150 s of grace, anew with each life (the owner, 12-29), then 5.6 points a second as in the story, by the title's own routine for a loss: a death and nobody's kill.
+ *   WHO     each PC counts for the people who play at it. 30 s of grace, anew with each life and each time the cage moves to another area (the owner, 2027-01-01), then 12 points a second (the story has 150 s and 5.6), by the title's own routine for a loss: a death and nobody's kill.
  *   BOTS    are not hurt, as in the story. Behind a move of the ring all of them drive in by themselves (tm_bots_director.cpp). The PC that drives them (the session's master, not always the room's host) puts only those in who are really stuck: 12 s on the same spot (they back out of what holds them two or three times in that),
  *           or outside for 50 s; one every .8 s, and 12 s later still where a person looks at him.
  *   WALL    drawn here in front of the title's last word before a view (0010E840), with this map's height and not that of the player's own story, and for somebody who hid his HUD, too.
@@ -43,11 +43,12 @@ extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 
 using namespace tm_watch_in;
 namespace {
-constexpr float GRACE = 150 /* seconds of a life */, LOSS = 0.1875f /* each 1/30 s, 00F40F60 */, BOT_STUCK = 12 /* s he has not got .. */, BOT_STEP = 60 /* .. so many ft away */, BOT_LONG = 50 /* s outside */, BOT_SEEN = 12 /* s more while a person looks at him */, BOT_GAP = 0.8f /* s between two */;
+constexpr float GRACE = 30 /* seconds of a life, and anew when the cage moves (the owner, 2027-01-01; 150 before) */, LOSS = 0.4f /* each 1/30 s; the story has 0.1875, 00F40F60 */, BOT_STUCK = 12 /* s he has not got .. */, BOT_STEP = 60 /* .. so many ft away */, BOT_LONG = 50 /* s outside */, BOT_SEEN = 12 /* s more while a person looks at him */, BOT_GAP = 0.8f /* s between two */;
 constexpr uint32_t RING = 0x0120ADE0u, R_BOX = 0x10u, R_MIDDLE = 0x20u, R_ARROWS = 0x58u, R_GAUGE = 0x90u, R_HUM = 0xD0u, R_COLOUR = 0x7A0u, R_RUNS = 0x7A9u, R_FLOOR = 0x7ACu, R_LEFT = 0x7B0u, R_AREA = 0x7C0u, R_STEP = 0x7C8u, R_SQUARE = 0x7CCu, R_USED = 0x814u,
     AREAS4 = 0x00F40F70u, AREAS7 = 0x00F41010u, FLOORS = 0x00F421A0u, BITS = 0x016519ECu, BITS_LAST = 0x01651A54u /* the title's copy of the rules at the end of a match */, RULE_MAP = 0x016519D7u, VARIATION = 0x01651A0Eu, ROOM_NUMBER = 0x01651A1Cu, TELL_ROOM = 0x01653B7Cu, MAP = 0x0121B620u, NUMBER = 0x0156CF30u,
     SCRIPT = 0x01609104u /* the online match's object */, S_ACTIVE = 0x231Cu, S_PICTURES = 0x1D20u, PAUSED = 0x017DFD98u /* and +2 */, HUD_ON = 0x00F3C4CAu, NO_HUD = 0x1D1Eu, EVENT = 0x00F37F54u /* s32: the event of the story, below 0: the player's own */, VOICE = 0x0192DC3Cu, ALARM = 0x0191AC74u, CLIENT_SIZE = 0xE8u;
 constexpr uint32_t V_SAFE = 0x4D4Cu, V_KIND = 0x94u, V_GONE = 0x96u, D_PLACE = 0x951Cu, P_VIEW = 0x174u, P_CAMERA = 0x175u, P_FLAGS = 0x17Bu, N_AT = 0x40u;
+constexpr uint32_t GRACE_IS = 0x00F40F64u /* f32, 150: the title's own grace, for its two events of the story */;
 constexpr uint32_t CREATED = 0x002C766Cu, STARTED = 0x002C7FC8u, PICTURE = 0x002C5EF0u, VIEW = 0x0010E840u;
 constexpr uint32_t GREEN = 0x00C000FFu, RED = 0xC00000FFu, TINT = 0x00FBB0D4u, TINT_IS = 0x34u, TINT_SIZE = 0x24A0u /* of a camera */, EDGE = 0x0190AE20u /* 3 f32 a view */;
 enum { MOVED = 0x153, SOON = 0x154, GRACE_OVER = 0x15B, FIVE = 0x15C, TEN = 0x15D, THIRTY = 0x15E, GRACE_BEGINS = 0x15F, FIRST_WARNING = 0x161, NEAR_DEATH = 0x162, WARNING = 0x163 };
@@ -106,7 +107,7 @@ void fill(int64_t now)
     const uint32_t at = row(a); const float x0 = vm_f32(at), x1 = vm_f32(at + 4), y0 = vm_f32(at + 8), y1 = vm_f32(at + 12); const uint32_t floor = vm_read32(FLOORS + 0x28u * (uint32_t)s_clock.map + 4u * (uint32_t)a);
     vm_write32(RING, row(0)); for (uint32_t i = 0; i < 16; i += 4) vm_write32(RING + R_BOX + i, vm_read32(at + i)); wf(RING + R_MIDDLE, (x0 + x1) / 2); wf(RING + R_MIDDLE + 4, (y0 + y1) / 2); vm_write32(RING + R_MIDDLE + 8, floor); vm_write32(RING + R_MIDDLE + 12, 0); vm_write32(RING + R_FLOOR, floor);
     wf(RING + R_LEFT, (float)s_clock.left(now)); wf(RING + R_LEFT + 4, s_clock.stays / 1000.0f); vm_write32(RING + R_AREA, (uint32_t)a); vm_write32(RING + R_STEP, (uint32_t)(s_clock.step % 20)); vm_write32(RING + R_SQUARE, 1);
-    for (uint32_t i = 0; i < PLACES; i++) wf(RING + R_USED + 4 * i, GRACE * std::min(1.0f, s_man[i].used / grace()));      /* the title has two of them and other data behind; nobody reads those colours. Its gauge and its words know 150 s */
+    for (uint32_t i = 0; i < PLACES; i++) wf(RING + R_USED + 4 * i, std::min(s_man[i].used, grace()));      /* the title has two of them and other data behind; nobody reads those colours. Its gauge and its seconds count against GRACE_IS: hud() */
 }
 bool inside(float x, float y) { const int a = s_clock.area(); if (a < 0) return true; const uint32_t at = row(a); return x >= vm_f32(at) && x <= vm_f32(at + 4) && y >= vm_f32(at + 8) && y <= vm_f32(at + 12); }
 struct Seen { uint32_t v = 0, node = 0; bool lives = false, in = true; };
@@ -209,7 +210,7 @@ void bots(ppu_context* ctx, float dt)
 void hud(ppu_context* ctx)      /* the title's: OUT OF CAGE, GRACE PERIOD, RING ACTIVE, the arrow, the red edge. It asks for the car of each player and has colours and arrows for two views only */
 {
     int n = 0; bool all = true; for (uint32_t k = 0; k < 4; k++) { uint32_t place; int view; const uint32_t p = vm_read32(ME + 4 * k); if (!ptr(p)) continue; if (person(k, place, view)) { n++; all &= view < 2 && look(place).v != 0; } else if ((int8_t)vm_read8(p + P_VIEW) >= 0 && ptr(vm_read32(p + P_CAR)) && (vm_read32(vm_read32(p + P_CAR) + C_WHO) & 0x13u) == 0x11u) all = false; }
-    if (n && all) { Frame f(ctx); f.call(0x0017F8C0u, RING); } else hide_arrows();
+    if (n && all) { const uint32_t his = vm_read32(GRACE_IS); wf(GRACE_IS, grace()); { Frame f(ctx); f.call(0x0017F8C0u, RING); } vm_write32(GRACE_IS, his); /* "Grace Period 99" stood there with 20 s left */ } else hide_arrows();
     for (uint32_t k = 0; k < 4; k++) { uint32_t place; int view; if (person(k, place, view) && !look(place).lives) hide_gauge((uint32_t)view); }      /* he has just blown up: the title leaves the gauge where the camera was, and it lay on the list of all drivers that opens then, falling as the camera rose */
     for (int v = 0; v < 2; v++) vm_write32(RING + R_COLOUR + 4u * (uint32_t)v, colour(v));
 }
@@ -221,6 +222,7 @@ void picture(ppu_context* ctx)
     const uint32_t l = vm_read32(LEVEL), state = vm_read32(STATE); const int64_t now = now_ms(); static int64_t was; const float dt = std::clamp((float)(now - was) / 1000.0f, 0.0f, 0.25f); was = now; if (l != s_level) return;
     listen(); const bool active = state == 9u && vm_read8(l + S_ACTIVE); if (active) s_clock.begin(now); if (state >= 10u) return;
     const CageClock::What w = s_clock.tick(now); fill(now);
+    if (static int step; step != s_clock.step) { step = s_clock.step; for (Man& m : s_man) { m.used = m.owed = 0; m.warned = false; } for (uint32_t k = 0; k < 4; k++) calm(ctx, k); }      /* another area: nobody pays for the way to it */
     if (w != CageClock::NOTHING) { for (Man& m : s_man) m.out = 0; fprintf(stderr, "[cage] %.1f s: step %d, area %d for %.1f s%s\n", s_clock.time(now) / 1000.0, s_clock.step, s_clock.area(), s_clock.stays / 1000.0, w == CageClock::SET ? " (the clock was wrong)" : ""); fflush(stderr); }
     tm_cage_places_tick(ctx); if (s_clock.due(now, tm_net_own(), w != CageClock::NOTHING)) tell(now);
     if (!active || s_clock.area() < 0 || (int32_t)vm_read32(l + S_PICTURES) <= 30) { hide_arrows(); return; }

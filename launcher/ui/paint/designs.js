@@ -1,0 +1,18 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
+// The design as a whole: its last steps and earlier versions (steps.js, versions.js), "On your car" with the way into the game, the deleted ones on page 01.
+import { button, el, icon, put, say } from './ui.js'; import { io } from './io.js'; import * as steps from './steps.js'; import { MORE } from './carside.js'; import { isAble, keepPiece } from './pieces.js'; import { bringBack, deleted, ready, trash } from './versions.js';
+export { clock } from './steps.js';
+let told = false; export function start(P) { if (!told) { told = true; MORE.push((P, l) => isAble() && { name: 'Keep it for other cars', icon: 'car', on: () => keepPiece(P, [l.id]) }); } steps.start(P); P.on('doc', quit); P.on('tool', quit); }      // after every awake(): P is a new one
+export function key(P, ev) { if (ev.ctrlKey || ev.metaKey || ev.altKey) return false; const k = ev.key; if (k === 'z' || k === 'Z') { if (!ev.repeat) steps.isOpen() ? steps.shut() : steps.show(); return true; } return k === 'Escape' && steps.shut(); }
+
+// ---- it is on the car: the same line as ever, with the launcher's own "Play" in it
+let line = null, late = 0, watch = null; const quit = () => { if (!line) return; clearTimeout(late); watch.disconnect(); line.remove(); line = null; };
+export function onCar(P, where, again) { const text = again ? 'It is on your car.' : P.doc.name + ' is on your car.'; quit(); if (!window.CalypsoPlay || io.playing()) return say(text, false, where); offer(P, text, 'Play now', window.CalypsoPlay); }
+export function offer(P, text, word, f) { quit(); say(text); const was = P.page.root.querySelector('.say'), stage = was && was.parentNode; if (!was) return;
+  line = put(el('div', 'say act'), icon('check'), el('span', '', text), button(word, () => { quit(); f(); }, 'ghost')); was.replaceWith(line); late = setTimeout(quit, 9000); watch = new MutationObserver(L => { if (L.some(m => [...m.addedNodes].some(n => n !== line && n.classList && n.classList.contains('say')))) quit(); }); watch.observe(stage, { childList: true }); }
+
+// ---- page 01: what was deleted in the last 30 days, under the designs of this car. bin(box, car, done(id))
+let unfolded = '', turn = 0; export const canReturn = () => ready; export { trash };
+export async function bin(box, car, done) { const my = ++turn, L = await deleted(car); if (my !== turn || !box.isConnected) return; for (const n of box.querySelectorAll('.bin')) n.remove(); if (!L.length) return; const open = unfolded === car, all = el('div', 'bin'), head = put(el('button', 'bin-h' + (open ? ' on' : ''), '', { click: () => { unfolded = open ? '' : car; bin(box, car, done); } }), icon('bin'), el('span', '', `Deleted (${L.length})`), icon('down')); all.append(head);
+  if (open) for (const b of L) { const p = el('i'), n = put(el('button', 'bin-d', '', { click: async () => { if (n.busy) return; n.busy = true; try { if (await bringBack(b.id)) { say(b.name + ' is back.'); await done(b.id); } } catch (e) { console.error(e); n.busy = false; say(String(e.message || e), true); } } }), p, put(el('div'), el('b', '', b.name), el('small', '', 'Bring it back'))); if (b.jpg) { const u = URL.createObjectURL(new Blob([b.jpg], { type: 'image/jpeg' })), i = new Image(); i.onload = () => { const c = el('canvas'); c.width = 192; c.height = 108; c.getContext('2d').drawImage(i, 0, 0, 192, 108); URL.revokeObjectURL(u); p.append(c); }; i.src = u; } all.append(n); }
+  box.append(all); if (open) head.scrollIntoView({ block: 'nearest' }); }

@@ -12,12 +12,13 @@
 //!   calypso-server --check HOST[:PORT] [--version V | --version-file FILE]      is one there, over TCP and UDP?
 //!
 //! showcase.rs, shelf.rs, looks.rs: the players' paint jobs for the page in the launcher, in threads of their own.
-//! wire.rs: the frames. banned.rs: who is kept out. names.rs: one PC, one name. files.rs: whose game is changed. reports.rs: who did what nobody can do. players.rs: what is decided. net.rs: the sockets. sys.rs, sha.rs: what the standard library
+//! wire.rs: the frames. banned.rs: who is kept out. names.rs: one PC, one name. honors.rs: auras, and names in colors. files.rs: whose game is changed. reports.rs: who did what nobody can do. players.rs: what is decided. net.rs: the sockets. sys.rs, sha.rs: what the standard library
 //! lacks.
 
 mod banned;
 mod check;
 mod files;
+mod honors;
 mod log;
 mod looks;
 mod names;

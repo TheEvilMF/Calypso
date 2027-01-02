@@ -10,7 +10,7 @@ uint32_t tm_cage_word(int which)
 {
     static std::atomic<uint32_t> at[TM_CAGE_TEXTS];
     static const char16_t* const say[TM_CAGE_TEXTS] = { u"ELECTRIC CAGE", u"BEGIN\nELECTRIC CAGE!",
-        u"Game Type: Electric Cage: Every driver for himself, inside an electric wall that moves through the map. Outside of it you have 150 seconds before you lose health." };
+        u"Game Type: Electric Cage: Every driver for himself, inside an electric wall that moves through the map. Outside of it you have 30 seconds to get back in before you lose health." };
     uint32_t a = at[which].load(std::memory_order_acquire); if (!a) at[which].store(a = tm_text_own(say[which]), std::memory_order_release); return a;
 }
 uint32_t tm_cage_text(uint32_t from, uint32_t id)

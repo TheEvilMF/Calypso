@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 #include "tm_guest.h"
+#include "tm_honors.h"
 #include "tm_pc_options.h"
 #include "tm_eighteen.h"
 #include "tm_test_env.h"
@@ -28,7 +29,7 @@ namespace {
 constexpr uint32_t DRIVERS = 18u, WAS = 16u;
 constexpr uint32_t PLAYERS = 0x01695380u, P_ROW = 0x200u, P_PC = 0x08u, P_NAME = 0x20u, P_CLAN = 0x5Cu, P_SKILL = 0x10Cu, P_CAR = 0x124u, P_STATE = 0x170u, P_PAD = 0x175u;
 constexpr uint32_t MAX_PLAYERS = 0x016519DBu /* people + 1 */, NET = 0x01608280u, VOICE = TM_AT_HE_SPEAKS, VOICE_MINE = 0x01651524u, TRANS = 0x00CFABA0u, ORDER = 0x015FBFECu, COUNT = 0x01653A9Cu;
-constexpr uint32_t G_MOVIE = 0x58u, G_CLIP = 0x5Du, R_TAB = 0x164u, R_LINES = 0x1EC0u, R_LIST = 0x460u, R_TEXTS = 0xEB4u, R_TEXTS_NEW = 0x2FA4u /* post_lift.py: 0043D6F8, 0044FC7C, 003D1D48 */;
+constexpr uint32_t G_MOVIE = 0x58u, G_CLIP = 0x5Du, R_TAB = 0x164u, R_HEAD = 0x1A12u /* the room's name, over everything */, R_LINES = 0x1EC0u, R_LIST = 0x460u, R_TEXTS = 0xEB4u, R_TEXTS_NEW = 0x2FA4u /* post_lift.py: 0043D6F8, 0044FC7C, 003D1D48 */;
 constexpr uint32_t ROOM = 0x7F700000u;      /* ..7F703FFF is ours: words, the texts of the two lines; 7F701000 the lines of a match's score table (post_lift.py, 00467DE4) */
 constexpr uint32_t T_LINE = ROOM, T_ROOM = ROOM + 0x20u, T_START = ROOM + 0x40u, T_RESULTS = ROOM + 0x60u, T_KID = ROOM + 0x80u /* 0x20 each */, T_17 = ROOM + 0x200u, T_18 = ROOM + 0x210u, T_SKILL = ROOM + 0x240u, T_CLAN = ROOM + 0x280u,
                    T_ANY = ROOM + 0x300u, FAKES = ROOM + 0x800u;
@@ -68,6 +69,12 @@ void stand(ppu_context* ctx, uint32_t page, const std::string& clip, Table& t, b
     closed = close; static int said; if (said++ < 40) fprintf(stderr, "[eighteen] %s: %s\n", clip.c_str(), close ? "18 lines in the room of 16" : "16 lines again");
 }
 bool s_list_close, s_room_close, s_end_close;
+
+/* A name that glows (tm_honors.h) on line i of a table: whoever sits at `place`, or of our own fakes this name; else the film's own color. */
+void honor(ppu_context* ctx, uint32_t movie, const std::string& field, int place, const char* fake)
+{
+    TmHonor h; const bool has = fake ? tm_honor_of(fake, &h) : place >= 0 && tm_honors_at((uint32_t)place, &h); tm_honors_mark(ctx, movie, field.c_str(), has ? &h : nullptr);
+}
 
 /* ---- the list of the people in a room ---- */
 void words() { static bool done; if (done && vm_read8(T_ROOM) == '_') return; done = true; text8(T_ROOM, "_gameRoom"); text8(T_START, "_pane_start"); text8(T_RESULTS, "_pane_results"); text16(T_17, "17"); text16(T_18, "18"); }
@@ -177,6 +184,9 @@ void func_00455450(ppu_context* ctx)      /* (page): the list of the people in t
         for (uint32_t i = n; i < all; i++) { const uint32_t who = FAKES; for (uint32_t b = 0; b < P_ROW; b += 4) vm_write32(who + b, vm_read32(PLAYERS + b)); text16(who + P_NAME, fake_name(i)); vm_write32(who + P_CAR, 900u + i % 18u); line(f, page, i, who, 0); }
         if (two || all > WAS) for (uint32_t i = std::max(all, WAS); i < DRIVERS; i++) hidden(f, page, i);
         two = all > WAS; }
+    int host = -1; for (uint32_t k = 0; k < n && host < 0; k++) for (uint32_t c = 0; c < 17u; c++) { const uint16_t is = vm_read16(page + R_HEAD + 2u * c); if (!is && !c) break; if (is != vm_read16(PLAYERS + P_ROW * here[k] + P_NAME + 2u * c)) break; if (!is) { host = (int)here[k]; break; } }
+    honor(ctx, vm_read32(page + G_MOVIE), "_gameRoom.gameName", host, nullptr);      /* the room is called like its host */
+    if (vm_read32(page + R_TAB) == 0u) for (uint32_t i = 0; i < DRIVERS; i++) honor(ctx, vm_read32(page + G_MOVIE), "_gameRoom._pane_start.line" + std::to_string(i) + ".playerFld", i < n ? (int)here[i] : -1, i >= n && i < all ? fake_name(i) : nullptr);
     if (n > WAS) vm_write32(page + R_LINES, n);
     stand(ctx, page, "_gameRoom._pane_start", s_list, all > WAS, s_list_close);
 }
@@ -226,6 +236,7 @@ void func_004442FC(ppu_context* ctx)      /* (page): RESULTS in the room */
     const uint32_t page = (uint32_t)ctx->gpr[3]; func_004442FC_lifted(ctx); drain(ctx); words(); uint32_t n = rows();
     if (fakes()) { Frame f(ctx, 0x500u); for (uint32_t i = 0; i < fakes(); i++) { char s[32]; snprintf(s, sizeof s, "row%u", i); const uint32_t at = text8(T_LINE, s); f.call(0x005E30CCu, page, T_ROOM, T_RESULTS, at, 1u);
         for (uint32_t c = 0; c < 9; c++) { char k[8]; snprintf(k, sizeof k, "col%u", c); snprintf(s, sizeof s, "%u", 1234u / (c + 1u) - i * 7u); f.call(0x005E04CCu, page, T_ROOM, T_RESULTS, at, kid(0, k), text8(T_ANY, c ? s : fake_name(i))); } } n = std::max(n, fakes()); }
+    for (uint32_t i = 0; i < DRIVERS; i++) honor(ctx, vm_read32(page + G_MOVIE), "_gameRoom._pane_results.row" + std::to_string(i) + ".col0", i < n && !fakes() ? (int32_t)vm_read32(ORDER + 4u * i) : -1, i < fakes() ? fake_name(i) : nullptr);
     stand(ctx, page, "_gameRoom._pane_results", s_room, n > WAS, s_room_close);
 }
 #endif
@@ -234,6 +245,7 @@ void tm_eighteen_end(ppu_context* ctx, uint32_t page)      /* tm_last_match.cpp:
     char clip[48]; uint32_t i = 0; for (; i < sizeof clip - 1 && vm_read8(page + G_CLIP + i); i++) clip[i] = (char)vm_read8(page + G_CLIP + i); clip[i] = 0; uint32_t n = rows(); words();
     if (fakes()) { Frame f(ctx, 0x500u); const uint32_t table = text8(T_KID + 0x20u, "DMtable"); for (uint32_t r = 0; r < fakes(); r++) { char s[32]; snprintf(s, sizeof s, "row%u", r); const uint32_t at = text8(T_LINE, s); f.call(0x005E34A4u, page, table, at, 1u);
         for (uint32_t c = 0; c < 9; c++) { char k[8]; snprintf(k, sizeof k, "n%u", c - 1u); snprintf(s, sizeof s, "%u", 1234u / (c + 1u) - r * 7u); f.call(0x005DFE88u, page, table, at, kid(0, c ? k : "name"), text8(T_ANY, c ? s : fake_name(r))); if (c) f.call(0x005E35DCu, page, table, at, kid(0, k), 1u); } } n = std::max(n, fakes()); }
+    for (uint32_t i = 0; i < DRIVERS; i++) honor(ctx, vm_read32(page + G_MOVIE), std::string(clip) + ".DMtable.row" + std::to_string(i) + ".name", i < n && !fakes() ? (int32_t)vm_read32(ORDER + 4u * i) : -1, i < fakes() ? fake_name(i) : nullptr);
     stand(ctx, page, std::string(clip) + ".DMtable", s_end, n > WAS, s_end_close);
 }
 

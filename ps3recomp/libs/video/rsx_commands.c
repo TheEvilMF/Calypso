@@ -556,6 +556,24 @@ int rsx_process_method(rsx_state* state, u32 method, u32 data)
         }
         return 0;
       }
+      /* For tests only: TM_EDGE_TEST_HOLD=<n> tells the Edge jobs of n segments fewer than the walker has drawn, so their output rings
+       * (42 segments, labels 0x80-0x8D) hold n fewer: a standstill that needs a full ring comes within a minute.
+       * TM_EDGE_TEST_LOSE=<n>: every n pictures the next 700 of these labels are not written, as if nobody had read those segments. The rings run
+       * full while the walker keeps its place: it stands at the hole of a job that waits for room (the match of 2026-12-30 16:07). */
+      if ((method == 0x1D70 || method == 0x1D74) && s_sem_off >= 0x800u && s_sem_off < 0x8E0u && !(s_sem_off & 15u)) {
+          static int hold = -1;
+          if (hold < 0) { const char* e = getenv("TM_EDGE_TEST_HOLD"); hold = e ? atoi(e) : 0; if (hold < 0 || hold > 39) hold = 0;
+              if (hold) fprintf(stderr, "[edge-test] the output rings of the Edge jobs hold %d segments fewer\n", hold); }
+          static int lose = -1; static unsigned left, from;
+          if (lose < 0) { const char* e = getenv("TM_EDGE_TEST_LOSE"); lose = e ? atoi(e) : 0; if (lose < 0) lose = 0; }
+          if (lose) { extern u32 cellGcm_flip_request_count(void); const unsigned f = cellGcm_flip_request_count();
+              if (f - from >= (unsigned)lose) { from = f; left = 700; fprintf(stderr, "[edge-test] from picture %u on 700 labels of the output rings are not written\n", f); }
+              if (left) { left--; return 0; } }
+          if (hold) {
+              extern void vm_write32(uint32_t a, uint32_t v);
+              const u32 v = method == 0x1D74 ? data : (data & 0xff00ff00u) | ((data >> 16) & 0xffu) | ((data & 0xffu) << 16);
+              vm_write32(VM_HLE_INJECT_BASE + s_sem_off, (v % 42u + 42u - (u32)hold) % 42u); return 0; }
+      }
       if (method == 0x1D70) {
         extern void vm_write32(uint32_t a, uint32_t v);
         /* The RSX back-end semaphore write swaps bytes 0<->2 of the value (hw

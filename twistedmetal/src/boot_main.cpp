@@ -49,6 +49,7 @@ void     tm_ef_kick_tick(void);         /* src/hle_extra.cpp */
 void     tm_loaddone_tick(void);        /* src/hle_extra.cpp */
 void     tm_fifowatch_tick(void);       /* src/hle_extra.cpp */
 void     tm_memdump_tick(void);         /* src/hle_extra.cpp */
+void     tm_standstill_start(void);     /* src/tm_standstill.cpp */
 int      ppu_run(uint32_t entry_opd, uint32_t stack_top);
 extern const char* ppu_vfs_root;   /* host dir that PS3 mount points map into */
 /* Optional hook: load real system PRX modules (libsre = cellSpurs/cellSync) into
@@ -2046,6 +2047,7 @@ int main(int argc, char** argv)
     if (tm_mixer_start()) g_spurs_sound_run = tm_mixer_run;      /* tm_mixer.c: its voices on several threads */
     SetEvent(s_tm_loaded);
     CreateThread(NULL, 0, hang_watchdog, NULL, 0, NULL);
+    tm_standstill_start();   /* src/tm_standstill.cpp: who holds a game that stands still */
 #else
     {
         pthread_t clock_thread;

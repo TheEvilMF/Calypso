@@ -34,7 +34,7 @@ int  pad_in_tilt(int was, float part, float from);
 /* ---- who plays what ---- */
 /* Which controller (its number + 1, 0 none) has which port. One keeps its port as long as it is connected, a new one takes the lowest
  * free one. takes: this one goes to port 0 when that has none (-1: nobody). */
-void pad_ports_give(const u8* there, int controllers, int* of_port, int ports, int takes);
+void pad_ports_give(const u8* there, const u8* hands, int controllers, int* of_port, int ports, int takes);
 /* Port 0 has the keyboard with the mouse, too: 1 = they play, 0 = the controller. What was used last plays: key / button = one went
  * down just now (a moved mouse or stick is none); at most one change a second. As long as nothing was used: the controller. */
 int  pad_keys_play(int controller, int key, int button, unsigned long long ms);

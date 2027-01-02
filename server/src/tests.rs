@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
+mod honors;
 mod load;
 mod names;
 mod papers;
@@ -760,7 +761,7 @@ fn much_rubbish(mut t: Table, with_names: bool) {
 struct Bans(std::path::PathBuf);
 impl Bans {
     fn new(what: &str) -> Self { let d = std::env::temp_dir().join(format!("calypso-server-{what}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir(&d).unwrap(); Self(d) }
-    fn table(&self) -> Table { let mut t = Table::new(); (t.p.banned.file, t.p.banned.keep) = (Some(self.0.join("banned")), Some(self.0.clone())); (t.p.names.file, t.p.names.keep) = (Some(self.0.join("etc_names")), Some(self.0.clone())); t }
+    fn table(&self) -> Table { let mut t = Table::new(); (t.p.banned.file, t.p.banned.keep) = (Some(self.0.join("banned")), Some(self.0.clone())); (t.p.names.file, t.p.names.keep) = (Some(self.0.join("etc_names")), Some(self.0.clone())); (t.p.honors.orders, t.p.honors.keep) = (Some(self.0.join("honors_orders")), Some(self.0.clone())); t }
     fn list(&self, l: &str) { std::fs::write(self.0.join("banned"), l).unwrap(); }
     fn text(&self, f: &str) -> String { std::fs::read_to_string(self.0.join(f)).unwrap_or_default() }
     /// The switch for the names.

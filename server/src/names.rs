@@ -291,6 +291,8 @@ impl Names {
         l
     }
     pub fn find(&self, name: &str) -> Option<usize> { self.all.iter().position(|r| r.name.eq_ignore_ascii_case(name)) }
+    /// The same for many at once; a name that is only like it is none.
+    pub fn called(&self, name: &str) -> Option<&str> { self.by_shape.get(&shape(name)).map(|i| self.all[*i].name.as_str()).filter(|n| n.eq_ignore_ascii_case(name)) }
     /// The name is free, and its PC a stranger.
     pub fn free(&mut self, i: usize) { self.all.remove(i); self.index(); self.dirty = true; }
     /// The PC that is called `from` is called `to` from now on, and the PC that was a stranger; `from` is free.

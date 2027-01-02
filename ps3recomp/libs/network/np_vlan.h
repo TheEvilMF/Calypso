@@ -85,6 +85,14 @@ int      np_vlan_name_says(char name[17], int* take);            /* -1: none yet
 int      np_vlan_name_of(const uint8_t ip[4], char out[17]);     /* another player's, as the server gave it when we met him; 0: not known */
 const char* np_own_name(void);                                   /* the server's name for this player, else PS3_NP_ONLINE_ID, else "" */
 
+/* Who has been given a ghost aura and a name in colors, as the server says it: by the NAME it knows a player by, never by an address. Only what stands here counts, nothing another game says.
+ * The table stays while the server is away. Nobody has anything: 0 of them, which is not the same as -1 (not told yet, or a server that knows none of this: then nobody has anything either). */
+typedef struct { char name[17]; uint8_t aura /* 0 none, 1 ghost; one you do not know: draw 1 */, effect /* 0 none, 1 to 12, rsx_names_params.h */, speed /* 1 to 5 */, rgb[3][3], off[16] /* a bit for each vehicle, number - 900: there he wears none */; } np_honor_t;
+enum { NP_HONORS_MOST = 80 };
+int      np_vlan_honors(np_honor_t* out, int most, uint32_t* seq);   /* how many, -1: none yet; seq: np_vlan_honors_seq of this table. Any thread but one below normal priority */
+uint32_t np_vlan_honors_seq(void);                               /* without the lock: another number = another table, 0 = none yet */
+void     np_vlan_aura_off(const uint8_t off[16]);                /* on which vehicles this player wears none: goes out now, if it is something new, and at each new connection */
+
 /* The server asks what the program's files are. Who answers: tm_files.cpp; without a handler nobody does. */
 typedef struct { uint8_t state[8], sum[5][32]; } np_files_t;     /* exe, code, program, cars, data | memory, switches, extra. state: 0 the sum counts, 1 not there, and that is right, 2 cannot be read, 3 still looking, 4 odd since the setup, 5 changed */
 typedef void (*np_vlan_files_fn)(np_files_t* out);               /* on the server's thread: at once, nothing from the disc */

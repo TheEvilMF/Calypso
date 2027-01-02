@@ -46,7 +46,6 @@ public static class GameLauncher
     static bool starting, running, baking;
     static int runningPid;
     static bool runningHd;           // the running game has Evil HD on: the bake follows it
-    static int bakePackStart = -1;   // textures in the pack when this launcher's bake started (-1: none of ours)
 
     /// <summary>A bake's progress: Phase "start" (evilhd.exe is reading the new textures), "upscale" (Real-ESRGAN: Done
     /// of Total pictures), "finish" (Done of Total packed; Done = -1 when unknown, e.g. a bake another program started).</summary>
@@ -484,14 +483,13 @@ public static class GameLauncher
     }
 
     /// <summary>How far the running bake is (null when none runs). Read from what evilhd.exe leaves behind: its log
-    /// (runs\play\evilhd.txt: "evilhd: N to make"), Real-ESRGAN's pictures in pack\_work\x4 and the pack's file count.</summary>
+    /// (runs\play\evilhd.txt): the last "evilhd: at 12 of 34", in textures. Counting Real-ESRGAN's pictures said "finishing" for a
+    /// long time, and for ever when an earlier Calypso had begun it: a normal map is two pictures, and it was all made in one go.</summary>
     public static BakeInfo? BakeProgressNow()
     {
-        int start;
-        bool ours;
-        lock (gate) { ours = baking; start = baking ? bakePackStart : -1; }
+        bool ours; lock (gate) ours = baking;
         if (!ours && FindRunning().BakePid == 0) return null;
-        int toMake = -1;
+        int toMake = -1, at = 0;
         try
         {
             if (File.Exists(Paths.BakeLog))
@@ -500,17 +498,14 @@ public static class GameLauncher
                 using var r = new StreamReader(f);
                 for (string? line; (line = r.ReadLine()) != null;)
                 {
-                    var m = System.Text.RegularExpressions.Regex.Match(line, @"^evilhd: (\d+) to make");
-                    if (m.Success) toMake = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                    var m = System.Text.RegularExpressions.Regex.Match(line, @"^evilhd: at (\d+) of (\d+)");
+                    if (m.Success) { at = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture); toMake = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture); }
                 }
             }
         }
         catch (Exception) { }
         if (toMake < 0) return new BakeInfo("start", 0, CountFiles(Paths.EvilHdNew, "*.dds"));
-        int upscaled = Math.Min(toMake, CountFiles(Path.Combine(Paths.EvilHdWork, "x4"), "*.png"));
-        if (upscaled < toMake) return new BakeInfo("upscale", upscaled, toMake);
-        int made = start < 0 ? -1 : Math.Clamp(CountFiles(Paths.EvilHdPack, "*.dds") - start, 0, toMake);
-        return new BakeInfo("finish", made, toMake);
+        return new BakeInfo(at < toMake ? "upscale" : "finish", Math.Min(at, toMake), toMake);
     }
 
     /// <summary>The launcher's own environment, minus what play.bat clears, plus <paramref name="env"/>.</summary>
@@ -686,7 +681,6 @@ public static class GameLauncher
                 Note("Evil HD: " + tool + " is missing; the new textures stay in " + Paths.EvilHdNew);
                 return;
             }
-            lock (gate) bakePackStart = CountFiles(Paths.EvilHdPack, "*.dds");
             Directory.CreateDirectory(Paths.RunDir);
             int pid = Spawn(tool, BakeArgs(tool), Paths.RunDir, childEnv, Paths.BakeLog, Paths.BakeLog, out var process);
             Note("Evil HD: making the " + waiting.ToString(CultureInfo.InvariantCulture) + " textures this session showed for the first time (pid " +
@@ -706,6 +700,7 @@ public static class GameLauncher
                 code = WaitExit(process);   // (exited: returns at once; closes the handle)
             }
             Note("Evil HD: done (exit code " + code.ToString(CultureInfo.InvariantCulture) + ")");
+            foreach (var l in Reasons()) Note("Evil HD: " + l);
         }
         catch (Exception e)
         {
@@ -713,7 +708,7 @@ public static class GameLauncher
         }
         finally
         {
-            lock (gate) { baking = false; bakePackStart = -1; }
+            lock (gate) { baking = false; }
             Raise(BakeFinished, code);
         }
     }
@@ -729,9 +724,16 @@ public static class GameLauncher
         }
     }
 
+    /// <summary>What evilhd.exe said about what it could not do, or not the usual way (at most 12 lines).</summary>
+    static List<string> Reasons()
+    {
+        try { using var f = new FileStream(Paths.BakeLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); return new StreamReader(f).ReadToEnd().Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith("evilhd: at ", StringComparison.Ordinal) && !l.Contains(" to make, ") && !l.Contains("dumps cleared")).TakeLast(12).ToList(); }
+        catch (Exception) { return new(); }
+    }
+
     static string[] BakeArgs(string tool) => new[]
     {
-        tool, "bake", Paths.EvilHdNew, Paths.EvilHdPack, "--esrgan", Paths.EsrganExe, "--clean", "1",
+        tool, "bake", Paths.EvilHdNew, Paths.EvilHdPack, "--esrgan", Paths.EsrganExe, "--clean", "1", "--part", "40",      // (what is made stays when it is ended in the middle)
     };
 
 #if LINUX

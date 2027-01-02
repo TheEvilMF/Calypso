@@ -119,8 +119,8 @@ impl Net {
     }
     /// The file with the names of those who are kept out, and the folder for what is known of them: nobody comes in before both were read.
     pub fn ban(&mut self, file: Option<PathBuf>, keep: Option<PathBuf>) { let b = &mut self.players.banned; (b.file, b.keep) = (file, keep); b.look(Instant::now()); }
-    /// The file that says whether everybody needs a name of his own (names.rs), and the folder for the register.
-    pub fn names(&mut self, file: Option<PathBuf>, keep: Option<PathBuf>) { let n = &mut self.players.names; (n.file, n.keep) = (file, keep); self.players.tick(Instant::now()); }
+    /// The file that says whether everybody needs a name of his own (names.rs), and the folder for the register. Beside both of them is what is needed for honors.rs.
+    pub fn names(&mut self, file: Option<PathBuf>, keep: Option<PathBuf>) { let h = &mut self.players.honors; (h.orders, h.keep) = (file.as_ref().map(|f| f.with_file_name("honors_orders")), keep.clone()); let n = &mut self.players.names; (n.file, n.keep) = (file, keep); self.players.tick(Instant::now()); }
     /// The file with what the games' files should be (files.rs).
     pub fn files(&mut self, file: Option<PathBuf>) { self.players.files.file = file; self.players.tick(Instant::now()); }
     /// The file that says whether the games are to send what they saw in a match (reports.rs), and the folder for it.

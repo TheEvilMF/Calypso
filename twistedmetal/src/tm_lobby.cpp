@@ -22,6 +22,7 @@
 #include "tm_lock.h"
 #include "tm_eighteen.h"
 #include "tm_guest.h"
+#include "tm_honors.h"
 #include "np_vlan.h"
 #include "tm_lobby_art.h"
 #include "tm_online.h"
@@ -172,6 +173,9 @@ void func_0047BCD0(ppu_context* ctx)
         if (!tm_lobby_clip) snprintf(c, sizeof c, pic == NO_WAY ? "   -" : pic == WAIT ? "   ?" : "%4d", std::min(q.rtt_ms, 999));
         if (tm_lobby_clip) { memcpy(s + len, ".bars", 6); f.call(0x005E19D4u, page, put(clip, s), (uint32_t)pic); }
         else f.call(0x005DCF60u, page, pane, put(clip, s), put(text, c));
+        if (tm_honors_any()) {      /* a room is called like its host: does he have a name that glows? */
+            uint8_t at[4]; char who[17]; TmHonor h; ip_of(g + G_IP, at); bool is = np_vlan_name_of(at, who) && *who; for (uint32_t k = 0; is && k < 17u; k++) { if ((char)vm_read8(g + 0x60u + k) != who[k]) is = false; if (!who[k]) break; }
+            char field[80]; snprintf(field, sizeof field, "_lanLobby.gameInfo.gamebar%u.focusLoop.gameName", r); tm_honors_mark(ctx, vm_read32(page + 0x58u), field, is && tm_honor_of(who, &h) ? &h : nullptr); }
         const bool car_lock = vm_read8(g + G_SKY) & TM_LOCK_BIT;
         if (vm_read32(g + G_LOCKED) || car_lock) { snprintf(s, sizeof s, "gameInfo.gamebar%u.focusLoop.gameState", r); f.call(0x005DEBC8u, page, pane, put(clip, s), vm_read32(g + G_LOCKED) ? put16(text, car_lock ? "LOCKED\nCAR LOCK" : "LOCKED") : state_and(vm_read32(g + 0x3Cu), "\nCAR LOCK", long_text), 0); }      /* it asks for a password: in place of what the title says about its state */
         if (tm_cage_game(g)) { snprintf(s, sizeof s, "gameInfo.gamebar%u.focusLoop.gameType", r); f.call(0x005DEBC8u, page, pane, put(clip, s), tm_cage_word(TM_CAGE_NAME), 0); }

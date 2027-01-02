@@ -20,6 +20,8 @@ pub const FILES_SAY: u8 = 0x48;
 pub const MATCH_REPORT: u8 = 0x49;
 /// 1 u8: he wants to see the Showcase. If he may, his connection belongs to showcase.rs from here on, which has its own frames (0x50.., 0xB0..). Not from a game that has an address already.
 pub const SHOW_OPEN: u8 = 0x4A;
+/// 1 u8 | off [16]: who has an aura or a name in colors (honors.rs)? And a bit for each vehicle on which he wears no aura. Answered with HONORS, now and whenever it changes
+pub const HONOR_ASK: u8 = 0x4B;
 pub const HELLO_ACK: u8 = 0x81;
 pub const REFUSED: u8 = 0x8F;
 pub const LAN_JOINED: u8 = 0x97;
@@ -32,6 +34,8 @@ pub const LOBBIES: u8 = 0xAB;
 pub const NAME_SAYS: u8 = 0xAC;
 /// 1 | number [16]: say what your files are.   2: they are good.   3 | kinds u16 | why u8: they are not (1 changed, 2 could not be checked)
 pub const FILES_ASK: u8 = 0xAD;
+/// 1 u8 | number u32 | how many u8 (to 80) | size of one u8 (44) | each: name [16] | aura u8 | effect u8 | speed u8 | colors [9] | off [16]. Only to who has sent HONOR_ASK
+pub const HONORS: u8 = 0xAE;
 
 pub const MAGIC: &[u8; 4] = b"PSNR";
 pub const PROBE: u8 = 0x01;

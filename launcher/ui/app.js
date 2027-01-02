@@ -498,7 +498,7 @@ Bridge.on('bakeFinished', m => {
   S.baking = false; S.bake = null;
   const code = m.code | 0;
   if (code === 0) toast('Evil HD: the new textures are ready.');
-  else toast('Evil HD could not make the new textures. Try \u201cMake them now\u201d on the Evil HD page.', true);
+  else toast('Evil HD could not make ' + (code === 1 ? 'some of ' : '') + 'the new textures. evilhd.txt in the logs folder says why.', true);
   refreshState();
 });
 Bridge.on('evilMake', m => {
@@ -547,12 +547,11 @@ function bakeShort() {
   const b = S.bake;
   return b && b.total > 0 && b.phase === 'upscale' ? `${num(b.done)} of ${num(b.total)}` : b && b.phase === 'finish' ? 'finishing' : 'starting';
 }
-/* 0..1 for the progress bar: the upscaler's part is most of the time */
+/* 0..1 for the progress bar */
 function bakeFraction() {
   const b = S.bake;
   if (!b || !(b.total > 0)) return 0;
-  if (b.phase === 'upscale') return 0.8 * clamp(b.done / b.total, 0, 1);
-  if (b.phase === 'finish') return 0.8 + 0.2 * (b.done >= 0 ? clamp(b.done / b.total, 0, 1) : 0.5);
+  if (b.phase === 'upscale' || b.phase === 'finish') return clamp(b.done / b.total, 0.02, 1);
   return 0.02;
 }
 
@@ -1713,6 +1712,7 @@ function padLoop() {
    While a game runs it sleeps: nothing of it is on the graphics card then. */
 let paintRead = null;
 function paintEnter() {
+  window.CalypsoPlay = () => play(false);      // "Play now" when the paint is on the car (paint/designs.js)
   paintRead = paintRead || import('./paint/paint.js').then(m => { window.PaintShop = m.shop($('#s-paint')); });
   paintRead.then(() => S.route === 'paint' && PaintShop.enter()).catch(e => { console.error(e); if (!window.PaintShop) paintRead = null; toast('The paint shop could not open: ' + e.message, true); });
 }

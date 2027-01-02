@@ -130,6 +130,7 @@ static volatile int s_flip_pending = 0;
  * executes it; until the drain reaches the marker, the flip has not happened,
  * however many vblanks go by. */
 static volatile u32 s_fifo_flips_queued = 0, s_fifo_flips_reached = 0;
+static volatile u32 s_fifo_flip_put = 0;   /* `put` when the last flip was queued: while it stands there, that flip has not been handed over */
 /* For a title that has to know when everything before a flip was carried out. */
 u32 cellGcm_flips_queued(void)  { return s_fifo_flips_queued; }
 u32 cellGcm_flips_reached(void) { return s_fifo_flips_reached; }
@@ -2135,6 +2136,16 @@ static void gcm_walk_flip_poll(u32 status)
 {
     static u64 since; static int said;
     if (status != CELL_GCM_FLIP_STATUS_WAITING) { since = 0; said = 0; return; }
+    /* A flip that was queued and handed over, and the walker has read everything up to `put` without meeting it: it went down with a picture that
+     * was lost (a resync finds only the ones in the stretch it can sweep), and nothing will ever complete it. The title would ask for half a
+     * minute. A quarter of a second of that, and it counts as done. */
+    { static u32 at; static u64 t0; const u32 get = s_fifo_getoff;
+      if (s_fifo_flips_reached == s_fifo_flips_queued || get != vm_read32(GCM_CONTROL_GUEST_ADDR + 0) || get == s_fifo_flip_put || get != at) { at = get; t0 = 0; }
+      else { const u64 now = get_timestamp_ns();
+          if (!t0) t0 = now;
+          else if (now - t0 > 250000000ull) { static int n; t0 = 0;
+              if (PS3_LOG_FIRST(n, 16)) fprintf(stderr, "[flip] %u flip(s) went down with a lost picture: counted as done (get and put 0x%08X)\n", s_fifo_flips_queued - s_fifo_flips_reached, get);
+              s_fifo_flips_reached = s_fifo_flips_queued; } } }
     if (said || s_fifo_flips_queued < 600u) return;            /* the start-up waits are long and normal */
     const u64 now = get_timestamp_ns();
     if (!since) { since = now; return; }
@@ -4386,6 +4397,7 @@ static int gcm_flip_into_fifo(u32 ctx, u32 bufferId)
     const u32 end = vm_read32(ctx + 4), cur = vm_read32(ctx + 8);
     if (gcm_ea2io(cur) == 0xFFFFFFFFu) return 0;
     vm_write32(cur, GCM_FLIP_MARKER | bufferId);
+    s_fifo_flip_put = vm_read32(GCM_CONTROL_GUEST_ADDR + 0);
     s_fifo_flips_queued++;
     cellGcm_walk_note('Q', gcm_ea2io(cur), end);
     /* Wrap here, on the guest thread, once the ring is nearly used -- what the

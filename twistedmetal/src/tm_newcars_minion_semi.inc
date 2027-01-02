@@ -2,7 +2,7 @@
 /* ---- Minion in the trailer of the Health Semi (part of tm_newcars_special.cpp, behind White Widow, whose wwd_semi() says where a car is in it) ----
  * Its walls stand 7.7 ft from the middle, his tires 9.7. What is hard of him goes in (6.75, as Darkside's), so he is healed and thrown out over the cab like everybody else; the rest of him would go through two steel walls as if they were air.
  * So he forces himself through them: sparks fly off both walls wherever his flanks are in them, metal screams, the pad shakes. Nothing else changes: no speed, no push, no points. Every PC sees it for itself. */
-constexpr float MN_OUT = 9.7f, MN_FRONT = 11.2f * MINION_BIG, MN_REAR = -10.2f * MINION_BIG; constexpr uint32_t MN_SQUEEZE = MN + 0x1C0; static_assert(0x1C0 + 0x10 * SLOTS <= 0x400);
+constexpr float MN_OUT = 4.85f * MINION_BIG, MN_FRONT = 11.2f * MINION_BIG, MN_REAR = -10.2f * MINION_BIG; constexpr uint32_t MN_SQUEEZE = MN + 0x1C0; static_assert(0x1C0 + 0x10 * SLOTS <= 0x400);
 struct MnSqueeze { uint32_t v, loop; float spark, loud, had; int said; } s_mn_squeeze[SLOTS];
 void mn_squeeze(Game& f, Special& s, float d)
 {

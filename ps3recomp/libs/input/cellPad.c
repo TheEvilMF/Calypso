@@ -416,6 +416,7 @@ unsigned long long (*cellPad_action_hook)(int action, unsigned held_ms, u32 port
 int (*cellPad_rear_hook)(u32 port);
 int (*cellPad_match_hook)(void);
 int (*cellPad_view_hook)(u32 port);
+int (*cellPad_seat_hook)(u32 port);
 void (*cellPad_left_stick_hook)(u32 port, u8* x, u8* y);
 int (*cellPad_lost_hook)(u32 port);
 #define PADT_ACT 0x40
@@ -1453,7 +1454,7 @@ static DWORD WINAPI pad_look_thread(LPVOID p)
 static void pad_poll_xinput(void)
 {
     const unsigned long long now = pad_now_ms(); const int front = pad_window_in_front() || pad_fake_pad(0, NULL) || pad_sim_on(); int takes = -1;
-    static u8 there[PAD_CONTROLLERS], played[PAD_CONTROLLERS], flicks[PAD_HID_SLOTS]; u16 *const was = s_was, *const stale = s_stale;
+    static u8 there[PAD_CONTROLLERS], played[PAD_CONTROLLERS], hands[PAD_CONTROLLERS], flicks[PAD_HID_SLOTS]; u16 *const was = s_was, *const stale = s_stale;
     XINPUT_GAMEPAD gp[PAD_CONTROLLERS]; u8 kind[PAD_CONTROLLERS] = {0}, motion[PAD_CONTROLLERS] = {0}, flicked[PAD_CONTROLLERS] = {0};
     static u8 touched[PAD_HID_SLOTS]; u8 battery[PAD_HID_SLOTS] = {0}, cable[PAD_HID_SLOTS] = {0}, pressed[PAD_HID_SLOTS] = {0};
     for (int i = 0; i < PAD_XI_SLOTS; i++) {
@@ -1481,15 +1482,19 @@ static void pad_poll_xinput(void)
     pad_hid_set(s_pcfg.push, s_pcfg.light);
     u16 held[PAD_CONTROLLERS]; memcpy(held, s_was, sizeof held);      /* since the last sweep or longer */
     for (int c = 0; c < PAD_CONTROLLERS; c++) {
-        there[c] = kind[c] != 0; if (!there[c]) { was[c] = stale[c] = 0; continue; }
+        there[c] = kind[c] != 0; if (!there[c]) { was[c] = stale[c] = 0; hands[c] = 0; continue; }
         enum { LT = PADX_LT, RT = PADX_RT };                    /* bits XInput does not use */
         const u16 down = (u16)(gp[c].wButtons | (gp[c].bLeftTrigger > s_pcfg.trig ? LT : 0) | (gp[c].bRightTrigger > s_pcfg.trig ? RT : 0));
         stale[c] = front ? stale[c] & down : down;              /* held since another window was in front: nothing until it is let go */
         gp[c].wButtons &= (WORD)~stale[c]; if (stale[c] & LT) gp[c].bLeftTrigger = 0; if (stale[c] & RT) gp[c].bRightTrigger = 0;
+        if (played[c] && (was[c] & ~down)) hands[c] = 1;         /* pressed and let go: a pedal that rests half way down never is */
         if (down & ~was[c] & ~stale[c]) { takes = c; played[c] = 1; }
         s_by_own[c] &= was[c]; was[c] = down; }                 /* s_by_own: what is new gets its layout below, where its port is known */
     int before[PAD_MAX_HOST_PORTS]; memcpy(before, s_port_dev, sizeof before);
-    pad_ports_give(there, PAD_CONTROLLERS, s_port_dev + s_kb_player, PAD_MAX_HOST_PORTS - s_kb_player, cellPad_match_hook && !cellPad_match_hook() ? takes : -1);
+    /* In a match (its pause too) places change only for a controller whose place has no car there while the first one has: one player alone. */
+    int may = cellPad_match_hook && !cellPad_match_hook(); if (!may && takes >= 0 && cellPad_seat_hook && cellPad_seat_hook(0)) { may = 1; for (int p = 0; p < PAD_MAX_HOST_PORTS; p++) if (s_port_dev[p] == takes + 1 && cellPad_seat_hook((u32)p)) may = 0; }
+    pad_ports_give(there, hands, PAD_CONTROLLERS, s_port_dev + s_kb_player, PAD_MAX_HOST_PORTS - s_kb_player, may ? takes : -1);
+    { const int f = s_kb_player, c0 = before[f], c1 = s_port_dev[f]; if (c0 && c1 && c0 != c1 && there[c0 - 1]) fprintf(stderr, "[cellPad] controller %d is played, controller %d by nobody yet: it has the first place now\n", c1, c0); }
     for (int p = 0; p < PAD_MAX_HOST_PORTS; p++) {
         const int c = s_port_dev[p] - 1;
         s_port_kind[p] = c < 0 ? PAD_KIND_NONE : kind[c]; s_port_motion[p] = c >= 0 && motion[c];

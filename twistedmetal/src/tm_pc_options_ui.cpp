@@ -191,9 +191,9 @@ void build()
             { true, "mouse_invert_y", L"INVERT MOUSE", { { "0", L"OFF" }, { "1", L"ON" } }, 0, L"Up looks down and down looks up.", true } } },
         { L"GAME", {
             { false, "balance", L"BALANCE", {
-                { "\"console\"", L"STANDARD", L"Offline the numbers on the disc, in your online rooms Calypso's own balance. In a room the host's choice counts for everybody." },
+                { "\"console\"", L"STANDARD", L"Offline damage, health and recharge as on the disc, in your online rooms Calypso's own balance. In a room the host's choice counts for everybody." },
                 { "\"official\"", L"CALYPSO", L"Calypso's own balance online, and its recharge times offline too. From the next match on." },
-                { "\"shipped\"", L"AS SHIPPED", L"The numbers on the disc, in the online rooms you open too. From the next match on." } }, 0, L"Damage, health and recharge of some cars.", true,
+                { "\"shipped\"", L"AS SHIPPED", L"Damage, health and recharge as on the disc, in the online rooms you open too. From the next match on." } }, 0, L"Damage, health and recharge of some cars.", true,
                 [](const Row& r) { const std::string& v = r.c[r.cur].val; tm_balance_row(v.substr(1, v.size() - 2).c_str()); } } } } };
     if (tm_designs_on()) own[2].rows.push_back({ false, "designsOfOthers", L"OTHER PLAYERS' DESIGNS", { { "\"all\"", L"EVERYONE" }, { "\"none\"", L"NOBODY" } }, 0, L"Paint jobs that other players made themselves. Nobody: their cars wear the game's own paint.", true,
         [](const Row& r) { tm_designs_show(r.c[r.cur].val == "\"all\""); } });

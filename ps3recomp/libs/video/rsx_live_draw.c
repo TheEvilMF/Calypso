@@ -126,6 +126,9 @@ void rsx_live_draw_pizza_prepare(void) {}
 int  rsx_live_draw_pizza(uint32_t f, const rsx_pizza* p) { (void)f; (void)p; return 0; }
 void rsx_live_draw_ice_prepare(void) {}
 int  rsx_live_draw_ice(uint32_t f, const rsx_ice* p) { (void)f; (void)p; return 0; }
+void rsx_live_draw_aura_prepare(void) {}
+int  rsx_live_draw_aura(uint32_t f, const rsx_aura* a, int n) { (void)f; (void)a; (void)n; return 0; }
+void rsx_live_draw_names(const rsx_name* s, int n) { (void)s; (void)n; }
 void rsx_live_draw_followed(uint32_t f, const rsx_followed* v, int n) { (void)f; (void)v; (void)n; }
 void rsx_live_draw_present_rgba(const uint8_t* r, u32 w, u32 h) { (void)r; (void)w; (void)h; }
 u32  rsx_live_draw_get_frames(void) { return 0; }
@@ -262,7 +265,8 @@ static u32 g_ld_swap_n = 2;   /* LD_SWAP_N=3 (2026-12-20): three back buffers, s
 #define SRV_LIVERY_BASE   (SRV_TAGS_SLOT + 1)               /* players' own paint jobs (rsx_livery_draw.h) */
 #define SRV_EVIL_SLOT     (SRV_LIVERY_BASE + LIVERY_SLOTS)  /* the lamps' shadow maps (rsx_evil_shadows.h) */
 #define SRV_RELIEF_BASE   (SRV_EVIL_SLOT + 1)                /* Evil HD: the heights of the texture cache's normal maps, flat, the grain (rsx_evil_relief.h) */
-#define SRV_CPU_HEAP_SLOTS (SRV_RELIEF_BASE + MAX_TEXTURES + 2)
+#define SRV_NAMES_BASE   (SRV_RELIEF_BASE + MAX_TEXTURES + 2)   /* a name that burns: its letters, their glow (rsx_names_draw.h) */
+#define SRV_CPU_HEAP_SLOTS (SRV_NAMES_BASE + 2)
 #define SRV_TABLE_SIZE   16
 /* One table a draw (fewer: equal ones are found again). 8192 (was 4096): a full ring means a wait for
  * the GPU to run everything recorded so far, in the middle of the frame, and Twisted Metal's Times
@@ -1799,9 +1803,12 @@ static void decode_render_state(render_state_t* rs)
      * was never seen, only arcs reaching into open air (2026-12-20). Measured on stalled cars at
      * 2x: 4 steps (a Z24 rounding) showed almost none of the arcs, 20000 (about 0.0012 of depth
      * near the far end of the range, well under the gap to anything in front of the car) shows
-     * them crawling over the body as on the console. LD_LINE_ZBIAS=<steps> (0 = off). */
+     * them crawling over the body as on the console. LD_LINE_ZBIAS=<steps> (0 = off).
+     * Off since 1.1.13: the same number of steps is a foot at a car beside the camera and hundreds of feet
+     * far out, so the electricity of Black Rock's arena and every far spark shone through walls and platforms
+     * (a player's ticket of 12-28). Instead such a draw comes nearer by a part of its own distance: ld_line_pull. */
     { static int lzb = -99999;
-      if (lzb == -99999) { const char* e = getenv("LD_LINE_ZBIAS"); lzb = e ? atoi(e) : 20000; }
+      if (lzb == -99999) { const char* e = getenv("LD_LINE_ZBIAS"); lzb = e ? atoi(e) : 0; }
       if (lzb && g_ld_topology_class != 0u && rs->depth_test && !rs->po_bias && !rs->po_slope &&
           (rs->depth_func == 0x0203 || rs->depth_func == 0x0201 || rs->depth_func == 0x0202))
           rs->po_bias = (u32)(INT)(-lzb);
@@ -1845,6 +1852,14 @@ static D3D12_STENCIL_OP gcm_stencil_op(u32 op)
     }
 }
 
+/* How much nearer lines and points with a depth test are drawn than they are, as a part of their distance (decode_render_state, "Lines and points drawn onto a surface"):
+ * 1 - z goes with 1 / distance, so z' = (1 + k) z - k. LD_LINE_PULL=<k> (default 0.03; 0 = none). */
+static float ld_line_pull(void)
+{
+    static float k = -1.0f; if (k < 0.0f) { const char* e = getenv("LD_LINE_PULL"); k = e ? (float)atof(e) : getenv("LD_LINE_ZBIAS") ? 0.0f : 0.03f; if (!(k >= 0.0f && k < 1.0f)) k = 0.0f; }
+    if (k == 0.0f || g_ld_topology_class == 0u || !(rsx_dsp_reg(&g.rsx, M_DEPTH_TEST_ENABLE) & 1u)) return 0.0f;
+    const u32 f = rsx_dsp_reg(&g.rsx, M_DEPTH_FUNC); return f == 0x0203u || f == 0x0201u || f == 0x0202u ? k : 0.0f;
+}
 static void apply_render_state(D3D12_GRAPHICS_PIPELINE_STATE_DESC* pd,
                                const render_state_t* rs)
 {
@@ -5545,6 +5560,18 @@ static u32 ld_shadow_scale(void)
               if (n > 1u) fprintf(stderr, "[scale] LD_SHADOW_SCALE=%u: the 1472x1472 shadow map is rendered at %ux\n", n, n); }
     return n;
 }
+/* The small camera picture of Twisted Metal (remote bomb, ricochet, twister, Juggernaut ..: 0017CBC8): 256x144 of colour of its own and the upper left corner of the
+ * scene's depth buffer. The card knows one pixel for both: left at the title's size beside a depth at twice it, the picture stood in the first quarter of what its last
+ * pass reads, a small square in the corner of the window (players' tickets of 12-27 and 12-28; at 1x it was right). So it has the depth buffer's size.
+ * A smaller scene (RENDER SCALE 50 %, an upscaler's PERFORMANCE) leaves it at the title's size, 256x144 pixels of a buffer that has at least 320x176: its last pass takes the light
+ * from the difference between neighbours in the depth, and with one pixel for two of them nearly all was black. Cleared and read there by the same numbers (ld_small_sq). LD_SMALL_VIEW=0: as before. */
+static int ld_small_view(u32 w, u32 h)
+{
+    static int on = -1; if (w != 256u || h != 144u || g.width != 1280u) return 0;
+    if (on < 0) { const char* e = getenv("LD_SMALL_VIEW"); on = !(e && e[0] == '0'); }
+    return on;
+}
+static u32 ld_small_sq(u32 q) { return LD_SV(q) < 4u ? 4u : q; }
 static u32 ld_scale_for(u32 guest_w, u32 guest_h)
 {
     if (guest_w == 1472u && guest_h == 1472u) return ld_shadow_scale() * 4u;
@@ -5558,6 +5585,7 @@ static u32 ld_scale_for(u32 guest_w, u32 guest_h)
     static int half = -1;
     if (half < 0) { const char* e = getenv("LD_SCALE_HALF"); half = !(e && e[0] == '0'); }
     if (half && guest_w * 2u == g.width && (guest_h * 2u == g.height || guest_h == 360u || guest_h == 352u)) return ld_scale();
+    if (ld_small_view(guest_w, guest_h)) return ld_small_sq(ld_scale());
     return 4u;
 }
 enum { LD_TWIN_NONE, LD_TWIN_SCENE, LD_TWIN_PICTURE };
@@ -5571,6 +5599,7 @@ static int ld_twin_at(u32 location, u32 offset)
 static u32 ld_target_sq(u32 location, u32 offset, u32 w, u32 h)
 {
     if (!g_ld_step_q || (w == 1472u && h == 1472u)) return ld_scale_for(w, h);
+    if (ld_small_view(w, h)) return ld_small_sq(g_ld_step_q);      /* drawn after the scene, over the scene's depth buffer */
     const int on = g_ld_step_on; g_ld_step_on = ld_twin_at(location, offset) ? on : location == 0u && offset >= 0x0AB0000u && offset < 0x22D0000u;
     const u32 q = ld_scale_for(w, h); g_ld_step_on = on; return q;
 }
@@ -6074,7 +6103,7 @@ static int ld_view_zpack(u32 i, const rsx_dsp_texture* t, u32 x, u32 y)
 {
     const zdepth_t* z = &g.zdepths[i];
     if (!z->pack || x + t->width > z->snapshot_w || y + t->height > z->snapshot_h) return -1;
-    return ld_view_window(z->pack, z->pack_state, LD_SQ(z), x, y, t->width, t->height, (t->remap & 0xFFFFu) ? (t->remap & 0xFFFFu) : 0x10000u, g_zsnap_serial[i]);
+    return ld_view_window(z->pack, z->pack_state, !x && !y && ld_small_view(t->width, t->height) ? ld_small_sq(LD_SQ(z)) : LD_SQ(z), x, y, t->width, t->height, (t->remap & 0xFFFFu) ? (t->remap & 0xFFFFu) : 0x10000u, g_zsnap_serial[i]);
 }
 /* A texture at an address that no surface starts at: part of a picture, or of the depth. -1 = neither. */
 static int ld_view_texture(const rsx_dsp_texture* t, u32 target)
@@ -8195,13 +8224,17 @@ static HRESULT ev_own_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx
 enum { LD_WAVE_SHADERS = 14 }; static HRESULT ld_wave_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_wave_draw.h */
 enum { LD_PIZZA_SHADERS = 16 }; static HRESULT ld_pizza_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_pizza_draw.h */
 enum { LD_ICE_SHADERS = 18 }; static HRESULT ld_ice_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_ice_draw.h */
+static int ld_aura_shaders(void); static HRESULT ld_aura_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_aura_draw.h */
+static int ld_names_shaders(void); static HRESULT ld_names_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_names_draw.h */
 static HRESULT ld_own_shader(int i, ID3DBlob** out, ID3DBlob** err)
 {
     static const char* const present[] = { "vs", "ps", "ps_present", "ps_sharp", "ps_fxaa", "ps_easu", "ps_rcas", "ps_down" };      /* ld_filter_pso_make */
     const int n = (int)(sizeof present / sizeof *present); const char* const e = getenv("LD_TM_GPUFX");
     if (i < n) return ld_compile(g_present_hlsl, sizeof(g_present_hlsl) - 1u, "present", NULL, NULL, present[i], i ? "ps_5_0" : "vs_5_0", 0, 0, out, err);
     i -= n; if (i < LD_HDR_SHADERS) return ld_hdr_shader(i, out, err);
-    i -= LD_HDR_SHADERS; if (!e || !atoi(e)) return S_FALSE;
+    i -= LD_HDR_SHADERS; if (i < ld_names_shaders()) return ld_names_shader(i, out, err); i -= ld_names_shaders();
+    if (!e || !atoi(e)) return S_FALSE;
+    if (i < ld_aura_shaders()) return ld_aura_shader(i, out, err); i -= ld_aura_shaders();
     if (i < LD_WAVE_SHADERS) return ld_wave_shader(i, out, err); i -= LD_WAVE_SHADERS;
     { const char* const z = getenv("LD_PIZZA"); const int np = z && *z == '0' ? 0 : LD_PIZZA_SHADERS; if (i < np) return ld_pizza_shader(i, out, err); i -= np; }
     { const char* const z = getenv("LD_ICE"); const int nc = z && *z == '0' ? 0 : LD_ICE_SHADERS; if (i < nc) return ld_ice_shader(i, out, err); i -= nc; }
@@ -8679,6 +8712,8 @@ static float ld_tm_blur_time(void)
 #include "rsx_pizza_draw.h"
 #include "rsx_wave_draw.h"
 #include "rsx_ice_draw.h"
+#include "rsx_aura_draw.h"
+#include "rsx_names_draw.h"
 static int ld_tm_post_views(const ld_tm_view* view, u32 nv);
 static int ld_tm_post(void)
 {
@@ -8912,6 +8947,7 @@ static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
         if (tmfx.two) { tmfx.two = NULL; ups_cover_done(g.list); }
     }
     if (evil) ev_post(EV_SCENE_, tmfx.t[scene_t]);
+    if (zd && zb_ok && !ao_view && aura_there()) ld_aura_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);      /* aura: before all others, no special is hidden by it */
     if (zd && zb_ok && !ao_view && g_storm.state == 2) ld_storm_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
     if (zd && zb_ok && !ao_view && quake_there()) ld_quake_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
     if (zd && zb_ok && !ao_view && marks_there()) ld_marks_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
@@ -9946,7 +9982,7 @@ static int zdepth_snapshot(u32 slot)
 
 /* Three frames of sixty were refused: our own effects of the specials are taken out for the rest of this run, the title's hooks use its
  * particles instead (each one's answer says so). One call of theirs that a Windows or a driver does not take would else hold the picture for as long as the effect is there. */
-static volatile LONG* const g_own_state[] = { &g_wave.state, &g_storm.state, &g_skull.state, &g_quake.state, &g_hell.state, &g_pizza.state, &g_five.state, &g_ice.state }; enum { LD_OWN_STATES = sizeof g_own_state / sizeof *g_own_state }; static int g_own_off[LD_OWN_STATES];
+static volatile LONG* const g_own_state[] = { &g_wave.state, &g_storm.state, &g_skull.state, &g_quake.state, &g_hell.state, &g_pizza.state, &g_five.state, &g_ice.state, &g_aura.state }; enum { LD_OWN_STATES = sizeof g_own_state / sizeof *g_own_state }; static int g_own_off[LD_OWN_STATES];
 static void ld_own_effects_back(void) { for (int i = 0; i < LD_OWN_STATES; i++) if (g_own_off[i]) { g_own_off[i] = 0; InterlockedExchange(g_own_state[i], 2); } }      /* tests only (LD_REFUSE_TEST) */
 static void ld_own_effects_off(void)
 {
@@ -13412,6 +13448,8 @@ static const float* dc_vertex_attr(
     return fallback;
 }
 
+#include "rsx_names_letters.h"      /* a name that burns: which draw has its letters */
+
 /* Diagnostic-only counterpart to dc_vertex_attr().  Compact rendering omits
  * attributes the active vertex program does not read, but the legacy replay
  * fingerprint contains all sixteen RSX attributes.  Re-fetch an omitted,
@@ -16874,6 +16912,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
             if (gc_l1_on() && !(gr && gr->state == GC_CACHED && gr->seen >= 8u)) gce = gc_slot(gkey);
             /* over a wide view its corners have to be looked at now and then (ld_over_shape): then it is fetched, not served */
             if (ld_over_view_now() && !ld_over_known(gkey)) { gr = NULL; gce = NULL; }
+            if (names_letters(&used_layout)) { gr = NULL; gce = NULL; }      /* a name that burns (rsx_names_draw.h): its corners are looked at and written anew */
         }
         /* TEMP LD_GC_TRACE=<file>: while <file>.go exists, one line per draw. */
         { static FILE* tf; static int init; static unsigned poll; static int open_gate;
@@ -17241,6 +17280,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
     const u32 uploaded_vertices = gc_hit ? gce->uploaded_vertices
                                 : dc.range_mode ? gr->hi - gr->lo
                                 : indexed ? dc.n_verts : n_tri;
+    g_ld_name = names_look(prim, &used_layout);
     const void* vertex_data = ld_vertex_compact_payload()
         ? (const void*)dc.compact_verts : (const void*)dc.verts;
     /* The bytes this draw's views cover, and the bytes of them that go into
@@ -18194,6 +18234,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
         xf[6] = vp.translate[2];
         if (g_ups_on) ups_jitter(xf, Wv, Hv);
     }
+    { const float k = ld_line_pull(); if (k > 0.0f) { xf[2] *= 1.0f + k; xf[6] = xf[6] * (1.0f + k) - k; } }
     u8* cbdst = g.cb_mapped + g.cb_used;
     const u64* vp_reads = NULL;                           /* the constants the vertex program reads, a bit each; NULL: not known */
     dprof_mark(DP_TABLES);
@@ -18483,6 +18524,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
         if (gc_hit) { e.at = (const float*)gc_vb_at(gce->vb_off); e.at_key = gce->key ^ ((u64)gce->vb_off << 32) ^ 1u; } else if (dc.range_mode) { e.at = (const float*)gc_vb_at(gr->vb_off); e.at_key = gr->key ^ ((u64)gr->vb_off << 32) ^ ((u64)gr->fill_frame << 8) ^ 2u; e.from = used_lo; e.n_at = used_hi; } else e.at = cv_away ? NULL : (const float*)vertex_data;
         evs_done = have_dsv && evs_take(&e);
     }
+    if (!evs_done && g_ld_name && n_mrt == 1u && counted == RSX_ZPASS_NONE && asked == RSX_ZPASS_NONE) evs_done = names_put(xf, rtv, sf.color_format == RSX_SURFACE_FMT_F_W16Z16Y16X16, &dvp, &sc, slots[0]);      /* a name that burns */
     if (!evs_done && ld_replay_on()) g_ld_recent_draws[(g_ld_recent_draw_total - 1u) & (LD_RECENT_DRAW_CAP - 1u)].nth = ld_any_next();
     if (evs_done) { }
     else if (indexed) {
@@ -18691,7 +18733,7 @@ static void sink_clear(void* user, const rsx_dispatch* r, u32 mask)
                            : z16 ? (float)(zs & 0xFFFFu) / 65535.0f
                                  : (float)(zs >> 8) / 16777215.0f;
             /* a small picture of the HUD (mirror, aiming) is drawn at the title's own size into the corner of a depth buffer that may be coarser */
-            const u32 zq = zslot && g_ld_step_q && LD_SV(g_ld_step_q) < 4u && sf.clip_w <= 320u ? 4u : zslot ? LD_SQ(&g.zdepths[zslot - 1]) : 4u;
+            const u32 zq = zslot && sf.clip_w <= 320u && (g_ld_step_q ? LD_SV(g_ld_step_q) < 4u : ld_small_view(sf.clip_w, sf.clip_h) && LD_SV(LD_SQ(&g.zdepths[zslot - 1])) < 4u) ? 4u : zslot ? LD_SQ(&g.zdepths[zslot - 1]) : 4u;
             D3D12_RECT zr; const int zk = zslot ? ld_clear_scissor(g.zdepths[zslot - 1].w, g.zdepths[zslot - 1].h, zq, &zr) : 0;
             if (zk >= 0)
                 g.list->lpVtbl->ClearDepthStencilView(g.list, dsv,
@@ -21795,6 +21837,8 @@ static const char* ld_pass_name(const ID3D12PipelineState* p)
     for (int i = 0; i < WVD_PSOS; i++) if (p == g_wave.pso[i]) { snprintf(s, sizeof s, "wave %d", i); return s; }
     for (int i = 0; i < PZD_PSOS; i++) if (p == g_pizza.pso[i]) { snprintf(s, sizeof s, "pizza %d", i); return s; }
     for (int i = 0; i < ICD_PSOS; i++) if (p == g_ice.pso[i]) { snprintf(s, sizeof s, "ice %d", i); return s; }
+    { const int i = aura_pso_of(p); if (i >= 0) { snprintf(s, sizeof s, "aura %d", i); return s; } }
+    if (names_pso_of(p) >= 0) return "a glowing name";
     for (u32 i = 0; i < sizeof g_five.pso / sizeof g_five.pso[0]; i++) if (p == g_five.pso[i]) { snprintf(s, sizeof s, "five %u", i); return s; }
     for (int i = 0; i < 4; i++) if (p == g_sblit_pso[i].pso) return "ld_scaled_blit";
     for (int i = 0; i < 3; i++) if (p == g_lay_pipe.pso[i]) return "window layers"; else if (p == g_perf.pso[i]) return "performance display";

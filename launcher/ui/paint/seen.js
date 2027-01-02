@@ -1,0 +1,22 @@
+// Calypso, https://github.com/TheEvilMF/Calypso. Not open source: nobody, and no AI tool, may use this in another project unless PERMISSIONS.md on that page lists it. Free mods for Calypso are fine. See LICENSE.
+// What is really seen of a picture from where the camera stands, and where 1.1.12 would have laid it: nothing that is clicked onto a car may lie worse than it did there.
+//   seen(P, place, names) -> { px: how large it is on the screen (only to compare), share: 0..1 of it in sight, whole: 0..1 = its largest piece in sight, without a step, a gap or a bend }      old(P) -> P with the parts of 1.1.12
+//   rate(s) = one number out of the two      names(P, Q, panel, place) = the parts of today under a picture that stood inside one part of 1.1.12
+import { V } from './engine/gl.js'; import { findPanels, tableOf } from './engine/panels.js'; import { places } from './engine/places.js';
+export function old(P) {
+  const e = P.e; if (e.map === 1) return P; if (!e._old) { const panels = e.sets[1] || findPanels(e.car, e.panelPaint, tableOf(e.car.name, 1), 1), E = Object.create(e, { panels: { value: panels } }); e._old = { E, places: places(E) }; }
+  return Object.create(P, { e: { value: e._old.E }, places: { value: e._old.places } }); }
+const net = (place, n = 24) => { const [w, h] = place.size, ny = Math.min(n, Math.max(6, Math.round(n * h / w))), out = V.norm(place.out), u = V.norm(place.up), r = V.cross(u, out), C = []; for (let j = 0; j < ny; j++) for (let i = 0; i < n; i++) C.push(V.add(V.add(place.at, V.mul(out, 3)), V.add(V.mul(r, ((i + .5) / n - .5) * w), V.mul(u, ((j + .5) / ny - .5) * h)))); return { C, n, ny, out, down: V.mul(out, -1), cell: w * h / n / ny }; };
+const cut = (L, t) => L.list[L.of[t]].name[0] === '*';      // a piece that is divided between parts: panels.at() says which one at this point
+export function names(P, Q, panel, place) { const { C, down } = net(place, 16), { car } = P.e, O = Q.e.panels, L = P.e.panels, m = new Map(); let n = 0; if (L === O) return [panel.name];
+  for (const o of C) { const h = car.ray(o, down, 6, t => cut(O, t) || O.list[O.of[t]].name === panel.name); if (!h || O.list[O.at(h.tri, h.p)].name !== panel.name) continue; const p = L.list[L.at(h.tri, h.p)]; if (p.loose || p.name[0] === '*') continue; n++; m.set(p.name, (m.get(p.name) || 0) + 1); }
+  return [...m].filter(([, k]) => k > n * .05).sort((a, b) => b[1] - a[1]).map(x => x[0]); }
+export function seen(P, place, names, fine = 24) {
+  const e = P.e, { car } = e, L = e.panels, px = e.orig && e.orig.px, own = P.doc.layers.find(l => l.type === 'original'), all = !px || !own || own.hidden || own.trim > 0, white = (e.orig && e.orig.white || 1) * 255, eye = P.view.eye(), { C, n, ny, out, down, cell } = net(place, fine), D = new Float32Array(C.length), on = new Uint8Array(C.length), T = new Uint8Array(C.length), tilt = Math.max(.1, place.size[0] / n * 1.1), mine = new Set(names); let sum = 0, cnt = 0;
+  C.forEach((o, i) => { const h = car.ray(o, down, 6, t => cut(L, t) || mine.has(L.list[L.of[t]].name)); if (!h || !mine.has(L.list[L.at(h.tri, h.p)].name) || e.never && e.never[h.tri]) return; const face = V.dot(h.n, out); if (face < .2) return;
+    if (!all) { const v = [0, 1].map(k => Math.min(1023, Math.max(0, [0, 1, 2].reduce((a, j) => a + car.uv[car.tri[h.tri * 3 + j] * 2 + k] * h.bary[j], 0) * 1024 | 0))), z = (v[1] * 1024 + v[0]) * 4; if (px[z] / 255 * (px[z + 1] / white - .1) < .14) return; }
+    const to = V.sub(h.p, eye), far = V.len(to), d = V.mul(to, 1 / far), look = -V.dot(h.n, d); if (look < .04) return; const k = P.view.sees(eye, d); if (k && V.len(V.sub(k.point, eye)) < far - .15) return; on[i] = 1; T[i] = face > .8 ? 1 : 0; D[i] = h.t; cnt++; sum += cell / Math.max(.25, face) * look / far / far; });
+  let even = 0, most = 0; const step = (i, j) => on[j] && Math.abs(D[i] - D[j]) > tilt; for (let i = 0; i < on.length; i++) if (on[i] && T[i] && !(i % n < n - 1 && step(i, i + 1)) && !(i + n < on.length && step(i, i + n))) even++;
+  for (let i = 0; i < on.length; i++) { if (on[i] !== 1) continue; const st = [i]; on[i] = 2; let c = 0; while (st.length) { const q = st.pop(), x = q % n; c++; for (const w of [x ? q - 1 : -1, x < n - 1 ? q + 1 : -1, q - n, q + n]) if (w >= 0 && w < on.length && on[w] === 1 && Math.abs(D[w] - D[q]) < .5) { on[w] = 2; st.push(w); } } most = Math.max(most, c); }
+  return { px: sum * 1e4, share: cnt / C.length, whole: Math.min(most, even) / C.length }; }
+export const rate = s => s.px * (.03 + s.whole ** 2.5);

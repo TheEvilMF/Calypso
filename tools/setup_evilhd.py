@@ -137,7 +137,7 @@ def ensure_tool():
     man = os.path.join(ROOT, 'twistedmetal', 'src', 'calypso_utf8.manifest')      # as all our programs: paths are UTF-8
     if not os.path.isfile(man):
         man = os.path.join(ROOT, '..', 'twistedmetal', 'src', 'calypso_utf8.manifest')
-    if os.path.exists(exe) and os.path.getmtime(exe) >= max(os.path.getmtime(os.path.join(HERE, 'evilhd', f)) for f in ('evilhd.cpp', 'recipe3.h', 'bc7_enc.h')) and b'activeCodePage' in open(exe, 'rb').read():
+    if os.path.exists(exe) and os.path.getmtime(exe) >= max(os.path.getmtime(os.path.join(HERE, 'evilhd', f)) for f in ('evilhd.cpp', 'recipe3.h', 'bc7_enc.h', 'dxup.h')) and b'activeCodePage' in open(exe, 'rb').read():
         return exe
     say('building the Evil HD tool ...')
     obj = os.path.join(ROOT, 'runs', 'evilhd_build')
@@ -381,8 +381,8 @@ class Maker:
             raise no_room(s.ev, ROOM_ALL)
         if code:
             say('the upscaler does not run here (%d): %s' % (code, out[-600:].strip()))
-            raise Stop(3, 'THIS GRAPHICS CARD CANNOT MAKE EVIL HD', 'It needs a card and a driver with Vulkan. A new driver from the maker of your card may help. The game plays without Evil HD.')
-        say(' '.join(out.split('\n')[:1]).strip() or 'the upscaler runs')
+            raise Stop(3, 'EVIL HD CANNOT BE MADE HERE', 'The program that enlarges the textures stopped in the driver of your graphics card, and the second way, with Direct3D, did not work either. Another driver may help. The game plays without Evil HD.')
+        say(out.strip()[-600:] or 'the upscaler runs')
 
     def scan(s):
         if os.path.isfile(s.all) and os.path.isfile(s.uses):

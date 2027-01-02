@@ -270,6 +270,8 @@ int  rsx_live_draw_marks(uint32_t frame, const rsx_mark* m, int n);      /* the 
 #include "rsx_wave.h"      /* Thumper's Sound Wave, and its two calls */
 #include "rsx_pizza.h"     /* Pizza Boy's saws and pizza, and their two calls */
 #include "rsx_ice.h"       /* Dark Tooth's Popsicle, and its two calls */
+#include "rsx_aura.h"      /* the aura of a tournament's winner, and its two calls */
+#include "rsx_names.h"     /* names of players that burn, freeze, drip, and their call */
 int  rsx_live_draw_tm_gpufx(void);                   /* the title's finishing pass runs on the graphics card (LD_TM_GPUFX): without it the last three do nothing */
 void rsx_live_draw_live_fps_limit(int fps);          /* 0 = off, -1 = as many as the screen shows */
 void rsx_live_draw_present_mode(int mode);           /* 0 at once, 1 V-Sync, 2 every second step of the screen, 3 a variable refresh rate */

@@ -201,6 +201,7 @@ void func_001A8560(ppu_context* ctx)
     if (lesson < 64) for (int i = 0; i < 5; i++) s_train.key[lesson][i] = (uint32_t)ctx->gpr[5 + i];
     func_001A8560_lifted(ctx);
 }
+int tm_newcar_special_begun(void);      /* tm_newcars_special.cpp */
 void func_001ABE18(ppu_context* ctx)
 {
     const uint32_t t = (uint32_t)ctx->gpr[3];
@@ -209,6 +210,10 @@ void func_001ABE18(ppu_context* ctx)
         for (uint32_t i = 0; i < 64; i++) { const uint32_t* k = s_train.key[i], at = t + i * LESSON; if (!k[0]) continue; n++;
             copy_lesson(ctx, at + L_HEAD, 0x60, k[0], 0); copy_lesson(ctx, at + L_TIMES, 0x60, k[1], 0); copy_lesson(ctx, at + L_NAME, 0x60, k[2], 0); copy_lesson(ctx, at + L_SAYS, 0x100, k[3], k[4]); }
         fprintf(stderr, "[prompts] training: %d lessons with the new words\n", n); fflush(stderr); }
+    /* Lesson 12 is FIRE, 20 the car's OTHER SPECIAL: 001AAB08 looks at the kind of weapon that was fired last (+0, -1 = none). The added cars' specials fire none of the title's weapons, so nothing was counted and the training had no end.
+     * 70 counts in both, without another question. */
+    if (const int begun = tm_newcar_special_begun(); begun && vm_read32(t + 0x24) < vm_read32(t + LESSONS)) {
+        const uint32_t kind = vm_read32(t + 0x2C + 4 * vm_read32(t + 0x24)); if (kind == 12 || (kind == 20 && begun == 2)) { vm_write32(t, 0x70); vm_write8(t + 4, 0); vm_write32(t + 0xC0, 0); } }
     func_001ABE18_lifted(ctx); lessons_keep_size(ctx, t);
 }
 

@@ -235,13 +235,15 @@ void main(){vec3 n=normalize(wN),P=wP+uSeed;vec4 g=texture(uAge,vec3(sUv,uSlice)
 
 // ---- the car's own details (lamps, glass, bare metal, rust): D' = P'(1-W') + D W'   (two draws: multiply by W', then add P'(1-W'))
 export const ORIG_FS = LAYER + SEEN + `
-uniform sampler2D uA,uB,uC;uniform sampler2DArray uAge,uFixed;uniform float uRustO,uShade,uWhite,uTrim;uniform int uStep;
+uniform sampler2D uA,uB,uC;uniform sampler2DArray uAge,uFixed,uKept;uniform float uRustO,uShade,uWhite,uTrim;uniform int uStep,uKeep;uniform vec3 uFactory;
 void main(){vec4 A=texture(uA,sUv),B=texture(uB,sUv),C=texture(uC,sUv);float M=C.r,sh=mix(1.,min(C.g/uWhite,1.),uShade);
  vec3 W=min(clamp(A.rgb-B.rgb,0.,1.)/uWhite,vec3(1.));vec3 cl=mix(W,vec3(min(C.g/uWhite,1.)),M*(1.-uRustO));                       // specks closed
  vec3 w=mix(min(cl/max(min(C.g/uWhite,1.),.3),vec3(1.)),cl,mix(1.,uShade,M)),p=seen(B.rgb)*(1.-M*(1.-uRustO));float m=mask();
  // bare metal, carbon, wood and chrome can take the paint too (uTrim); their own grain stays to be seen in it. Never glass and lamps (uFixed), hardly what sees no open sky: seats, wheel houses, underside
  if(uTrim>0.){vec3 L=vec3(.299,.587,.114);float sky=texture(uAge,vec3(sUv,uSlice)).g,l=dot(B.rgb,L),a=l;for(int i=0;i<8;i++){float q=float(i)*.785398;a+=dot(texture(uB,sUv+vec2(cos(q),sin(q))*(i%2==0?.012:.006)).rgb,L);}a/=9.;
   float t=uTrim*(1.-texture(uFixed,vec3(sUv,uSlice)).r)*smoothstep(.10,.30,sky)*(1.-M),gr=clamp(.35+.55*(l+.01)/(a+.01),.30,1.)*mix(1.,.45+.55*smoothstep(.1,.8,sky),uShade);w=mix(w,vec3(gr),t);p*=1.-t;}
+ // what never takes paint (map 2): the picture as it left the disc, in the factory's colour, whatever the base is
+ if(uKeep==1){float k=texture(uKept,vec3(sUv,uSlice)).r;p=mix(p,seen(B.rgb+(uFactory-B.rgb)*clamp(A.rgb-B.rgb,0.,1.)),k);w=mix(w,vec3(0.),k);}
 #ifdef FINISH
  float k=clamp(1.-dot(w,vec3(.3333))/max(sh,.35),0.,1.)*m;oF=vec4(k,0.,0.,k);oG=vec4(.502*k,A.a*k,k,k);          // rough 1 = "the game's own maths" (render.md 5.1); g = factory gloss, b = how much of it
 #else

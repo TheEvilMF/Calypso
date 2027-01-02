@@ -20,6 +20,7 @@
 #include "tm_newcars.h"
 #include "tm_balance.h"
 #include "tm_bots_director.h"
+#include "tm_bots_eyes.h"
 #include "tm_watch.h"
 #include "tm_cage.h"
 #include "tm_cage_page.h"
@@ -480,7 +481,7 @@ void func_005129C0(ppu_context* ctx)      /* a computer driver thinks, once a fr
                 foe[me] = (uint8_t)f; static int said; if (said++ < 40) { fprintf(stderr, "[bots] place %u, side %u: not after his mate %u but after %d\n", me, side + 1, t, f == 255u ? -1 : (int)f); fflush(stderr); } }
             vm_write8(ai + PREY, (uint8_t)f); } }
     /* In ELECTRIC CAGE the title's way of its own (the 0Eh) is only for one who is outside and drives in; inside they fight as everywhere. */
-    { const InCage c(tm_bots_drives_in(ai)); if (c.on) tm_watch_bots_cage(ctx, ai); else tm_watch_bots(ctx, ai); tm_bots_head_before(ctx, ai); func_005129C0_lifted(ctx); drain(ctx); tm_bots_head_after(ctx, ai); }
+    { const InCage c(tm_bots_drives_in(ai)); if (c.on) tm_watch_bots_cage(ctx, ai); else tm_watch_bots(ctx, ai); tm_bots_eyes_before(ctx, ai); tm_bots_head_before(ctx, ai); func_005129C0_lifted(ctx); drain(ctx); tm_bots_head_after(ctx, ai); tm_bots_eyes_after(ai); }
     tm_bots_thought(ai);
     tm_e18_test_fire(ctx, ai);
 }

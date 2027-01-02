@@ -285,6 +285,7 @@ export class CarView {
     return { o: m.e, d: unit(sub([p[0] / p[3], p[1] / p[3], p[2] / p[3]], m.e)) };
   }
   // x, y = 0..1 from the top left corner of the canvas. -> { part, kind, paint, uv, side, point, normal, dist, ... } or null
+  sees(o, d) { if (!this.picker) this.picker = new Picker(this.car, this.shown); return this.picker.ray(o, d); }      // the first thing along this ray (guns, glass and tyres too), or null
   pick(x, y, only) { if (!this.picker) this.picker = new Picker(this.car, this.shown); const r = this.rayAt(x, y); return this.picker.ray(r.o, r.d, only); }
   // Where a picture goes that is dropped here; size = half its width in feet. On paint: the same as pick(). On a lamp glass, a gun, a wheel or just beside the car: the nearest paint that is well SEEN around the mouse (.beside = true);
   // its surface is continued to the mouse as long as the picture still lies on the paint then.   null = no paint near (far = how far to look, as a share of the picture's height)

@@ -27,8 +27,10 @@
 #include <unordered_map>
 #include <vector>
 #include "ppu_recomp.h"
+#include "tm_eighteen.h"
 #include "tm_guest.h"
 #include "tm_balance.h"
+#include "tm_newcars.h"
 const std::vector<std::string>& tm_mods_balance(void);      /* tm_mods.cpp: the mods' balance.csv, the first wins */
 
 namespace {
@@ -104,6 +106,26 @@ int put() { int n = 0; for (const Var& a : s_vars) { const uint32_t v = want(a);
 uint16_t sum() { uint32_t h = 2166136261u; for (const Var& a : s_vars) if (a.has_official) { const uint32_t v = have(a); for (int i = 0; i < 4; i++) h = (h ^ (v >> 8 * i & 255u)) * 16777619u; } return (uint16_t)(h ^ h >> 16); }
 int said() { const uint8_t b = vm_read8(SAYS); return b == 0xB1u ? TM_BALANCE_SHIPPED : b == 0xB2u ? TM_BALANCE_OFFICIAL : 0; }
 void say(int set) { const uint8_t b = (uint8_t)(0xB0u + set); const uint16_t k = sum(); if (vm_read8(SAYS) == b && vm_read16(SUM) == k) return; vm_write8(SAYS, b); vm_write16(SUM, k); vm_write8(AGAIN, 1); }
+/* Darkside, Dark Tooth and Minion turn better (the owner's orders of 2027-01-01 and 01-02): everywhere, offline and online, whichever numbers the row BALANCE stands on, and with a computer driver too. So it is no part of the two sets above and not in
+ * their sum. Turning is no registered number: the title copies word 7 of a car's row (0x00F3AE08 + 0x40 x row) into the car when it is made (vehicle +0x59F0 +0x100C), and its driving (0x00089A78) turns by that x (1 - .4 x share of the top
+ * speed). Here the car's own copy is more up to half of its top speed or a little more (105, 108 and 110 mph) and goes back to the row's own towards it and with turbo, so that they stay calm there. Each frame, on every PC for every such car: all agree. */
+float get_f(uint32_t a) { const uint32_t u = vm_read32(a); float f; memcpy(&f, &u, 4); return f; }
+void set_f(uint32_t a, float f) { uint32_t u; memcpy(&u, &f, 4); vm_write32(a, u); }
+constexpr struct { uint32_t number; float more /* so much more; it turns them about a fifth faster, they slide less far */, full /* up to this share of the top speed */, calm /* nothing more from this one on */; } TURNS[] = {
+    { 900u, .12f, .5f, .85f } /* Darkside. Measured in the game, 180 degrees from 30 mph 4.8 s, now 3.8; from 60 mph 5.0, now 4.2; from 90 mph 6.7, now 6.5 */,
+    { 929u, .24f, .6f, .9f } /* Dark Tooth, heavier and with more pull: he is at 70 mph before he has turned round. From 30 mph 5.8 s, now 4.6; from 60 mph 6.2, now 5.1; from 90 mph 6.6, now 6.6 */,
+    { 928u, .24f, .6f, .9f } /* Minion. From 30 mph 5.5 s, now 4.4; from 60 mph 6.0, now 4.8; from 90 mph 6.5, now 6.3 */ };
+void trucks_turn()
+{
+    constexpr uint32_t HANDLING = 0x00F3AE08u, CAR = 0x59F0u, TURN = CAR + 0x100Cu, TOP = CAR + 0xFF0u /* mph */, BODY = CAR + 0x58u, V_TYPE = 0x68u, V_ROW = 0x6Cu;
+    for (uint32_t i = 0, n = std::min<uint32_t>(vm_read32(0x012BB17Cu), 19u); i < n; i++) {
+        const uint32_t v = vm_read32(TM_AT_ACTIVE + 4 * i); if (!v) continue; const TmNewCar* const added = tm_newcar_of(v); const uint32_t number = added ? added->type : vm_read32(v + V_TYPE);      /* an added car has its lender's number at V_TYPE */
+        for (const auto& t : TURNS) if (t.number == number) {
+            const uint32_t b = vm_read32(v + BODY); const float row = get_f(HANDLING + 0x40u * vm_read32(v + V_ROW) + 7 * 4), top = get_f(v + TOP); if (!b || !(top > 1) || !(row > 0)) break;
+            const float x = get_f(b + 0x1B0u), y = get_f(b + 0x1B4u), share = std::sqrt(x * x + y * y) * .6818182f / top, k = std::clamp((share - t.full) / (t.calm - t.full), 0.f, 1.f), want = std::isfinite(share) ? row * (1 + t.more * (1 - k * k * (3 - 2 * k))) : row;
+            if (std::isfinite(want) && get_f(v + TURN) != want) set_f(v + TURN, want);
+            break; } }
+}
 void put_and_say(const char* why) { const int n = put(); fprintf(stderr, "[balance] %s: %s, %d numbers changed\n", why, s_online ? word(s_room) : s_row == TM_BALANCE_OFFICIAL ? word(s_row) : s_file.empty() ? "as shipped" : "as shipped, with the mods' numbers", n); fflush(stderr); }
 
 /* A number is filed (before that it gets its value). */
@@ -176,6 +198,7 @@ void tm_balance_movie(std::vector<uint8_t>& o)
 /* From the frame hook, once a match runs: the list for whoever makes a mod, and what happened. */
 void tm_balance_match(void)
 {
+    trucks_turn();
     static bool done; if (done) return; std::lock_guard<std::mutex> g(s_lock); done = true;
     if (!s_names.empty()) { const std::string to = std::string(getenv("TM_MODS_DIR")) + "/balance_names.csv";      /* once */
         if (FILE* f = fopen(to.c_str(), "rb")) fclose(f);

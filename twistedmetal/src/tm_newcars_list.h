@@ -81,7 +81,7 @@ constexpr TmNewCarEntry k_newcar_list[] = {
       .paint = { { 0xA08552, TM_NEWCAR_WHITE, 5 }, { 0x3A3D40, TM_NEWCAR_WHITE, 5 }, { 0x1C2549, TM_NEWCAR_WHITE, 2 }, { 0x151618, TM_NEWCAR_WHITE, 0 }, { 0x444728, 0x232C1B, 1 } }, .paints = { u"Site Yellow", u"Pig Iron" },
       .sound = { "cab", "muscle", -1.5f, nullptr },                 /* Darkside's big diesel, a semitone and a half lower. Beside Junkyard Dog's (louder when it stands, thin and hoarse at the top) it stays deep: 251 Hz in the middle of the sound at full speed against 334; as loud as Darkside. engine.py: loops and gear changes as clean as his */
       .pad = { 20, { 255, 190, 40 }, { 255, 190, 40 } },            /* the yellow of a building site */
-      .stand = { 10, { -16.35f, 23.f, -.9f }, { -16.95f, 21.87f, 3.55f }, 1.f, 0x1E, 1.f, k_slam_cams } },
+      .stand = { 10, { -16.35f, 23.f, -.9f }, { -17.039f, 21.702f, 4.73f }, 1.148f, 0x1E, 1.f, k_slam_cams } },
     /* 923 in the trees that make him; 928 from here on. His menu model says 923 = place 23 */
     { .number = 928, .show = 23, .lender = 910, .file = "minion", .pre = "min", .name = u"Minion", .balance = "MINION", .balance_small = "minion", .special = TM_SPECIAL_MINION,
       .paint = { { 0x4A4434, TM_NEWCAR_WHITE, 5 }, { 0x201C1A, TM_NEWCAR_WHITE, 5 }, { 0x1C2549, TM_NEWCAR_WHITE, 2 }, { 0x151618, TM_NEWCAR_WHITE, 0 }, { 0x444728, 0x232C1B, 1 } }, .paints = { u"Olive Drab", u"Scorched" },

@@ -17,6 +17,7 @@
 #include "tm_addr.h"
 #include "tm_eighteen.h"
 #include "tm_guest.h"
+#include "tm_honors.h"
 #include "np_vlan.h"
 #include "tm_voice.h"
 #include "tm_online.h"
@@ -254,7 +255,7 @@ void tm_online_frame(ppu_context* ctx)
 {
     const bool menus = vm_read32(0x00F52408u) != 0; rsx_live_draw_front_end(menus);      /* the menus with their cars: Evil HD gives those no stones and the full motion blur (Axel's tyres) */
     tm_notice_frame();      /* before the test: a notice can come up offline too */
-    tm_files_frame(menus);
+    tm_files_frame(menus); tm_honors_frame(ctx, menus);
     using Clock = std::chrono::steady_clock; const bool paint = tm_designs_on(); const auto t0 = Clock::now(); if (paint) tm_designs_own_frame(ctx); const auto own = Clock::now() - t0;      /* the player's own paint jobs: offline, too */
     if (!np_vlan_on()) { tm_balance_frame(0, false); return; }
     constexpr uint32_t TYPE = 0x0156CF08u, STATE = 0x015F8208u, SPEAKS = 0x01220AC5u;     /* 1 LAN, 2 internet; NetInit's state; it shows its errors */

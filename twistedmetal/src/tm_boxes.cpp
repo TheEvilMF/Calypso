@@ -12,7 +12,7 @@
  * WHERE IT COMES FROM. Who is thrown out of a wreck, or is run over, becomes a limp body (003AF938): its parts are put where his bones are (figure + 1820, so many as + 1824 says). The title asks whether he is
  * shown (00382D74), not whether his bones are there. Are they not (a picture of him that is broken or not read yet: the pointer is 0, or the turns are all zero), every part of him is a body without a place.
  * So his bones are looked at first, and those that are none are taken from the last one who had them all: all people have the same 23.
- * TM_BOXES=0: as the console. =2: only tell. TM_BONES=0: without the second half (tests).
+ * TM_BOXES=0: as the console. =2: only tell. =3: also tells the greatest speed, spin and place there has been. TM_BONES=0: without the second half (tests).
  */
 #include <cmath>
 #include <cstdio>
@@ -28,7 +28,7 @@ namespace {
 constexpr uint32_t ADD_WHOLE = 0x00A97F28u, ADD = 0x00A94528u, ADD_MANY = 0x00A9F760u, MOVE = 0x00AA3698u, MOVE_WHOLE = 0x00AA1CB8u;
 constexpr uint32_t B_OFF = 0x70u, B_SCALE = 0x90u;      /* whole number = (place + off) * scale */
 tm_ppu_fn s_add_whole, s_add, s_add_many, s_move, s_move_whole;
-bool s_keep = true;
+bool s_keep = true, s_most;
 unsigned s_n;
 
 inline uint32_t rd(uint32_t a) { return vm_read32(a); }
@@ -71,18 +71,29 @@ void move_whole(ppu_context* c) { const uint32_t h = r(c, 4), b = r(c, 5), n = r
 constexpr uint32_t B_NO = 0xD4u /* its number, never given twice */, STATE = 0xF0u, WORDS = 56u; /* up to + 1D0 */
 struct Kept { uint32_t no = 0, step = 0, w[WORDS]; };
 std::unordered_map<uint32_t, Kept> s_was; uint32_t s_step, s_back;
-inline bool real(uint32_t u) { return (u >> 23 & 255u) < 127u + 24u; }      /* a number, and not one beyond every map (16 million) */
-const char* wrong(const uint32_t* w)
+inline bool below(uint32_t u, uint32_t bits) { return (u >> 23 & 255u) < 127u + bits; }      /* a number, and smaller than 2 to the power of `bits` */
+inline bool real(uint32_t u) { return below(u, 17); }      /* a place on a map: none is 131,072 ft wide. Until 1.1.12 sixteen million were good enough: a car with such a speed is in every box of the map at once */
+/* below 2 to the power of `bits`: 32,768 ft/s, a million rad/s, 131,072 ft; a turn is a matrix or four numbers of a length of 1. Spin has to have that much room: what flies off a broken thing is BORN with 4,782 and 5,927 rad/s (LA Skyline),
+ * and the physics itself brings it down in its first step. A limit of 4,096 took such pieces for broken and put them under the map. */
+struct Part { uint32_t from, n, bits; const char* is; };
+constexpr Part PART[] = { { 48, 3, 15, "speed" }, { 52, 3, 20, "spin" }, { 12, 3, 17, "place" }, { 0, 3, 1, "turn" }, { 4, 3, 1, "turn" }, { 8, 3, 1, "turn" }, { 16, 3, 17, "middle" }, { 20, 3, 17, "middle" }, { 24, 4, 1, "turn" }, { 28, 4, 1, "turn" } };
+const Part* wrong(const uint32_t* w, uint32_t* which, const Part* from = PART)
 {
-    static const struct { uint32_t from, n; const char* is; } PART[] = { { 48, 3, "speed" }, { 52, 3, "spin" }, { 12, 3, "place" }, { 0, 3, "turn" }, { 4, 3, "turn" }, { 8, 3, "turn" }, { 16, 3, "middle" }, { 20, 3, "middle" }, { 24, 4, "turn" }, { 28, 4, "turn" } };
-    for (const auto& q : PART) for (uint32_t i = 0; i < q.n; i++) if (!real(w[q.from + i])) return q.is;
+    for (const Part* q = from; q != PART + sizeof PART / sizeof *PART; q++) for (uint32_t i = 0; i < q->n; i++) if (!below(w[q->from + i], q->bits)) { *which = w[q->from + i]; return q; }
     return nullptr;
+}
+void name_or(uint32_t b, char* name);
+void most(uint32_t b, const uint32_t* w, bool after)      /* TM_BOXES=3: how near do good bodies come to the limits? */
+{
+    static float had[3][2]; static const uint32_t FROM[3] = { 48, 52, 12 }; static const char* const IS[3] = { "speed", "spin", "place" };
+    for (int k = 0; k < 3; k++) { float f = 0; for (uint32_t i = 0; i < 3; i++) { float x; memcpy(&x, w + FROM[k] + i, 4); x = std::fabs(x); if (x > f) f = x; }
+        if (!(f > had[k][after] * 1.1f)) continue; had[k][after] = f; char name[40]; name_or(b, name); fprintf(stderr, "[boxes] the greatest %s %s the physics so far: %.1f, %s, motion %u\n", IS[k], after ? "after" : "before", f, name, vm_read8(b + 0xE8u)); }
 }
 /* A car keeps more than its body: what its wheels touch, how they turn. Once that is no number it gives its body one again in every step, for 5 to 20 seconds (seen). So that part of it is kept as well, and what is no number in it gets what stood there before. */
 constexpr uint32_t CARS = 0x012BB0F0u, PLACES = 18u, V_BODY = 0x5A48u, V_COPTER = 0x59F4u, V_KIND = 0x94u, V_FROM = 0x5A00u, V_MORE = 0x3000u, V_SIZE = V_FROM + V_MORE;
 uint32_t s_car[PLACES]; uint8_t s_wheels[PLACES][V_MORE];      /* as it lies there */
 inline uint32_t body_of(uint32_t v) { return rd(v + (vm_read8(v + V_KIND) == 2 ? V_COPTER : V_BODY)); }
-inline bool none(uint32_t u) { return (u & 0x7FFF0000u) == 0x7FC00000u; }
+inline bool none(uint32_t u) { return (u & 0x7FFF0000u) == 0x7FC00000u || (u & 0x7FFFFFFFu) == 0x7F800000u; }      /* no number, or without an end */
 int mend(uint32_t b)      /* whose body is it? */
 {
     for (uint32_t p = 0; p < PLACES; p++) { const uint32_t v = rd(CARS + 4 * p); if (v < 0x10000u || body_of(v) != b) continue;
@@ -90,18 +101,23 @@ int mend(uint32_t b)      /* whose body is it? */
         return (int)p; }
     return -1;
 }
-void heal(uint32_t b, const uint32_t* w, const char* what, bool after)
+void name_or(uint32_t b, char* name)
 {
-    const int who = mend(b);
+    name_of(b, name); if (!name[0]) snprintf(name, 40, "a thing"); for (uint32_t p = 0; p < PLACES; p++) { const uint32_t v = rd(CARS + 4 * p); if (v >= 0x10000u && body_of(v) == b) snprintf(name, 40, "the car of player %u", p); }
+}
+void heal(uint32_t b, const uint32_t* w, const Part* what, uint32_t which, bool after)
+{
+    const int who = mend(b); uint32_t other; const bool stays = what < PART + 2 && !wrong(w, &other, PART + 2);      /* only how it moves is wrong, not where it is */
     const auto it = s_was.find(b); const bool had = it != s_was.end() && it->second.no == rd(b + B_NO); const uint32_t n = ++s_back;
     if (n <= 24 || !(n & (n - 1))) { char name[40]; name_of(b, name); if (who >= 0) snprintf(name, sizeof name, "the car of player %d", who); float q[3] = {}; if (had) memcpy(q, it->second.w + 12, 12);
-        fprintf(stderr, "[boxes] %s, body 0x%08X: its %s is no number %s (%u times)%s", name[0] ? name : "a thing", b, what, after ? "after the physics" : "before the physics", n, s_keep ? had ? ", back to where it was:" : ", it gets a place of its own" : "");
+        float f; memcpy(&f, &which, 4); char is[48]; if (std::isfinite(f)) snprintf(is, sizeof is, "too much, %.6g", f); else snprintf(is, sizeof is, "no number, %08X", which);
+        fprintf(stderr, "[boxes] %s, body 0x%08X: its %s is %s, %s (%u times)%s", name[0] ? name : "a thing", b, what->is, is, after ? "after the physics" : "before the physics", n, !s_keep ? "" : had ? ", back to where it was:" : stays ? ", it stands still where it is" : ", it gets a place of its own");
         fprintf(stderr, had ? " %.1f %.1f %.1f\n" : "\n", q[0], q[1], q[2]); }
     if (!s_keep) return;
     uint32_t to[WORDS]; memcpy(to, had ? it->second.w : w, sizeof to); const uint32_t ONE = 0x3F800000u;
-    if (!had) { for (uint32_t i = 0; i < 12; i++) to[i] = i % 5 ? 0 : ONE; for (uint32_t i = 12; i < 36; i++) if ((i & 3) < 3 || i >= 24) to[i] = 0; to[27] = to[31] = ONE;
+    if (!had && !stays) { for (uint32_t i = 0; i < 12; i++) to[i] = i % 5 ? 0 : ONE; for (uint32_t i = 12; i < 36; i++) if ((i & 3) < 3 || i >= 24) to[i] = 0; to[27] = to[31] = ONE;
         const float low = -3000; for (uint32_t i : { 14u, 18u, 22u }) memcpy(to + i, &low, 4); }
-    else for (uint32_t i = 0; i < 4; i++) { if (i < 3) to[16 + i] = to[20 + i]; to[24 + i] = to[28 + i]; }      /* where it was at the end of that step, and nowhere else before */
+    else if (had) for (uint32_t i = 0; i < 4; i++) { if (i < 3) to[16 + i] = to[20 + i]; to[24 + i] = to[28 + i]; }      /* where it was at the end of that step, and nowhere else before */
     to[15] = w[15]; to[19] = w[19]; to[23] = w[23];      /* the clock goes on */
     for (uint32_t i = 32; i < 40; i++) if (i >= 36 || !real(to[i])) to[i] = 0;
     for (uint32_t i = 48; i < WORDS; i++) to[i] = 0;                        /* it stands still */
@@ -117,7 +133,8 @@ void tm_bodies_look(uint32_t world, int after)
     for (uint32_t g = 0; g < n; g++) { const uint32_t at = rd(groups + 4 * g); if (at < 0x10000u) continue; const uint32_t list = rd(at + 0x4Cu), k = rd(at + 0x50u); if (k > 8192u || list < 0x10000u) continue;
         for (uint32_t i = 0; i < k; i++) { const uint32_t b = rd(list + 4 * i); if (b < 0x10000u || rd(b) != BODY) continue;
             for (uint32_t j = 0; j < WORDS; j++) w[j] = rd(b + STATE + 4 * j);
-            if (const char* what = wrong(w)) { heal(b, w, what, after != 0); continue; }
+            uint32_t which; if (const Part* what = wrong(w, &which)) { heal(b, w, what, which, after != 0); continue; }
+            if (s_most) most(b, w, after != 0);
             if (after) { Kept& q = s_was[b]; q.no = rd(b + B_NO); q.step = s_step; memcpy(q.w, w, sizeof w); } } }
     if (after) for (uint32_t p = 0; p < PLACES; p++) { const uint32_t v = rd(CARS + 4 * p), b = v >= 0x10000u ? body_of(v) : 0; const auto it = b ? s_was.find(b) : s_was.end(); if (s_car[p] != v) s_car[p] = 0; if (it == s_was.end() || it->second.step != s_step) continue;
         memcpy(s_wheels[p], vm_base + v + V_FROM, V_MORE); s_car[p] = v; }
@@ -159,7 +176,7 @@ void run_over(ppu_context* c) { limp(c, s_run_over); }
 
 void tm_boxes_install(void)
 {
-    if (const char* e = tm_test_env("TM_BOXES")) { if (e[0] == '0') return; if (e[0] == '2') s_keep = false; /* only tell */ }
+    if (const char* e = tm_test_env("TM_BOXES")) { if (e[0] == '0') return; if (e[0] == '2') s_keep = false; /* only tell */ s_most = e[0] == '3'; }
     const struct { uint32_t at; tm_ppu_fn* was; tm_box_fn now; } ALL[] = { { ADD_WHOLE, &s_add_whole, add_whole }, { ADD, &s_add, add }, { ADD_MANY, &s_add_many, add_many }, { MOVE, &s_move, move }, { MOVE_WHOLE, &s_move_whole, move_whole } };
     for (const auto& a : ALL) if (!(*a.was = ppu_lookup_function(a.at))) { fprintf(stderr, "[boxes] 0x%08X is not there: off\n", a.at); return; }
     for (const auto& a : ALL) ppu_register_function(a.at, a.now);

@@ -87,16 +87,16 @@ uint32_t dkt_fire_on(Game& f, uint32_t d, uint32_t m, uint32_t id, V3 at, float 
     dkt_fire_ends(f, d); const uint32_t p = f.local(0x100); wv(p, at); const uint32_t e = f.go(0x691BE8u, { m + 0x30, m, id, 0, p, 0, 0 }, { scale }); if (!e) return 0;
     wr(e + 0x15DCu, rd(e + 0x15DCu) & 0x7FFFFFFFu); wr(d, e); f.go(0x6918D0u, { d }); dkt_fire_here(e, m, at); return e;
 }
-/* Rows of the program's particles that nothing uses (specials_particle_users.txt; claimed in our notes). The flame is made from 0x2C, a film of real fire that goes from yellow to a dark red: tongues that taper, blown back while he drives. */
-constexpr uint32_t DKT_FLAME = 0x78, DKT_TIPS = 0x79; void look_row(const Look& k);
+/* Particles of our own (LOOK_OURS). The flame is made from 0x2C, a film of real fire that goes from yellow to a dark red: tongues that taper, blown back while he drives. */
+constexpr uint32_t DKT_FLAME = LOOK_OURS + 10, DKT_TIPS = LOOK_OURS + 11; void look_row(const Look& k);
 constexpr Look DKT_LOOKS[] = {
     { DKT_FLAME, 0x2C, 0, { 12, 18 }, 1.2f, { 0, 18 }, { 1.2f, 2 },    .94f, { 0, .5f }, { 1.2f, 2 }, KEEP, KEEP, KEEP, 0, {} },
     { DKT_TIPS,  0x14, 0, {  8, 18 }, .8f,  { 0, 40 }, { .7f, 1.3f },  .3f,  { 1, 4 },   { .10f, .18f }, KEEP, KEEP, KEEP, 0, {} } };      /* sparks that leave the ends of it */
 void dkt_looks()
 {
-    constexpr uint32_t mark = 0xF7CD78u + 0x58u * DKT_TIPS + 8; if (rf(mark) == DKT_LOOKS[1].life[0] && rf(mark + 8) == DKT_LOOKS[1].rate) return;
-    for (const Look& k : DKT_LOOKS) { look_row(k); for (uint32_t i = 0; i < 0x40; i += 4) wr(0xF6FC20u + 0x120u * k.id + 0xC4 + i, rd(0xF6FC20u + 0x120u * k.from + 0xC4 + i)); }      /* the colours over the life stay its own */
-    constexpr uint32_t c = 0xF6FC20u + 0x120u * DKT_FLAME; for (uint32_t i = 0; i < 8; i++) { const float x = (float)i / 7; wf(c + 0x2C + 4 * i, .07f - .23f * x); wf(c + 0x9C + 4 * i, .06f + .1f * x); vm_write8(c + 0xC8 + 8 * i, (uint8_t)(110 - 90 * x)); }      /* it widens, then tapers; it rises; how much it glows */
+    constexpr uint32_t mark = look_em(DKT_TIPS) + 8; if (rf(mark) == DKT_LOOKS[1].life[0] && rf(mark + 8) == DKT_LOOKS[1].rate) return;
+    for (const Look& k : DKT_LOOKS) { look_row(k); for (uint32_t i = 0; i < 0x40; i += 4) wr(look_curve(k.id) + 0xC4 + i, rd(look_curve(k.from) + 0xC4 + i)); }      /* the colours over the life stay its own */
+    constexpr uint32_t c = look_curve(DKT_FLAME); for (uint32_t i = 0; i < 8; i++) { const float x = (float)i / 7; wf(c + 0x2C + 4 * i, .07f - .23f * x); wf(c + 0x9C + 4 * i, .06f + .1f * x); vm_write8(c + 0xC8 + 8 * i, (uint8_t)(110 - 90 * x)); }      /* it widens, then tapers; it rises; how much it glows */
 }
 /* His fire: the title's own burning particles, attached to matrices of ours whose third axis is the way of the jet. */
 constexpr uint32_t DKT_NECK_FIRE = 0x2C;

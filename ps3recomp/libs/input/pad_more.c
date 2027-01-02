@@ -61,11 +61,13 @@ int pad_in_tilt(int was, float part, float from)
 
 /* ---- who plays what ------------------------------------------------------------------------------------------------- */
 
-void pad_ports_give(const u8* there, int controllers, int* of_port, int ports, int takes)
+/* hands: somebody has pressed something on it and let it go again. One without hands on the first place is no player: another program's
+ * controller that nobody holds, a receiver, a wheel or pedals in the corner. It gives the first place to the one a button is pressed on. */
+void pad_ports_give(const u8* there, const u8* hands, int controllers, int* of_port, int ports, int takes)
 {
     for (int p = 0; p < ports; p++) {
         if (of_port[p] && !there[of_port[p] - 1]) of_port[p] = 0;
-        if (p && of_port[p] && of_port[p] == takes + 1 && !of_port[0]) { of_port[0] = of_port[p]; of_port[p] = 0; } }
+        if (p && of_port[p] && of_port[p] == takes + 1 && (!of_port[0] || !hands[of_port[0] - 1])) { const int had = of_port[0]; of_port[0] = of_port[p]; of_port[p] = had; } }
     for (int c = 0; c < controllers; c++) {
         int has = 0, at = -1;
         for (int p = ports - 1; p >= 0; p--) { if (of_port[p] == c + 1) has = 1; if (!of_port[p]) at = p; }

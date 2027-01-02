@@ -102,9 +102,17 @@ enum { NO_TARGET, LOST, MAX, STATIC_FIELD, SURGE, STINGERS, MOLOTOV, TORNADO, TW
 constexpr const char* WORDS[] = { "NO TARGET", "CONNECTION LOST", "MAX ATTACK", "Static Field", "Surge", "Stingers", "Molotov Cocktail", "Tornado Spin", "Tornado Cyclone", "Dust Devil", "Soul Dragger", "Hell Turbine", "Grand Slam", "Road Breaker" };
 constexpr uint32_t word(int i) { return TEXT + 0x40u * (uint32_t)i; }
 
-/* Particles of our own: rows of the program's three tables that nothing uses (looked for in all calls, all weapons and all files), each a copy of a type that
- * comes near (specials.md 18) with other numbers. Not A0-B8: those are the light trails of the guns. Times in 1/30 s, feet, feet per 1/30 s. */
-constexpr uint32_t SPARKS = 0x25, CRACKLE = 0x2F, BALL = 0x4A, DARK = 0x4B, DUST = 0x5B, EMBER = 0x65, FOUNTAIN = 0x71, CLODS = 0x7B, COMET = 0x7D, PALE = 0x72;
+/* Particles of our own, each a copy of a type that comes near (specials.md 18) with other numbers. Times in 1/30 s, feet, feet per 1/30 s.
+ * They are NOT rows of the program's three tables: until 1.1.12 they were, rows that "nothing uses" as far as the calls in its code say. But many of its effects take the number out of data: 81 and 82 are the flame and the smoke of
+ * Crimson Fury's flame thrower (29 + 58: no flame there means no ray, no damage), 74 to 79 exhaust fires, 71, 72, 7B what is left of a house. Once an added car was in a match, those were gone until the program was closed.
+ * The program takes any number below B9, with its sign, and only ever multiplies it: numbers from LOOK_OURS on lie in the same three tables, but far behind and before them, in memory that nobody has (the numbers below).
+ * Nobody may ever write a row below B9 again. */
+constexpr uint32_t LOOK_OURS = 0x81680000u, LOOK_ROWS = 32;
+constexpr uint32_t look_def(uint32_t id) { return 0xF6C1F8u + 0x50u * id; }        /* ours: 7176C1F8 .. */
+constexpr uint32_t look_curve(uint32_t id) { return 0xF6FC20u + 0x120u * id; }     /* ours: 95F6FC20 .. */
+constexpr uint32_t look_em(uint32_t id) { return 0xF7CD78u + 0x58u * id; }         /* ours: 7CB7CD78 .. */
+static_assert(look_def(LOOK_OURS) == 0x7176C1F8u && look_curve(LOOK_OURS) == 0x95F6FC20u && look_em(LOOK_OURS) == 0x7CB7CD78u);
+constexpr uint32_t SPARKS = LOOK_OURS, CRACKLE = LOOK_OURS + 1, BALL = LOOK_OURS + 2, DARK = LOOK_OURS + 3, DUST = LOOK_OURS + 4, EMBER = LOOK_OURS + 5, FOUNTAIN = LOOK_OURS + 6, CLODS = LOOK_OURS + 7, COMET = LOOK_OURS + 8, PALE = LOOK_OURS + 9;      /* 10, 11: Dark Tooth; 12 to 15: Spectre; 16 to 18: White Widow */
 struct Look { uint32_t id, from; int lasts /* 0 = until it is ended */; float life[2], rate, angle[2], speed[2], follows /* share of its carrier's speed */, start[2], size[2], drag, grow, lift /* over the life; KEEP = as in the type it comes from */; uint32_t glow /* 0..255 at its birth */, colour[8]; };
 constexpr float KEEP = -1;
 constexpr Look LOOKS[] = {      /* from 8E: streaks, as long as they are fast, the size is their thickness; the others puffs */
@@ -159,7 +167,7 @@ struct Game : Frame {
 
 struct Catch { uint32_t veh; float t, rest; bool done; };      /* somebody in the storm: how long already; after the throw he is left alone for `rest` */
 constexpr int BANDS = 6 /* of an emitter */, BAND = 16 /* its points */;
-struct Storm { float on, age, high[2][BANDS], round[2][BANDS], floor, look, side[4], lit[2]; int next; V3 lean, was, hill; };      /* Twister: how much of it stands, how old; where its bands are; the ground under it and when to look for it again, the ground beside it, the sunlight that reaches it (look_about) */
+struct Storm { float on, age, high[2][BANDS], round[2][BANDS], floor, to, look, side[4], lit[2]; int next; V3 lean, was, hill; };      /* Twister: how much of it stands, how old; where its bands are; the ground under it, where that goes to, and when to look for it again, the ground beside it, the sunlight that reaches it (look_about) */
 constexpr int SLOTS_ = (int)TM_DRIVERS; static_assert(HAND + 0x10u * TM_DRIVERS <= PLACE && PLACE + 0x40u * TM_DRIVERS <= DRAGGED && DRAGGED + 0x10u * TM_DRIVERS <= HAND + 0xC00u, "the guest's memory for each car is too small");
 struct Special {
     uint32_t veh, l; int car, st; uint32_t target; bool over;      /* the car, its launcher; the state and its victim (handle); a copy whose time is up */
@@ -316,7 +324,10 @@ int hurt_things(Game& f, uint32_t from, V3 c, float reach, uint32_t type, float 
         tell("player %u hurts a thing: handle %u, kind %u, table %08X, type %02X, %.1f, %.0f ft away", player(from), id, vm_read16(o + 4), rd(o), type, points, len(c - rv(at))); g.virt(o, 0x14, { e }); hit++; }
     return hit;
 }
-void speeds(Game& f, uint32_t v, V3 vel, V3 spin) { if (!std::isfinite(dot(vel, vel) + dot(spin, spin))) { static unsigned n; if (++n <= 20) fprintf(stderr, "[newcars] player %u is not pushed: the push is no number\n", player(v)); return; } const uint32_t p = f.local(0x100); wv(p, vel); f.virt(v, 0x1E8, { p }); wv(p, spin); f.virt(v, 0x1EC, { p }); }
+/* The red limousine of the fight with Iron Maiden. When it dies the program looks for the road within ten feet below it (00062FB8), and there the one gets out who is to be sacrificed; without a road there is nobody, and after a while another
+ * limousine comes. Twister's storm killed it up in the air. So nothing of ours lifts it: it is only hurt. */
+bool red_limo(uint32_t v) { return !net() && vm_read8(0x16519D5u) == 7 && vm_read8(0x16519D6u) == 0x12 && player(v) == rd(0xFC5330u); }
+void speeds(Game& f, uint32_t v, V3 vel, V3 spin) { if (red_limo(v)) return; if (!std::isfinite(dot(vel, vel) + dot(spin, spin))) { static unsigned n; if (++n <= 20) fprintf(stderr, "[newcars] player %u is not pushed: the push is no number\n", player(v)); return; } const uint32_t p = f.local(0x100); wv(p, vel); f.virt(v, 0x1E8, { p }); wv(p, spin); f.virt(v, 0x1EC, { p }); }
 void move(Game& f, uint32_t v, V3 vel, V3 spin) { if (on_wheels(v)) speeds(f, v, vel, spin); }      /* Talon is not pushed, a copy is, on every PC */
 void twitch(Game& f, uint32_t v) { move(f, v, speed(v) + V3{ 0, 0, 1.5f }, turning(v) + side(v) * (chance() - .5f) + front(v) * (chance() - .5f)); }      /* the car jerks under a surge, but its driver keeps the wheel */
 void burn(Game& f, uint32_t v, uint32_t from, uint32_t kind = 0)      /* as a hit of the gas can does (0x1C2E50): only where the victim is driven, the others are told. kind: the program's four fires: 0 takes .13 points a second (the gas can's is for the eye), 1 takes 3.4 */
@@ -395,7 +406,8 @@ void say(Game& f, uint32_t v, int text, bool big = false)
 }
 void rumble(Game& f, uint32_t v) { if (!copter(v)) f.go(0x84390u, { v + 0xA9D8u, 0xB0 }); }      /* the big motor of the player at this car, a hard short push */
 void shake(Game& f, uint32_t v, float how)      /* the view of the player at this car, as the program's own great hits do it: dies down in 2 s; 1 is a lot, and the most there is: from about 1.1 on the title's shake grows by itself (tm_look.cpp, calm) */
-{ if (!person(v)) return; how = std::fmin(how, 1.f); const uint32_t p = f.local(0x100); f.go(0xD28C0u, { p, rd(v + V_CAR) }); const uint32_t i = vm_read8(p); if (i < 4) f.go(0x7F13Cu, { CAMERAS + 0x24A0u * i }, { how }); }
+{ static const char* const as_it_was = tm_test_env("TM_SPECIAL_SHAKE"); if (!as_it_was || *as_it_was != '1') return;      /* the owner, 2027-01-01: no special weapon shakes anybody's view. The motors of the pad stay (rumble) */
+  if (!person(v)) return; how = std::fmin(how, 1.f); const uint32_t p = f.local(0x100); f.go(0xD28C0u, { p, rd(v + V_CAR) }); const uint32_t i = vm_read8(p); if (i < 4) f.go(0x7F13Cu, { CAMERAS + 0x24A0u * i }, { how }); }
 
 /* ---- one line for many small hits ---- */
 /* The program writes "name N" on the shooter's screen for every single hit: a Static Field would write thirty. Ours are added up in one line for as long as that line is shown. */
@@ -422,12 +434,15 @@ int rounds(Game& f, const Special& s) { return (int)f.go(0x329F34u, { s.l }); }
 
 void let_go(Game& f, Special& s, int how);
 /* What is seen and heard of a new state, on every PC. told: it came with a message. */
+int s_begun; bool waits(int st) { return st == IDLE || st == ARMED || st == PAUSE; }
+struct Lately { double at; int who, car, st; } s_lately[16]; unsigned s_lately_n;      /* the last states of all specials, for the words of a game that stands still */
 void enter(Game& f, Special& s, int st, uint32_t target = 0, bool told = false)
 {
     const Kind& k = kind_of(s); const int was = s.st; const bool again = k.again && link(was) && link(st);      /* a surge, a tap */
     if (s.car == TWISTER && was == CYCLONE && !s.over) let_go(f, s, st);
-    s.st = st; wr(s.l + 0x140, (uint32_t)st); if (!again) s.target = target;
+    s.st = st; wr(s.l + 0x140, (uint32_t)st); if (!again) s.target = target; s_lately[s_lately_n++ & 15u] = { now(), (int)player(s.veh), s.car, st };
     if (!told) send(f, s);
+    if (!told && waits(was) && !waits(st) && person(s.veh)) s_begun = vm_read8(s.l + 0x134u) & 0x40 ? 2 : 1;      /* the training wants to know */
     if (!again) tell("player %u, %s: state %02X -> %02X, target %u%s", player(s.veh), k.says, was, st, target, told ? " (message)" : "");
     if (again) { if (!s.over) k.again(f, s); return; }
     if (!k.runs_on || !k.runs_on(was, st)) off(f, s);      /* (the same skull goes on; so does the bucket) */
@@ -692,14 +707,15 @@ void look_about(Game& f, Storm& w, V3 p, float high, int what, float soon)
     for (int i = 0; i < 2; i++) { const V3 a = V3{ p.x, p.y, w.floor + (what == 4 ? 9 : high * (i ? .8f : .45f)) } + off * (i ? 1.f : -1.f); if (free_line(f, a, a + to * 170)) seen += .5f; }
     w.lit[what - 4] += (seen - w.lit[what - 4]) * soon;
 }
-/* Its foot on the ground. The ground is looked for sixteen times a second, of the rest one thing at a time: a look costs time. */
+/* Its foot on the ground. The ground is looked for sixteen times a second, of the rest one thing at a time: a look costs time. The foot goes there in every picture (until 1.1.12 only with every look: when she jumped it shook).
+ * In the air it hangs as far below her as the look goes, 16 ft: so it neither leaps up to her nor down again when she leaves the ground's reach. */
 V3 foot(Game& f, Special& s, float d)
 {
     V3 p = eye(s); Storm& w = s.wind; p.z += 2;
     if ((w.look -= d) <= 0) {
-        w.look = .06f; float z = floor_of(f, p); const float high = shape(s.st).high; if (z > p.z + (s.st == CYCLONE ? 7.5f : 5)) z = p.z - 2.2f;      /* that is a roof: it stays down at the car */
-        if (w.age > 0) { w.floor += (z - w.floor) * .4f; look_about(f, w, p, high, w.next++ % 6, .5f); } else { w.floor = z; for (int i = 0; i < 6; i++) look_about(f, w, p, high, i, 1); } }
-    p.z = w.floor + .3f; return p;
+        w.look = .06f; float z = floor_of(f, p); const float high = shape(s.st).high; if (z > p.z + (s.st == CYCLONE ? 7.5f : 5)) z = p.z - 2.2f;      /* that is a roof: it stays down at the car */ else if (z == p.z - 4) z = p.z - 16;
+        w.to = z; if (w.age > 0) look_about(f, w, p, high, w.next++ % 6, .5f); else { w.floor = z; for (int i = 0; i < 6; i++) look_about(f, w, p, high, i, 1); } }
+    w.floor += (w.to - w.floor) * (1 - std::exp(-8.5f * d)); p.z = w.floor + .3f; return p;
 }
 /* The loops of a storm: they swell up with it, some of them come and go with every turn, every tap makes them higher. The roar twice, the second time lower and half a turn later. */
 constexpr struct { int sound; float loud[3] /* Spin, Cyclone, Dust Devil */, bend[2] /* at its start, when it stands */, swell, later; } LAYER[] = { { ROAR, { 1, .9f, .4f }, { -1, .3f }, .2f, 0 }, { ROAR, { .7f, .6f, 0 }, { -1, -.75f }, .5f, .5f }, { WIND, { 1, .95f, .6f }, { -1, -.1f }, .45f, .25f }, { GUST, { .65f, .6f, .3f }, { -1, -.2f }, .3f, 0 },
@@ -1078,10 +1094,11 @@ void damage(uint32_t at, uint32_t from, float points)
 }
 void look_row(const Look& k)
 {
-    const uint32_t def = 0xF6C1F8u + 0x50u * k.id, curve = 0xF6FC20u + 0x120u * k.id, em = 0xF7CD78u + 0x58u * k.id;
-    for (uint32_t i = 0; i < 0x50; i += 4) wr(def + i, rd(0xF6C1F8u + 0x50u * k.from + i));
-    for (uint32_t i = 0; i < 0x120; i += 4) wr(curve + i, rd(0xF6FC20u + 0x120u * k.from + i));
-    for (uint32_t i = 0; i < 0x58; i += 4) wr(em + i, rd(0xF7CD78u + 0x58u * k.from + i));
+    if (k.id - LOOK_OURS >= LOOK_ROWS) { fprintf(stderr, "[newcars] particle row %X is not ours: left alone\n", k.id); return; }
+    const uint32_t def = look_def(k.id), curve = look_curve(k.id), em = look_em(k.id);
+    for (uint32_t i = 0; i < 0x50; i += 4) wr(def + i, rd(look_def(k.from) + i));
+    for (uint32_t i = 0; i < 0x120; i += 4) wr(curve + i, rd(look_curve(k.from) + i));
+    for (uint32_t i = 0; i < 0x58; i += 4) wr(em + i, rd(look_em(k.from) + i));
     wf(def + 0x30, 200); wf(def + 0x34, 5000);      /* seen from as far as the big ones */
     const float row[] = { k.life[0], k.life[1], k.rate, 0, k.angle[0], k.angle[1] }; for (uint32_t i = 0; i < 6; i++) wf(em + 8 + 4 * i, row[i]);
     const float more[] = { k.speed[0], k.speed[1], k.follows, k.start[0], k.start[1], k.size[0], k.size[1] }; for (uint32_t i = 0; i < 7; i++) wf(em + 0x24 + 4 * i, more[i]);
@@ -1146,6 +1163,7 @@ void tm_newcar_special_frame(void)      /* the start of every frame, also while 
     for (const Kind& k : KINDS) if (k.frame) k.frame();
     if (s_five_after > 0) s_five_after--; show_five();
 }
+int tm_newcar_special_begun(void) { const int b = s_begun; s_begun = 0; return b; }      /* 1: a person at this PC has just begun the first special of an added car, 2: the alternate one; once for each */
 bool tm_newcar_ghost(uint32_t v) { return s_ghosts && ghost(v); }
 bool tm_newcar_attacks(const TmNewCar* c) { return c && c->entry->special >= 0 && (KINDS[c->entry->special].ready || s_ready); }
 /* 0x1BF3E8: the weapons of a car that is being put into the match (r3). A new car gets everything a normal car has, as Kamikaze, then its own special in the place of his. */
@@ -1188,4 +1206,12 @@ float tm_newcars_name_up(float x, float y, float z)
         if (lent < top && std::fabs(p.x - x) < .05f && std::fabs(p.y - y) < .05f && std::fabs(p.z + lent - z) < .05f) up = top - lent; });
     if (s_holding) for (const auto& k : s_skulls) if (k.of && k.held && k.boom < 0 && k.over > 0) { const V3 p = place(k.held); if (std::fabs(p.x - x) < .2f && std::fabs(p.y - y) < .2f && z > p.z - 2 && z < p.z + 30) up = std::max(up, (k.at.z + HORNS - z) * k.over * k.over * (3 - 2 * k.over)); }
     return up;
+}
+
+/* A game that stands still (tm_standstill.cpp, from its own thread: only looked at): which specials go on, and the last states of all of them. */
+void tm_newcars_standstill(void (*say)(const char*))
+{
+    for (const auto& s : s_all) if (s.veh && (s.st != IDLE || s.humming)) { char b[200]; snprintf(b, sizeof b, "  special: %s, place %d, state %02X for %.2f s, at %08X; taps %d, holds %d%s", kind_of(s).says, player(s.veh), s.st, s.t, s.target, s.taps, s.ngot, s.humming ? ", humming" : ""); say(b); }
+    for (const auto& q : s_wwd_fold) if (q.v) { char b[120]; snprintf(b, sizeof b, "  White Widow of place %d: arms %.2f of the way in", player(q.v), q.in); say(b); }
+    for (unsigned i = s_lately_n > 16 ? s_lately_n - 16 : 0; i < s_lately_n; i++) { const Lately& q = s_lately[i & 15u]; char b[160]; snprintf(b, sizeof b, "  %.2f s ago: %s, place %d, went to state %02X", now() - q.at, q.car >= 0 && q.car < KINDS_ ? KINDS[q.car].says : "?", q.who, q.st); say(b); }
 }
